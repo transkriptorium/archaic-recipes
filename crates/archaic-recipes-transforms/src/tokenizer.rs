@@ -20,6 +20,12 @@ impl QwenPieces {
 
 impl Pieces for QwenPieces {
     fn pieces(&self, ids: &[u32]) -> Result<Vec<String>, String> {
+        // `decode` drops ids it does not know without a word, which would shift every later piece
+        if let Some(id) = ids.iter().find(|&&i| self.0.id_to_token(i).is_none()) {
+            return Err(format!(
+                "token id {id} is not in the tokenizer's vocabulary"
+            ));
+        }
         let mut prev = 0;
         (1..=ids.len())
             .map(|n| {

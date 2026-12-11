@@ -283,6 +283,34 @@
    ]
   },
   {
+   "q": "abcdefghijklmnopqrstuvwx",
+   "p": "ab",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "abcdefghijklmnopqrstuvwxy",
+   "p": "ab",
+   "cap": false,
+   "want": [
+    "len>2xPERO+20"
+   ]
+  },
+  {
+   "q": "abababababababababababababab",
+   "p": "abababababababababababababab",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "ababababababababababababababab",
+   "p": "ababababababababababababababab",
+   "cap": false,
+   "want": [
+    "repeat"
+   ]
+  },
+  {
    "q": "···············",
    "p": "x",
    "cap": false,
@@ -371,6 +399,16 @@
    "q": "a . . . . . . . . . . . .",
    "p": "a",
    "want": null
+  },
+  {
+   "q": "texto.........",
+   "p": "texto",
+   "want": null
+  },
+  {
+   "q": "texto..........",
+   "p": "texto",
+   "want": "texto..."
   },
   {
    "q": "hola mundo           ",

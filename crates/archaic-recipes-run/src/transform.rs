@@ -91,6 +91,15 @@ pub fn chat(
         .map(|u| Arc::new(HttpChat::new(&u, client.clone(), timeout, Conc::default())))
 }
 
+/// PERO's raw line text by line id; a result without `raw` gives an empty map, so every line falls back to its own PERO text (Python's `RAW = {}`).
+fn pero_raw(pero: &serde_json::Value) -> Result<BTreeMap<String, String>, String> {
+    match pero.get("raw") {
+        None | Some(serde_json::Value::Null) => Ok(BTreeMap::new()),
+        Some(r) => serde_json::from_value(r.clone())
+            .map_err(|_| "PERO result has an unusable `raw`".to_string()),
+    }
+}
+
 /// Sums the tokens of every call a transform makes.
 struct Counting<'a> {
     inner: &'a dyn ChatClient,
@@ -190,8 +199,7 @@ fn apply_sync(
                 return Err("input `pero` is not a PERO result".into());
             };
             let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-            let raw: BTreeMap<String, String> = serde_json::from_value(pero["raw"].clone())
-                .map_err(|_| "PERO result has no usable `raw`".to_string())?;
+            let raw = pero_raw(pero)?;
             let rp = ReadLinesParams::from_json(params)?;
             let pieces = deps.pieces.get(rp.tokenizer.as_deref())?;
             let chat = counting.as_ref().ok_or("no `vllm` service")?;
@@ -300,6 +308,17 @@ fn now_utc() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_raw_is_an_empty_map_and_a_bad_one_an_error() {
+        use serde_json::json;
+        assert!(super::pero_raw(&json!({"alto": ""})).unwrap().is_empty());
+        assert_eq!(
+            super::pero_raw(&json!({"raw": {"l1": "x"}})).unwrap()["l1"],
+            "x"
+        );
+        assert!(super::pero_raw(&json!({"raw": [1]})).is_err());
+    }
+
     #[test]
     fn utc_date_format() {
         for (t, want) in [

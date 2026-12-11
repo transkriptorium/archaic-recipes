@@ -41,12 +41,16 @@ CASES = [  # (qwen, pero, cap_hit)
     ("a" * 5 + "_" * 6, "b", False), ("texto largo", "texto", True), ("", "", True), ("hola", "hola", True),
     ("Valentín Gómez. . . . . . . . . . . .", "Valentín Gómez. . . . 9", True), ("Idem" + "•" * 14, "Idem", True),
     ("más texto aquí . . . . . . . . . . . . . . .", "más texto aquí", True), ("a" * 30 + "ab" * 30, "x", False),
+    # boundaries: ink == 2*ink(p)+20 (24) and one more; a 28 and a 30 character run of a two-letter unit
+    ("abcdefghijklmnopqrstuvwx", "ab", False), ("abcdefghijklmnopqrstuvwxy", "ab", False),
+    ("ab" * 14, "ab" * 14, False), ("ab" * 15, "ab" * 15, False),
     ("·" * 3 * 5, "x", False), ("ab\ncd", "ab", False), ("x y " * 8, "x", False), ("sí sí sí sí sí sí sí sí sí sí", "sí", False),
     ("Ωmega Ωmega Ωmega Ωmega Ωmega Ωmega Ωmega", "o", False), ("A" * 29 + "B", "x", False), ("abab" * 7 + "ab", "x", False),
 ]
 CAP = [
     ("Valentín Gómez. . . . . . . . . . . .", "Valentín Gómez. . . . 9"), ("Idem" + "•" * 14, "Idem"), ("Idem" + "•" * 14, "Idem ... 7"),
     ("texto . . . . . . . . . . . . . .", "texto ."), ("texto", "texto"), ("... . . . . . . . . . .", "x"), ("a . . . . . . . . . . . .", "a"),
+    ("texto" + "." * 9, "texto"), ("texto" + "." * 10, "texto"),
     ("hola mundo           ", "hola mundo"), ("hola mundo." + "=" * 12, "hola mundo . . . 44"), ("x" * 61 + " " + "." * 12, "x"),
     ("dos palabras" + "_" * 11 + "\n", "dos palabras____ 3"), ("", ""), ("- - -", "- - -"), ("ab—————————", "ab— — — 12 "),
 ]

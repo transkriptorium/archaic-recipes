@@ -21,3 +21,9 @@ luma (about 0.4% of pixels), at most 1 on the 16x16 thumbnails. zune-jpeg, jpeg-
 give the same or larger differences, and the crate has no upsampling or IDCT option. Image comparisons therefore use
 `PixelTol::Thumb(2.0)` plus equal size; everything else, including the PIL primitives on shared inputs, stays exact.
 The probe test pins these bounds. `oracle/pil_vectors.json` holds the Pillow outputs of the primitives in `pil`.
+
+Tokenizer slice (`tokenizer.min.json`): a decode-only cut of the `tokenizer.json` of Qwen/Qwen3-VL-8B-Instruct (Copyright Alibaba Cloud / Qwen
+team, licensed under Apache-2.0, https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct). `oracle/min_tokenizer.py <path to the full tokenizer.json>`
+makes it: the BPE vocabulary is cut to the 2,449 token ids the recorded answers use, the merges and added tokens are dropped (the end-of-turn
+token becomes an empty vocabulary entry), the byte-level decoder is kept. It decodes those ids to the same pieces as the full tokenizer
+(`tests/tokenizer.rs`); encoding with it is meaningless and any other id is an error in `QwenPieces`. The full 11 MB file is not committed.

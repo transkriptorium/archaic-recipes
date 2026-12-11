@@ -60,3 +60,11 @@ fn pieces_match_recorded() {
     }
     assert!(files > 0);
 }
+
+#[test]
+fn an_id_outside_the_vocabulary_is_an_error() {
+    let path = archaic_recipes_testkit::bne().join("tokenizer.min.json");
+    let tok = QwenPieces::from_file(&path).unwrap();
+    let e = tok.pieces(&[11, 4_000_000]).unwrap_err();
+    assert!(e.contains("4000000"), "{e}");
+}
