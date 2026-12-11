@@ -7,58 +7,13 @@ use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest, Conte
 use archaic_recipes_transforms::read_lines::{ReadLinesOut, ReadLinesParams, read_lines};
 use archaic_recipes_transforms::tokenizer::Pieces;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 
+mod common;
+use common::RecordedPieces;
+
 const MODEL: &str = "Qwen/Qwen3-VL-8B-Instruct";
-
-/// The recorded pieces by token ids: recorded in the order of the model calls, which is not the line order the transform asks in.
-struct RecordedPieces(HashMap<Vec<u32>, Vec<String>>);
-
-impl RecordedPieces {
-    fn load(pid: &str) -> Self {
-        let calls: Vec<Value> = serde_json::from_str(&read(&format!(
-            "recorded/{pid}.read_lines.model_calls.json"
-        )))
-        .unwrap();
-        let pieces: Vec<Vec<String>> =
-            serde_json::from_str(&read(&format!("recorded/{pid}.read_lines.pieces.json"))).unwrap();
-        assert_eq!(calls.len(), pieces.len());
-        RecordedPieces(
-            calls
-                .iter()
-                .zip(pieces)
-                .map(|(c, p)| (ids(&c["response"]), p))
-                .collect(),
-        )
-    }
-}
-
-fn ids(resp: &Value) -> Vec<u32> {
-    resp["choices"][0]["logprobs"]["content"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|t| {
-            t["token"]
-                .as_str()
-                .unwrap()
-                .strip_prefix("token_id:")
-                .unwrap()
-                .parse()
-                .unwrap()
-        })
-        .collect()
-}
-
-impl Pieces for RecordedPieces {
-    fn pieces(&self, ids: &[u32]) -> Result<Vec<String>, String> {
-        self.0
-            .get(ids)
-            .cloned()
-            .ok_or_else(|| format!("no recorded pieces for {ids:?}"))
-    }
-}
 
 /// Answers from the recording and keeps every request body it was asked.
 struct Spy {
@@ -103,7 +58,7 @@ static RUNS: LazyLock<Vec<Run>> = LazyLock::new(|| {
                 &image(&pid),
                 &raw,
                 &spy,
-                &RecordedPieces::load(&pid),
+                &RecordedPieces::load(&pid, "read_lines"),
                 &pid,
                 &ReadLinesParams::default(),
             )

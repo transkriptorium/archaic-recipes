@@ -1,4 +1,8 @@
 #![allow(dead_code)]
+use archaic_recipes_testkit::read;
+use archaic_recipes_transforms::tokenizer::Pieces;
+use serde_json::Value;
+use std::collections::HashMap;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -40,4 +44,51 @@ pub fn without_documented_textblock_type(errs: Vec<String>) -> Vec<String> {
     errs.into_iter()
         .filter(|l| !(l.contains("'TYPE'") && l.contains("TextBlock")))
         .collect()
+}
+
+/// The recorded pieces by token ids: recorded in the order of the model calls, which is not the line order the transform asks in.
+pub struct RecordedPieces(HashMap<Vec<u32>, Vec<String>>);
+
+impl RecordedPieces {
+    pub fn load(pid: &str, pass: &str) -> Self {
+        let calls: Vec<Value> =
+            serde_json::from_str(&read(&format!("recorded/{pid}.{pass}.model_calls.json")))
+                .unwrap();
+        let pieces: Vec<Vec<String>> =
+            serde_json::from_str(&read(&format!("recorded/{pid}.{pass}.pieces.json"))).unwrap();
+        assert_eq!(calls.len(), pieces.len());
+        RecordedPieces(
+            calls
+                .iter()
+                .zip(pieces)
+                .map(|(c, p)| (ids(&c["response"]), p))
+                .collect(),
+        )
+    }
+}
+
+fn ids(resp: &Value) -> Vec<u32> {
+    resp["choices"][0]["logprobs"]["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| {
+            t["token"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("token_id:")
+                .unwrap()
+                .parse()
+                .unwrap()
+        })
+        .collect()
+}
+
+impl Pieces for RecordedPieces {
+    fn pieces(&self, ids: &[u32]) -> Result<Vec<String>, String> {
+        self.0
+            .get(ids)
+            .cloned()
+            .ok_or_else(|| format!("no recorded pieces for {ids:?}"))
+    }
 }

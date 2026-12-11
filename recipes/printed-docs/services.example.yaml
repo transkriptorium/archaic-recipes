@@ -1,10 +1,9 @@
 # services.yaml for `archaic-recipes run`: one base URL per service node of the recipe.
-# The three pass nodes still in Python are one HTTP wrapper (services/pass_service.py), hence the anchor.
+# The two pass nodes still in Python are one HTTP wrapper (services/pass_service.py), hence the anchor.
 layout: http://127.0.0.1:8501
 pero: http://127.0.0.1:8401
 # The OpenAI-compatible vLLM server, for the transforms that read lines, expand abbreviations, tables and describe figures.
-# `read_lines` also needs the model's tokenizer.json: the node's `tokenizer` param or QWEN_TOKENIZER.
+# `read_lines` and `abbr` also need the model's tokenizer.json: the node's `tokenizer` param or QWEN_TOKENIZER.
 vllm: http://127.0.0.1:8300
-abbr: &pass http://127.0.0.1:8700
-tables: *pass
+tables: &pass http://127.0.0.1:8700
 describe: *pass

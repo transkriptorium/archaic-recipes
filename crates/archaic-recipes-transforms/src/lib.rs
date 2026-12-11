@@ -1,3 +1,4 @@
+pub mod abbr;
 pub mod alto_merge;
 pub mod alto_v4;
 pub mod chat;
@@ -16,6 +17,7 @@ pub use layout_fix::{
     LayoutClient, LayoutFixParams, LayoutFixStats, Part, Region, layout_fix, layout_fix_until,
 };
 
+pub use abbr::{AbbrOut, AbbrParams, abbr};
 pub use read_lines::{ReadLinesOut, ReadLinesParams, read_lines};
 pub use watermark::{Class, WatermarkStats, classify, watermark};
 

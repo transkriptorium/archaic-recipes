@@ -72,7 +72,7 @@ fn catalogue() -> Catalogue {
         sig(&[("image", Image)], &[("pero", PeroResult)]),
     );
     let pass_out = [("alto", Alto), ("extra", Json)];
-    for p in ["abbr", "tables", "describe"] {
+    for p in ["tables", "describe"] {
         s.insert(
             p.into(),
             sig(&[("alto", Alto), ("image", Image)], &pass_out),
@@ -92,6 +92,10 @@ fn catalogue() -> Catalogue {
     );
     t.insert(
         "layout_fix".into(),
+        sig(&[("alto", Alto), ("image", Image)], &[("alto", Alto)]),
+    );
+    t.insert(
+        "abbr".into(),
         sig(&[("alto", Alto), ("image", Image)], &[("alto", Alto)]),
     );
     t.insert(

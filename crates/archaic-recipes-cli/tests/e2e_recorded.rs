@@ -50,7 +50,7 @@ async fn serve_body(
 }
 
 fn services_yaml(layout: &str, pero: &str, pass: &str) -> String {
-    format!("layout: {layout}\npero: {pero}\nabbr: &p {pass}\ntables: *p\ndescribe: *p\n")
+    format!("layout: {layout}\npero: {pero}\ntables: &p {pass}\ndescribe: *p\n")
 }
 
 /// The shipped recipe with the finalise date pinned.
@@ -456,12 +456,12 @@ async fn recorded_pages_match_the_final_oracle() {
                 .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
         }
     };
-    // abbr is fed what read_lines, watermark and finalise made of layout_fix's output: keep the `alto` part of each of its requests
+    // tables is fed what abbr made of the finalised ALTO: keep the `alto` part of each of its requests
     let fed: Arc<Mutex<std::collections::BTreeMap<String, String>>> = Arc::default();
     let pass = {
         let (replay, fed) = (replay("pass"), fed.clone());
         serve_body(move |pid, path, body| {
-            if path.ends_with("/abbr") {
+            if path.ends_with("/tables") {
                 let t = String::from_utf8_lossy(body);
                 let a = t.find("name=\"alto\"\r\n\r\n").unwrap() + "name=\"alto\"\r\n\r\n".len();
                 let z = a + t[a..].find("\r\n--archaic-recipes-").unwrap();
@@ -473,15 +473,13 @@ async fn recorded_pages_match_the_final_oracle() {
         })
         .await
     };
-    // read_lines is a transform: the model server answers its recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
+    // read_lines and abbr are transforms: the model server answers their recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
     let vllm = {
-        let calls: Vec<Value> = pids
-            .iter()
-            .flat_map(|pid| {
-                let f = rec.join(format!("{pid}.read_lines.model_calls.json"));
-                serde_json::from_slice::<Vec<Value>>(&std::fs::read(f).unwrap()).unwrap()
-            })
-            .collect();
+        let mut calls: Vec<Value> = vec![];
+        for (pid, pass) in pids.iter().flat_map(|p| [(p, "read_lines"), (p, "abbr")]) {
+            let f = rec.join(format!("{pid}.{pass}.model_calls.json"));
+            calls.extend(serde_json::from_slice::<Vec<Value>>(&std::fs::read(f).unwrap()).unwrap());
+        }
         let app = archaic_recipes_testkit::mock_vllm(
             Arc::new(archaic_recipes_testkit::ModelCalls::from_values(calls)),
             archaic_recipes_testkit::PixelTol::Thumb(2.0),
@@ -516,31 +514,16 @@ async fn recorded_pages_match_the_final_oracle() {
         (32, 0),
         "tier-2 layout calls served / missed"
     );
-    // and abbr must have been fed what the Python read_lines made of layout_fix's output, after watermark and finalise
+    // and abbr's output, which tables is fed, must equal the Python pass's
     let fed = fed.lock().unwrap();
     for pid in &pids {
-        let rl: Value = serde_json::from_str(
-            &std::fs::read_to_string(rec.join(format!("{pid}.pass.read_lines.json"))).unwrap(),
-        )
-        .unwrap();
-        let (stamped, _) =
-            archaic_recipes_transforms::watermark(rl["alto"].as_str().unwrap(), pid).unwrap();
-        let want = archaic_recipes_transforms::finalise(
-            &stamped,
-            &archaic_recipes_transforms::Provenance {
-                date: DATE.into(),
-                pero_line_ids: rl["extra"]["pero_fallback_ids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| v.as_str().unwrap().to_string())
-                    .collect(),
-            },
+        let want: Value = serde_json::from_str(
+            &std::fs::read_to_string(rec.join(format!("{pid}.pass.abbr.json"))).unwrap(),
         )
         .unwrap();
         assert!(
-            fed.get(pid) == Some(&want),
-            "{pid}: the ALTO abbr is fed differs from the Python read_lines chain"
+            fed.get(pid).map(String::as_str) == want["alto"].as_str(),
+            "{pid}: the ALTO abbr hands to tables differs from the Python pass"
         );
     }
     let mut want_desc = String::new();

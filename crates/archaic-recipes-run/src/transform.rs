@@ -5,8 +5,8 @@ use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest};
 use archaic_recipes_transforms::tokenizer::QwenPieces;
 use archaic_recipes_transforms::{
-    LayoutFixParams, Provenance, ReadLinesParams, alto_merge, alto_to_v4, finalise, layout_fix,
-    read_lines, watermark,
+    AbbrParams, LayoutFixParams, Provenance, ReadLinesParams, abbr, alto_merge, alto_to_v4,
+    finalise, layout_fix, read_lines, watermark,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -54,7 +54,7 @@ impl Tokenizer {
                             .filter(|v| !v.is_empty())
                             .map(PathBuf::from)
                     })
-                    .ok_or("read_lines needs the Qwen tokenizer: set the node's `tokenizer` param or QWEN_TOKENIZER to the model's tokenizer.json")?;
+                    .ok_or("the Qwen tokenizer is needed: set the node's `tokenizer` param or QWEN_TOKENIZER to the model's tokenizer.json")?;
                 QwenPieces::from_file(&p)
             })
             .as_ref()
@@ -215,6 +215,18 @@ fn apply_sync(
             .map_err(|e| e.to_string())?;
             extra = Some(serde_json::json!({"pero_fallback_ids": r.pero_fallback_ids}));
             r.alto
+        }
+        "abbr" => {
+            let Some(Value::Image(bytes)) = ins.get("image") else {
+                return Err("input `image` is not an image".into());
+            };
+            let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+            let ap = AbbrParams::from_json(params)?;
+            let pieces = deps.pieces.get(ap.tokenizer.as_deref())?;
+            let chat = counting.as_ref().ok_or("no `vllm` service")?;
+            abbr(alto(ins, "alto")?, &img, chat, pieces, &ap)
+                .map_err(|e| e.to_string())?
+                .alto
         }
         "watermark" => {
             if params.as_object().is_some_and(|o| !o.is_empty()) {

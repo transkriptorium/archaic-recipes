@@ -143,7 +143,7 @@ fn words_of(s: &str) -> Vec<(usize, usize, String)> {
     out
 }
 
-fn split_ws(s: &str) -> Vec<String> {
+pub(crate) fn split_ws(s: &str) -> Vec<String> {
     words_of(s).into_iter().map(|w| w.2).collect()
 }
 
@@ -323,7 +323,7 @@ fn np_sum(a: &[f64]) -> f64 {
     np_sum(&a[..n2]) + np_sum(&a[n2..])
 }
 
-fn np_median(mut v: Vec<f64>) -> f64 {
+pub(crate) fn np_median(mut v: Vec<f64>) -> f64 {
     if v.is_empty() {
         return 0.0;
     }
@@ -448,7 +448,7 @@ fn crop_err() -> TransformError {
 }
 
 /// `crop()`: the polygon's box plus PAD, the outside of the polygon filled with the crop's 90th percentile colour.
-fn crop_polygon(im: &RgbImage, poly: &[(f64, f64)]) -> Result<RgbImage, TransformError> {
+pub(crate) fn crop_polygon(im: &RgbImage, poly: &[(f64, f64)]) -> Result<RgbImage, TransformError> {
     let (w, h) = (i64::from(im.width()), i64::from(im.height()));
     let xs = poly.iter().map(|p| p.0);
     let ys = poly.iter().map(|p| p.1);
@@ -487,7 +487,11 @@ fn crop_polygon(im: &RgbImage, poly: &[(f64, f64)]) -> Result<RgbImage, Transfor
 }
 
 /// A display line (masthead): the box widened by `widen` heights on each side, not masked.
-fn crop_tall(im: &RgbImage, b: [i64; 4], widen: f64) -> Result<RgbImage, TransformError> {
+pub(crate) fn crop_tall(
+    im: &RgbImage,
+    b: [i64; 4],
+    widen: f64,
+) -> Result<RgbImage, TransformError> {
     let [x, y, w, h] = b;
     let m = (widen * h as f64) as i64;
     pil::crop_clamped(
