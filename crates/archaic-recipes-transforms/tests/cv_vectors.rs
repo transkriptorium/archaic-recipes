@@ -188,3 +188,25 @@ fn resize_area_matches_opencv() {
         );
     }
 }
+
+#[test]
+fn remap_linear_matches_opencv() {
+    let f32s = |v: &Value| -> Vec<f32> {
+        unhex(v)
+            .chunks(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .collect()
+    };
+    for c in vectors()["remap"].as_array().unwrap() {
+        let (w, h) = (u(c, "w"), u(c, "h"));
+        let got = remap_linear_f32(
+            &Img::from_raw(w, h, f32s(&c["src"])),
+            &f32s(&c["mx"]),
+            &f32s(&c["my"]),
+            w,
+            h,
+        );
+        let bytes: Vec<u8> = got.d.iter().flat_map(|v| v.to_le_bytes()).collect();
+        same(&bytes, &c["out"], &format!("remap {w}x{h}"));
+    }
+}

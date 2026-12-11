@@ -422,9 +422,12 @@ pub fn resize_area(p: &Plane, dw: usize, dh: usize) -> Plane {
         return p.clone();
     }
     assert!(dw <= p.w && dh <= p.h, "resize_area only shrinks");
-    let (sx, sy) = (p.w as f64 / dw as f64, p.h as f64 / dh as f64);
-    let (isx, isy) = (sx as i32 as f64, sy as i32 as f64);
-    if isx == sx && isy == sy {
+    let (sx, sy) = (
+        1.0 / (dw as f64 / p.w as f64),
+        1.0 / (dh as f64 / p.h as f64),
+    );
+    let (isx, isy) = (sx.round_ties_even(), sy.round_ties_even());
+    if (sx - isx).abs() < f64::EPSILON && (sy - isy).abs() < f64::EPSILON {
         let (bx, by) = (isx as usize, isy as usize);
         let scale = 1f32 / (bx * by) as f32;
         let mut out = Img::new(dw, dh);
@@ -500,5 +503,53 @@ pub fn resize_area(p: &Plane, dw: usize, dh: usize) -> Plane {
         }
     }
     flush(&sum, prev_dy, &mut out);
+    out
+}
+
+// ---- remap, INTER_LINEAR on float32 ----
+
+/// `cv2.remap(src, map_x, map_y, INTER_LINEAR)` on a float32 plane with float maps and the default constant border 0: the maps are
+/// quantised to 1/32 pixel, the weights come from OpenCV's float table.
+pub fn remap_linear_f32(
+    src: &Img<f32>,
+    map_x: &[f32],
+    map_y: &[f32],
+    w: usize,
+    h: usize,
+) -> Img<f32> {
+    let tab1: Vec<[f32; 2]> = (0..32)
+        .map(|i| {
+            let x = i as f32 * (1f32 / 32f32);
+            [1f32 - x, x]
+        })
+        .collect();
+    let mut out = Img::new(w, h);
+    let (sw, sh) = (src.w as i64, src.h as i64);
+    for i in 0..w * h {
+        let sx = (map_x[i] * 32f32).round_ties_even() as i32;
+        let sy = (map_y[i] * 32f32).round_ties_even() as i32;
+        let (fx, fy) = ((sx & 31) as usize, (sy & 31) as usize);
+        let (x0, y0) = (i64::from((sx >> 5) as i16), i64::from((sy >> 5) as i16));
+        if x0 >= sw || x0 + 1 < 0 || y0 >= sh || y0 + 1 < 0 {
+            continue;
+        }
+        let px = |x: i64, y: i64| {
+            if x >= 0 && y >= 0 && x < sw && y < sh {
+                src.d[(y * sw + x) as usize]
+            } else {
+                0.0
+            }
+        };
+        let wt = [
+            tab1[fy][0] * tab1[fx][0],
+            tab1[fy][0] * tab1[fx][1],
+            tab1[fy][1] * tab1[fx][0],
+            tab1[fy][1] * tab1[fx][1],
+        ];
+        out.d[i] = px(x0, y0) * wt[0]
+            + px(x0 + 1, y0) * wt[1]
+            + px(x0, y0 + 1) * wt[2]
+            + px(x0 + 1, y0 + 1) * wt[3];
+    }
     out
 }

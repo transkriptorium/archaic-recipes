@@ -111,6 +111,15 @@ def main():
                                (100, 30, 9, 29, "bin"), (400, 140, 56, 160, "bin"), (50, 50, 1, 1, "noise"), (13, 17, 5, 7, "noise")]:
         src = binary(h, w, 0.3) if kind == "bin" else rng.integers(0, 256, (h, w), dtype=np.uint8)
         v["area"].append({"w": w, "h": h, "dw": dw, "dh": dh, "src": hexs(src), "out": dig(cv2.resize(src, (dw, dh), interpolation=cv2.INTER_AREA))})
+    # remap INTER_LINEAR on float32: identity x map and a fractional y shift, then maps that move both
+    v["remap"] = []
+    for h, w, kind in [(40, 90, "y"), (33, 71, "y"), (25, 50, "xy"), (60, 20, "xy"), (1, 12, "xy"), (12, 1, "y")]:
+        src = binary(h, w, 0.4).astype(np.float32)
+        gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+        my = (gy + rng.uniform(-3, 3, (h, w))).astype(np.float32)
+        mx = gx if kind == "y" else (gx + rng.uniform(-3, 3, (h, w))).astype(np.float32)
+        v["remap"].append({"w": w, "h": h, "src": hexs(src), "mx": hexs(mx), "my": hexs(my),
+                           "out": dig(cv2.remap(src, mx, my, interpolation=cv2.INTER_LINEAR))})
     v["gauss_kernel"] = [{"n": n, "k": [bits(x) for x in cv2.getGaussianKernel(n, 0, cv2.CV_64F).ravel()],
                           "kf": hexs(cv2.getGaussianKernel(n, 0, cv2.CV_32F))} for n in range(1, 70, 2)]
     (OUT / "cv_vectors.json").write_text(json.dumps(v))
