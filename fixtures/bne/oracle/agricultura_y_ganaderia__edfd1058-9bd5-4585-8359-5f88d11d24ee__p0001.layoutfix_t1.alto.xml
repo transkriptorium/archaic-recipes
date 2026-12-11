@@ -1,0 +1,533 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<alto xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.loc.gov/standards/alto/ns-v4#" xsi:schemaLocation="http://www.loc.gov/standards/alto/ns-v4# http://www.loc.gov/standards/alto/v4/alto-4-4.xsd">
+  <Description>
+    <MeasurementUnit>pixel</MeasurementUnit>
+    <sourceImageInformation>
+      <fileName>agricultura_y_ganaderia__edfd1058-9bd5-4585-8359-5f88d11d24ee__p0001</fileName>
+    </sourceImageInformation>
+    <OCRProcessing ID="IdOcr">
+      <ocrProcessingStep>
+        <processingDateTime>2026-12-10T22:59:17.168468</processingDateTime>
+        <processingSoftware>
+          <softwareCreator>Project PERO</softwareCreator>
+          <softwareName>PERO OCR</softwareName>
+          <softwareVersion>v0.1.0</softwareVersion>
+        </processingSoftware>
+      </ocrProcessingStep>
+    </OCRProcessing>
+  </Description>
+  <Tags><LayoutTag ID="LT_doc_title" TYPE="pp_doclayout_plus_l" LABEL="doc_title"/><LayoutTag ID="LT_footer" TYPE="pp_doclayout_plus_l" LABEL="footer"/><LayoutTag ID="LT_header" TYPE="pp_doclayout_plus_l" LABEL="header"/><LayoutTag ID="LT_number" TYPE="pp_doclayout_plus_l" LABEL="number"/><LayoutTag ID="LT_paragraph_title" TYPE="pp_doclayout_plus_l" LABEL="paragraph_title"/><LayoutTag ID="LT_text" TYPE="pp_doclayout_plus_l" LABEL="text"/><OtherTag ID="DLS_0" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.9260"/><OtherTag ID="DLS_1" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.9250"/><OtherTag ID="DLS_2" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.8832"/><OtherTag ID="DLS_3" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.8666"/><OtherTag ID="DLS_4" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.8396"/><OtherTag ID="DLS_5" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.8174"/><OtherTag ID="DLS_6" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.8088"/><OtherTag ID="DLS_7" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.7080"/><OtherTag ID="DLS_8" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.7012"/><OtherTag ID="DLS_9" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.6784"/><OtherTag ID="DLS_10" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.6470"/><OtherTag ID="DLS_11" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.6450"/><OtherTag ID="DLS_12" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.5399"/><OtherTag ID="DLS_13" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.5087"/><OtherTag ID="SYN_t1_header" TYPE="layout_fix" LABEL="t1_header" DESCRIPTION="synthetic layout (layout_fix.py): t1_header"/><OtherTag ID="SYN_t1_new" TYPE="layout_fix" LABEL="t1_new" DESCRIPTION="synthetic layout (layout_fix.py): t1_new"/></Tags><Layout>
+    <Page ID="id_agricultura_y_ganaderia__edfd1058-9bd5-4585-8359-5f88d11d24ee__p0001" PHYSICAL_IMG_NR="1" HEIGHT="3245" WIDTH="2043">
+      <TopMargin HEIGHT="46" WIDTH="2043" VPOS="0" HPOS="0"/>
+      <LeftMargin HEIGHT="3245" WIDTH="376" VPOS="0" HPOS="0"/>
+      <RightMargin HEIGHT="3245" WIDTH="1" VPOS="0" HPOS="2042"/>
+      <BottomMargin HEIGHT="1" WIDTH="2043" VPOS="3244" HPOS="0"/>
+      <PrintSpace HEIGHT="3198" WIDTH="1666" VPOS="46" HPOS="376">
+        <TextBlock ID="block_syn0" TYPE="header" TAGREFS="SYN_t1_header" HPOS="1644" VPOS="46" WIDTH="224" HEIGHT="101"><Shape><Polygon POINTS="1644,46 1868,46 1868,147 1644,147"/></Shape><TextLine BASELINE="121" VPOS="46" HPOS="1644" HEIGHT="101" WIDTH="224" ID="r012-l001">
+            <Shape><Polygon POINTS="1818,47 1786,50 1755,49 1719,49 1683,49 1644,49 1644,148 1819,146 1827,145 1869,145 1869,47 1818,47"/></Shape><String CONTENT="17" HEIGHT="98" WIDTH="66" VPOS="48" HPOS="1642" WC="0.83"/>
+            <SP WIDTH="4" VPOS="48" HPOS="1708" HEIGHT="0"/>
+            <String CONTENT="107" HEIGHT="100" WIDTH="116" VPOS="46" HPOS="1726" WC="0.47"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_syn1" TYPE="header" TAGREFS="SYN_t1_header" HPOS="736" VPOS="233" WIDTH="98" HEIGHT="173"><Shape><Polygon POINTS="736,233 834,233 834,406 736,406"/></Shape><TextLine BASELINE="370" VPOS="233" HPOS="736" HEIGHT="173" WIDTH="98" ID="r005-l003">
+            <Shape><Polygon POINTS="736,407 835,404 826,233 776,236 736,236 736,407"/></Shape><String CONTENT="O" HEIGHT="171" WIDTH="80" VPOS="234" HPOS="727" WC="1.0"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl0" TYPE="header" TAGREFS="LT_header DLS_10" HPOS="401" VPOS="483" WIDTH="194" HEIGHT="46"><Shape><Polygon POINTS="414,483 595,483 595,520 414,520"/></Shape><TextLine BASELINE="516" VPOS="483" HPOS="401" HEIGHT="46" WIDTH="188" ID="r003-l005">
+            <Shape><Polygon POINTS="538,484 510,486 476,486 440,486 401,486 401,530 538,528 548,527 590,527 590,483 538,484"/></Shape><String CONTENT="Núm." HEIGHT="45" WIDTH="113" VPOS="484" HPOS="411" WC="1"/>
+            <SP WIDTH="4" VPOS="484" HPOS="524" HEIGHT="0"/>
+            <String CONTENT="1.%" HEIGHT="45" WIDTH="45" VPOS="481" HPOS="544" WC="1"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl1" TYPE="header" TAGREFS="LT_header DLS_6" HPOS="1099" VPOS="475" WIDTH="435" HEIGHT="48"><Shape><Polygon POINTS="1112,478 1532,478 1532,516 1112,516"/></Shape><TextLine BASELINE="510" VPOS="475" HPOS="1099" HEIGHT="48" WIDTH="435" ID="r010-l004">
+            <Shape><Polygon POINTS="1099,525 1534,519 1532,476 1479,479 1434,479 1387,479 1340,479 1291,481 1246,481 1199,481 1152,481 1099,481 1099,525"/></Shape><String CONTENT="31" HEIGHT="43" WIDTH="36" VPOS="481" HPOS="1114" WC="1"/>
+            <SP WIDTH="4" VPOS="481" HPOS="1151" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="43" WIDTH="41" VPOS="480" HPOS="1166" WC="1"/>
+            <SP WIDTH="4" VPOS="480" HPOS="1208" HEIGHT="0"/>
+            <String CONTENT="Octubre" HEIGHT="44" WIDTH="142" VPOS="479" HPOS="1223" WC="1"/>
+            <SP WIDTH="4" VPOS="479" HPOS="1366" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="43" WIDTH="35" VPOS="478" HPOS="1382" WC="1"/>
+            <SP WIDTH="4" VPOS="478" HPOS="1418" HEIGHT="0"/>
+            <String CONTENT="1869." HEIGHT="45" WIDTH="98" VPOS="475" HPOS="1434" WC="1"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl2" TYPE="doc_title" TAGREFS="LT_doc_title DLS_4" HPOS="736" VPOS="596" WIDTH="481" HEIGHT="125"><Shape><Polygon POINTS="749,602 1211,602 1211,696 749,696"/></Shape><TextLine BASELINE="688" VPOS="596" HPOS="736" HEIGHT="125" WIDTH="481" ID="r006-l006">
+            <Shape><Polygon POINTS="736,596 736,719 792,719 844,719 895,719 916,720 1218,722 1218,599 1160,599 1107,599 1055,599 1002,599 950,599 918,597 736,596"/></Shape><String CONTENT="ANALES" HEIGHT="126" WIDTH="443" VPOS="594" HPOS="743" WC="1.0"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl3" TYPE="text" TAGREFS="LT_text DLS_11" HPOS="946" VPOS="747" WIDTH="60" HEIGHT="44"><Shape><Polygon POINTS="955,751 1006,751 1006,783 955,783"/></Shape><TextLine BASELINE="777" VPOS="747" HPOS="946" HEIGHT="44" WIDTH="60" ID="r009-l007">
+            <Shape><Polygon POINTS="947,747 947,792 1008,792 1008,747 947,747"/></Shape><String CONTENT="DE" HEIGHT="44" WIDTH="39" VPOS="746" HPOS="955" WC="1"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl4" TYPE="doc_title" TAGREFS="LT_doc_title DLS_8" HPOS="382" VPOS="835" WIDTH="1176" HEIGHT="109"><Shape><Polygon POINTS="392,835 1558,835 1558,923 392,923"/></Shape><TextLine BASELINE="912" VPOS="838" HPOS="382" HEIGHT="106" WIDTH="1174" ID="r001-l008">
+            <Shape><Polygon POINTS="902,846 774,849 645,849 516,846 382,846 382,941 514,941 645,944 776,944 902,941 1033,941 1163,941 1291,939 1421,936 1556,933 1554,838 1161,846 902,846"/></Shape><String CONTENT="AGRICULTURA," HEIGHT="96" WIDTH="444" VPOS="845" HPOS="386" WC="1.0"/>
+            <SP WIDTH="4" VPOS="845" HPOS="831" HEIGHT="0"/>
+            <String CONTENT="INDUSTRIA" HEIGHT="97" WIDTH="311" VPOS="844" HPOS="848" WC="1.0"/>
+            <SP WIDTH="4" VPOS="844" HPOS="1160" HEIGHT="0"/>
+            <String CONTENT="Y" HEIGHT="95" WIDTH="36" VPOS="843" HPOS="1201" WC="1.0"/>
+            <SP WIDTH="4" VPOS="843" HPOS="1237" HEIGHT="0"/>
+            <String CONTENT="COMERCIO" HEIGHT="100" WIDTH="276" VPOS="837" HPOS="1267" WC="1.0"/>
+          </TextLine>
+          </TextBlock><TextBlock ID="block_dl5" TYPE="text" TAGREFS="LT_text DLS_7" HPOS="794" VPOS="961" WIDTH="359" HEIGHT="57"><Shape><Polygon POINTS="809,968 1152,968 1152,1009 809,1009"/></Shape><TextLine BASELINE="1001" VPOS="961" HPOS="794" HEIGHT="57" WIDTH="359" ID="r001-l009">
+            <Shape><Polygon POINTS="794,1019 839,1019 878,1019 916,1019 955,1019 994,1019 1033,1019 1073,1019 1110,1016 1154,1016 1154,962 1110,962 1069,964 1033,964 994,964 955,964 916,964 878,964 839,964 794,964 794,1019"/></Shape><String CONTENT="REVISTA" HEIGHT="55" WIDTH="146" VPOS="963" HPOS="803" WC="1"/>
+            <SP WIDTH="4" VPOS="963" HPOS="949" HEIGHT="0"/>
+            <String CONTENT="MENSUAL" HEIGHT="57" WIDTH="163" VPOS="961" HPOS="977" WC="1"/>
+          </TextLine>
+          </TextBlock><TextBlock ID="block_dl6" TYPE="text" TAGREFS="LT_text DLS_9" HPOS="498" VPOS="1041" WIDTH="947" HEIGHT="63"><Shape><Polygon POINTS="509,1050 1444,1050 1444,1094 509,1094"/></Shape><TextLine BASELINE="1086" VPOS="1041" HPOS="498" HEIGHT="63" WIDTH="947" ID="r001-l010">
+            <Shape><Polygon POINTS="1444,1041 1333,1044 1229,1044 1127,1044 1021,1044 918,1047 814,1047 711,1047 606,1047 498,1047 498,1105 606,1105 711,1105 814,1105 920,1105 1021,1102 1127,1102 1229,1102 1335,1102 1445,1100 1444,1041"/></Shape><String CONTENT="DE" HEIGHT="58" WIDTH="44" VPOS="1045" HPOS="501" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1045" HPOS="545" HEIGHT="0"/>
+            <String CONTENT="LA" HEIGHT="58" WIDTH="37" VPOS="1046" HPOS="559" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1046" HPOS="597" HEIGHT="0"/>
+            <String CONTENT="SOCIEDAD" HEIGHT="58" WIDTH="132" VPOS="1045" HPOS="611" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1045" HPOS="744" HEIGHT="0"/>
+            <String CONTENT="ESPANOLA" HEIGHT="58" WIDTH="136" VPOS="1045" HPOS="765" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1045" HPOS="901" HEIGHT="0"/>
+            <String CONTENT="DE" HEIGHT="58" WIDTH="37" VPOS="1045" HPOS="923" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1045" HPOS="960" HEIGHT="0"/>
+            <String CONTENT="AGRICULTURA" HEIGHT="59" WIDTH="191" VPOS="1044" HPOS="982" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1044" HPOS="1173" HEIGHT="0"/>
+            <String CONTENT="Y" HEIGHT="58" WIDTH="22" VPOS="1043" HPOS="1187" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1043" HPOS="1210" HEIGHT="0"/>
+            <String CONTENT="METEOROLOGIA" HEIGHT="60" WIDTH="209" VPOS="1041" HPOS="1228" WC="1.0"/>
+          </TextLine>
+          </TextBlock><TextBlock ID="block_dl7" TYPE="text" TAGREFS="LT_text DLS_5" HPOS="599" VPOS="1127" WIDTH="745" HEIGHT="45"><Shape><Polygon POINTS="610,1128 1341,1128 1341,1167 610,1167"/></Shape><TextLine BASELINE="1157" VPOS="1127" HPOS="599" HEIGHT="45" WIDTH="745" ID="r001-l011">
+            <Shape><Polygon POINTS="1345,1128 1257,1128 1177,1128 1093,1131 1013,1131 930,1131 850,1131 766,1134 687,1133 600,1136 601,1174 687,1171 767,1171 850,1168 930,1168 1013,1168 1094,1168 1177,1165 1257,1165 1345,1165 1345,1128"/></Shape><String CONTENT="por" HEIGHT="37" WIDTH="47" VPOS="1133" HPOS="609" WC="1"/>
+            <SP WIDTH="4" VPOS="1133" HPOS="656" HEIGHT="0"/>
+            <String CONTENT="su" HEIGHT="37" WIDTH="28" VPOS="1133" HPOS="665" WC="1"/>
+            <SP WIDTH="4" VPOS="1133" HPOS="693" HEIGHT="0"/>
+            <String CONTENT="Director" HEIGHT="38" WIDTH="117" VPOS="1131" HPOS="712" WC="1"/>
+            <SP WIDTH="4" VPOS="1131" HPOS="829" HEIGHT="0"/>
+            <String CONTENT="D." HEIGHT="37" WIDTH="40" VPOS="1131" HPOS="838" WC="1"/>
+            <SP WIDTH="4" VPOS="1131" HPOS="878" HEIGHT="0"/>
+            <String CONTENT="Ramon" HEIGHT="38" WIDTH="94" VPOS="1130" HPOS="880" WC="1"/>
+            <SP WIDTH="4" VPOS="1130" HPOS="974" HEIGHT="0"/>
+            <String CONTENT="M." HEIGHT="37" WIDTH="42" VPOS="1129" HPOS="993" WC="1"/>
+            <SP WIDTH="4" VPOS="1129" HPOS="1035" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="37" WIDTH="30" VPOS="1129" HPOS="1037" WC="1"/>
+            <SP WIDTH="4" VPOS="1129" HPOS="1068" HEIGHT="0"/>
+            <String CONTENT="Espejo" HEIGHT="38" WIDTH="94" VPOS="1128" HPOS="1079" WC="1"/>
+            <SP WIDTH="4" VPOS="1128" HPOS="1174" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="37" WIDTH="14" VPOS="1128" HPOS="1187" WC="1"/>
+            <SP WIDTH="4" VPOS="1128" HPOS="1202" HEIGHT="0"/>
+            <String CONTENT="Becerra." HEIGHT="38" WIDTH="127" VPOS="1127" HPOS="1218" WC="1"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl8" TYPE="text" TAGREFS="LT_text DLS_3" HPOS="384" VPOS="1232" WIDTH="1182" HEIGHT="85"><Shape><Polygon POINTS="391,1232 1560,1232 1560,1313 391,1313"/></Shape><TextLine BASELINE="1260" VPOS="1232" HPOS="409" HEIGHT="43" WIDTH="1157" ID="r002-l012">
+            <Shape><Polygon POINTS="1567,1232 1368,1234 1306,1235 1181,1235 798,1238 797,1238 669,1240 543,1240 410,1240 410,1275 543,1275 670,1275 797,1272 925,1270 1052,1270 1179,1270 1307,1270 1434,1267 1567,1267 1567,1232"/></Shape><String CONTENT="Se" HEIGHT="35" WIDTH="28" VPOS="1240" HPOS="421" WC="1"/>
+            <SP WIDTH="4" VPOS="1240" HPOS="450" HEIGHT="0"/>
+            <String CONTENT="suscribe" HEIGHT="35" WIDTH="109" VPOS="1239" HPOS="467" WC="1"/>
+            <SP WIDTH="4" VPOS="1239" HPOS="576" HEIGHT="0"/>
+            <String CONTENT="remitiendo" HEIGHT="36" WIDTH="146" VPOS="1237" HPOS="591" WC="1"/>
+            <SP WIDTH="4" VPOS="1237" HPOS="738" HEIGHT="0"/>
+            <String CONTENT="40" HEIGHT="35" WIDTH="26" VPOS="1237" HPOS="757" WC="1"/>
+            <SP WIDTH="4" VPOS="1237" HPOS="783" HEIGHT="0"/>
+            <String CONTENT="reales" HEIGHT="35" WIDTH="74" VPOS="1236" HPOS="798" WC="1"/>
+            <SP WIDTH="4" VPOS="1236" HPOS="873" HEIGHT="0"/>
+            <String CONTENT="por" HEIGHT="35" WIDTH="39" VPOS="1236" HPOS="892" WC="1"/>
+            <SP WIDTH="4" VPOS="1236" HPOS="931" HEIGHT="0"/>
+            <String CONTENT="un" HEIGHT="35" WIDTH="30" VPOS="1235" HPOS="951" WC="1"/>
+            <SP WIDTH="4" VPOS="1235" HPOS="982" HEIGHT="0"/>
+            <String CONTENT="año" HEIGHT="35" WIDTH="41" VPOS="1235" HPOS="1005" WC="1"/>
+            <SP WIDTH="4" VPOS="1235" HPOS="1047" HEIGHT="0"/>
+            <String CONTENT="en" HEIGHT="34" WIDTH="26" VPOS="1234" HPOS="1066" WC="1"/>
+            <SP WIDTH="4" VPOS="1234" HPOS="1093" HEIGHT="0"/>
+            <String CONTENT="letras" HEIGHT="35" WIDTH="74" VPOS="1233" HPOS="1112" WC="1"/>
+            <SP WIDTH="4" VPOS="1233" HPOS="1186" HEIGHT="0"/>
+            <String CONTENT="6" HEIGHT="34" WIDTH="13" VPOS="1233" HPOS="1206" WC="1"/>
+            <SP WIDTH="4" VPOS="1233" HPOS="1219" HEIGHT="0"/>
+            <String CONTENT="libranzas" HEIGHT="35" WIDTH="122" VPOS="1232" HPOS="1232" WC="1"/>
+            <SP WIDTH="4" VPOS="1232" HPOS="1354" HEIGHT="0"/>
+            <String CONTENT="á" HEIGHT="34" WIDTH="11" VPOS="1232" HPOS="1371" WC="1"/>
+            <SP WIDTH="4" VPOS="1232" HPOS="1383" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="34" WIDTH="22" VPOS="1232" HPOS="1400" WC="1"/>
+            <SP WIDTH="4" VPOS="1232" HPOS="1422" HEIGHT="0"/>
+            <String CONTENT="órden" HEIGHT="35" WIDTH="67" VPOS="1231" HPOS="1441" WC="1"/>
+            <SP WIDTH="4" VPOS="1231" HPOS="1509" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="34" WIDTH="26" VPOS="1231" HPOS="1530" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="1301" VPOS="1270" HPOS="384" HEIGHT="47" WIDTH="1155" ID="r002-l013">
+            <Shape><Polygon POINTS="385,1317 515,1314 642,1314 673,1314 846,1313 897,1312 962,1312 1539,1306 1539,1270 1406,1273 1279,1273 1151,1276 1024,1276 897,1276 769,1279 642,1279 515,1279 384,1281 385,1317"/></Shape><String CONTENT="D." HEIGHT="36" WIDTH="34" VPOS="1279" HPOS="392" WC="1"/>
+            <SP WIDTH="4" VPOS="1279" HPOS="426" HEIGHT="0"/>
+            <String CONTENT="Ramon" HEIGHT="36" WIDTH="88" VPOS="1278" HPOS="437" WC="1"/>
+            <SP WIDTH="4" VPOS="1278" HPOS="525" HEIGHT="0"/>
+            <String CONTENT="M." HEIGHT="36" WIDTH="41" VPOS="1278" HPOS="545" WC="1"/>
+            <SP WIDTH="4" VPOS="1278" HPOS="586" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="36" WIDTH="29" VPOS="1278" HPOS="595" WC="1"/>
+            <SP WIDTH="4" VPOS="1278" HPOS="625" HEIGHT="0"/>
+            <String CONTENT="Espejo" HEIGHT="36" WIDTH="92" VPOS="1277" HPOS="638" WC="1"/>
+            <SP WIDTH="4" VPOS="1277" HPOS="730" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="36" WIDTH="13" VPOS="1277" HPOS="746" WC="1"/>
+            <SP WIDTH="4" VPOS="1277" HPOS="760" HEIGHT="0"/>
+            <String CONTENT="Becerra," HEIGHT="36" WIDTH="119" VPOS="1276" HPOS="775" WC="1"/>
+            <SP WIDTH="4" VPOS="1276" HPOS="895" HEIGHT="0"/>
+            <String CONTENT="calle" HEIGHT="36" WIDTH="58" VPOS="1275" HPOS="906" WC="1"/>
+            <SP WIDTH="4" VPOS="1275" HPOS="964" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="36" WIDTH="27" VPOS="1275" HPOS="978" WC="1"/>
+            <SP WIDTH="4" VPOS="1275" HPOS="1005" HEIGHT="0"/>
+            <String CONTENT="San" HEIGHT="36" WIDTH="43" VPOS="1275" HPOS="1016" WC="1"/>
+            <SP WIDTH="4" VPOS="1275" HPOS="1059" HEIGHT="0"/>
+            <String CONTENT="Jorge," HEIGHT="36" WIDTH="92" VPOS="1274" HPOS="1070" WC="1"/>
+            <SP WIDTH="4" VPOS="1274" HPOS="1163" HEIGHT="0"/>
+            <String CONTENT="núm." HEIGHT="36" WIDTH="72" VPOS="1273" HPOS="1169" WC="1"/>
+            <SP WIDTH="4" VPOS="1273" HPOS="1241" HEIGHT="0"/>
+            <String CONTENT="4," HEIGHT="36" WIDTH="29" VPOS="1273" HPOS="1248" WC="1"/>
+            <SP WIDTH="4" VPOS="1273" HPOS="1277" HEIGHT="0"/>
+            <String CONTENT="principal," HEIGHT="37" WIDTH="139" VPOS="1271" HPOS="1279" WC="1"/>
+            <SP WIDTH="4" VPOS="1271" HPOS="1419" HEIGHT="0"/>
+            <String CONTENT="Madrid." HEIGHT="37" WIDTH="110" VPOS="1270" HPOS="1423" WC="1"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl9" TYPE="paragraph_title" TAGREFS="LT_paragraph_title DLS_12" HPOS="492" VPOS="1418" WIDTH="958" HEIGHT="67"><Shape><Polygon POINTS="498,1422 1445,1422 1445,1472 498,1472"/></Shape><TextLine BASELINE="1465" VPOS="1418" HPOS="492" HEIGHT="67" WIDTH="958" ID="r004-l014">
+            <Shape><Polygon POINTS="492,1485 1451,1477 1450,1418 1339,1421 1234,1424 1129,1424 1024,1424 918,1427 814,1427 708,1429 603,1429 494,1427 492,1485"/></Shape><String CONTENT="SOCIEDAD" HEIGHT="58" WIDTH="215" VPOS="1427" HPOS="502" WC="1"/>
+            <SP WIDTH="4" VPOS="1427" HPOS="717" HEIGHT="0"/>
+            <String CONTENT="ESPANOLA" HEIGHT="60" WIDTH="233" VPOS="1425" HPOS="757" WC="1"/>
+            <SP WIDTH="4" VPOS="1425" HPOS="991" HEIGHT="0"/>
+            <String CONTENT="DE" HEIGHT="59" WIDTH="48" VPOS="1424" HPOS="1024" WC="1"/>
+            <SP WIDTH="4" VPOS="1424" HPOS="1072" HEIGHT="0"/>
+            <String CONTENT="AGRICULTURA" HEIGHT="64" WIDTH="322" VPOS="1418" HPOS="1113" WC="1"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_syn2" TYPE="text" TAGREFS="SYN_t1_new" HPOS="794" VPOS="1516" WIDTH="357" HEIGHT="52"><Shape><Polygon POINTS="794,1516 1151,1516 1151,1568 794,1568"/></Shape><TextLine BASELINE="1553" VPOS="1516" HPOS="794" HEIGHT="52" WIDTH="357" ID="r008-l015">
+            <Shape><Polygon POINTS="1045,1518 1027,1519 991,1519 973,1519 896,1520 872,1522 836,1522 794,1522 794,1569 897,1568 914,1567 952,1567 973,1567 1046,1565 1069,1564 1107,1564 1152,1564 1152,1516 1045,1518"/></Shape><String CONTENT="Y" HEIGHT="47" WIDTH="15" VPOS="1521" HPOS="802" WC="1.0"/>
+            <SP WIDTH="4" VPOS="1521" HPOS="818" HEIGHT="0"/>
+            <String CONTENT="METEOROLOGIA." HEIGHT="52" WIDTH="306" VPOS="1515" HPOS="844" WC="1.0"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl10" TYPE="text" TAGREFS="LT_text DLS_1" HPOS="379" VPOS="1656" WIDTH="1177" HEIGHT="481"><Shape><Polygon POINTS="380,1664 1553,1664 1553,2133 380,2133"/></Shape><TextLine BASELINE="1696" VPOS="1656" HPOS="417" HEIGHT="57" WIDTH="1139" ID="r000-l016">
+            <Shape><Polygon POINTS="1557,1656 1424,1662 1301,1662 1177,1662 1048,1665 924,1668 800,1668 682,1665 417,1668 418,1714 548,1712 672,1712 800,1714 925,1714 1049,1712 1177,1709 1301,1709 1426,1709 1557,1703 1557,1656"/></Shape><String CONTENT="Durante" HEIGHT="47" WIDTH="144" VPOS="1665" HPOS="428" WC="1"/>
+            <SP WIDTH="4" VPOS="1665" HPOS="573" HEIGHT="0"/>
+            <String CONTENT="algunos" HEIGHT="46" WIDTH="144" VPOS="1665" HPOS="599" WC="1"/>
+            <SP WIDTH="4" VPOS="1665" HPOS="743" HEIGHT="0"/>
+            <String CONTENT="años," HEIGHT="47" WIDTH="106" VPOS="1665" HPOS="763" WC="1"/>
+            <SP WIDTH="4" VPOS="1665" HPOS="869" HEIGHT="0"/>
+            <String CONTENT="animado" HEIGHT="47" WIDTH="150" VPOS="1664" HPOS="886" WC="1"/>
+            <SP WIDTH="4" VPOS="1664" HPOS="1037" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="47" WIDTH="41" VPOS="1663" HPOS="1062" WC="1"/>
+            <SP WIDTH="4" VPOS="1663" HPOS="1104" HEIGHT="0"/>
+            <String CONTENT="esa" HEIGHT="47" WIDTH="47" VPOS="1663" HPOS="1130" WC="1"/>
+            <SP WIDTH="4" VPOS="1663" HPOS="1177" HEIGHT="0"/>
+            <String CONTENT="fé" HEIGHT="47" WIDTH="32" VPOS="1662" HPOS="1203" WC="1"/>
+            <SP WIDTH="4" VPOS="1662" HPOS="1236" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="46" WIDTH="14" VPOS="1661" HPOS="1256" WC="1"/>
+            <SP WIDTH="4" VPOS="1661" HPOS="1271" HEIGHT="0"/>
+            <String CONTENT="confianza" HEIGHT="49" WIDTH="167" VPOS="1658" HPOS="1297" WC="1"/>
+            <SP WIDTH="4" VPOS="1658" HPOS="1465" HEIGHT="0"/>
+            <String CONTENT="que" HEIGHT="47" WIDTH="58" VPOS="1657" HPOS="1491" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="1750" VPOS="1714" HPOS="381" HEIGHT="55" WIDTH="1174" ID="r000-l017">
+            <Shape><Polygon POINTS="382,1770 515,1767 645,1767 775,1767 903,1767 1033,1764 1163,1762 1290,1762 1420,1762 1556,1762 1556,1714 1420,1714 1290,1714 1163,1714 1032,1717 902,1720 775,1720 645,1720 515,1720 381,1723 382,1770"/></Shape><String CONTENT="abriga" HEIGHT="48" WIDTH="115" VPOS="1720" HPOS="384" WC="1"/>
+            <SP WIDTH="4" VPOS="1720" HPOS="500" HEIGHT="0"/>
+            <String CONTENT="quien" HEIGHT="48" WIDTH="92" VPOS="1719" HPOS="523" WC="1"/>
+            <SP WIDTH="4" VPOS="1719" HPOS="616" HEIGHT="0"/>
+            <String CONTENT="trata" HEIGHT="47" WIDTH="80" VPOS="1718" HPOS="642" WC="1"/>
+            <SP WIDTH="4" VPOS="1718" HPOS="722" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="47" WIDTH="41" VPOS="1718" HPOS="740" WC="1"/>
+            <SP WIDTH="4" VPOS="1718" HPOS="781" HEIGHT="0"/>
+            <String CONTENT="realizar" HEIGHT="48" WIDTH="139" VPOS="1717" HPOS="793" WC="1"/>
+            <SP WIDTH="4" VPOS="1717" HPOS="933" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="47" WIDTH="29" VPOS="1716" HPOS="944" WC="1"/>
+            <SP WIDTH="4" VPOS="1716" HPOS="974" HEIGHT="0"/>
+            <String CONTENT="obra" HEIGHT="47" WIDTH="71" VPOS="1716" HPOS="997" WC="1"/>
+            <SP WIDTH="4" VPOS="1716" HPOS="1069" HEIGHT="0"/>
+            <String CONTENT="más" HEIGHT="47" WIDTH="62" VPOS="1715" HPOS="1092" WC="1"/>
+            <SP WIDTH="4" VPOS="1715" HPOS="1155" HEIGHT="0"/>
+            <String CONTENT="grande" HEIGHT="48" WIDTH="130" VPOS="1714" HPOS="1172" WC="1"/>
+            <SP WIDTH="4" VPOS="1714" HPOS="1303" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="47" WIDTH="18" VPOS="1714" HPOS="1317" WC="1"/>
+            <SP WIDTH="4" VPOS="1714" HPOS="1335" HEIGHT="0"/>
+            <String CONTENT="beneficiosa" HEIGHT="48" WIDTH="189" VPOS="1712" HPOS="1353" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="1804" VPOS="1764" HPOS="384" HEIGHT="60" WIDTH="1171" ID="r000-l018">
+            <Shape><Polygon POINTS="385,1825 518,1825 648,1822 775,1822 906,1820 1033,1817 1163,1817 1290,1817 1420,1814 1556,1811 1555,1764 1419,1767 1289,1770 1163,1770 1033,1770 905,1773 774,1775 648,1775 517,1778 385,1778 385,1825"/></Shape><String CONTENT="para" HEIGHT="47" WIDTH="77" VPOS="1777" HPOS="386" WC="1"/>
+            <SP WIDTH="4" VPOS="1777" HPOS="463" HEIGHT="0"/>
+            <String CONTENT="nuestra" HEIGHT="48" WIDTH="135" VPOS="1775" HPOS="480" WC="1"/>
+            <SP WIDTH="4" VPOS="1775" HPOS="616" HEIGHT="0"/>
+            <String CONTENT="patria," HEIGHT="48" WIDTH="130" VPOS="1774" HPOS="630" WC="1"/>
+            <SP WIDTH="4" VPOS="1774" HPOS="760" HEIGHT="0"/>
+            <String CONTENT="he" HEIGHT="47" WIDTH="38" VPOS="1773" HPOS="768" WC="1"/>
+            <SP WIDTH="4" VPOS="1773" HPOS="807" HEIGHT="0"/>
+            <String CONTENT="perseverado" HEIGHT="49" WIDTH="215" VPOS="1770" HPOS="824" WC="1"/>
+            <SP WIDTH="4" VPOS="1770" HPOS="1040" HEIGHT="0"/>
+            <String CONTENT="en" HEIGHT="47" WIDTH="32" VPOS="1770" HPOS="1057" WC="1"/>
+            <SP WIDTH="4" VPOS="1770" HPOS="1090" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="47" WIDTH="32" VPOS="1769" HPOS="1116" WC="1"/>
+            <SP WIDTH="4" VPOS="1769" HPOS="1149" HEIGHT="0"/>
+            <String CONTENT="idea" HEIGHT="47" WIDTH="74" VPOS="1768" HPOS="1169" WC="1"/>
+            <SP WIDTH="4" VPOS="1768" HPOS="1243" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="47" WIDTH="41" VPOS="1767" HPOS="1263" WC="1"/>
+            <SP WIDTH="4" VPOS="1767" HPOS="1305" HEIGHT="0"/>
+            <String CONTENT="constituir" HEIGHT="49" WIDTH="174" VPOS="1765" HPOS="1319" WC="1"/>
+            <SP WIDTH="4" VPOS="1765" HPOS="1493" HEIGHT="0"/>
+            <String CONTENT="en" HEIGHT="47" WIDTH="35" VPOS="1764" HPOS="1507" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="1855" VPOS="1814" HPOS="382" HEIGHT="59" WIDTH="1173" ID="r000-l019">
+            <Shape><Polygon POINTS="1556,1849 1554,1814 1419,1820 1289,1823 1163,1823 1033,1823 902,1823 774,1826 644,1828 515,1828 382,1828 382,1874 515,1874 645,1874 775,1871 902,1869 1033,1869 1163,1869 1290,1869 1421,1866 1556,1860 1556,1849"/></Shape><String CONTENT="nuestra" HEIGHT="46" WIDTH="135" VPOS="1827" HPOS="384" WC="1"/>
+            <SP WIDTH="4" VPOS="1827" HPOS="520" HEIGHT="0"/>
+            <String CONTENT="nacion" HEIGHT="46" WIDTH="112" VPOS="1826" HPOS="545" WC="1"/>
+            <SP WIDTH="4" VPOS="1826" HPOS="658" HEIGHT="0"/>
+            <String CONTENT="una" HEIGHT="46" WIDTH="61" VPOS="1825" HPOS="689" WC="1"/>
+            <SP WIDTH="4" VPOS="1825" HPOS="750" HEIGHT="0"/>
+            <String CONTENT="importante" HEIGHT="47" WIDTH="201" VPOS="1823" HPOS="775" WC="1"/>
+            <SP WIDTH="4" VPOS="1823" HPOS="977" HEIGHT="0"/>
+            <String CONTENT="Sociedad" HEIGHT="47" WIDTH="152" VPOS="1821" HPOS="993" WC="1"/>
+            <SP WIDTH="4" VPOS="1821" HPOS="1146" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="46" WIDTH="40" VPOS="1820" HPOS="1172" WC="1"/>
+            <SP WIDTH="4" VPOS="1820" HPOS="1212" HEIGHT="0"/>
+            <String CONTENT="Agricultura," HEIGHT="49" WIDTH="233" VPOS="1817" HPOS="1238" WC="1"/>
+            <SP WIDTH="4" VPOS="1817" HPOS="1471" HEIGHT="0"/>
+            <String CONTENT="que" HEIGHT="46" WIDTH="63" VPOS="1815" HPOS="1485" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="1909" VPOS="1864" HPOS="382" HEIGHT="65" WIDTH="1173" ID="r000-l020">
+            <Shape><Polygon POINTS="1556,1864 1422,1870 1291,1875 1162,1878 1033,1878 905,1878 774,1881 644,1884 515,1884 382,1884 382,1929 515,1929 645,1929 775,1927 905,1924 1033,1924 1163,1924 1293,1921 1423,1916 1555,1910 1556,1864"/></Shape><String CONTENT="reuniese" HEIGHT="45" WIDTH="156" VPOS="1882" HPOS="383" WC="1"/>
+            <SP WIDTH="4" VPOS="1882" HPOS="540" HEIGHT="0"/>
+            <String CONTENT="cuantos" HEIGHT="46" WIDTH="136" VPOS="1882" HPOS="558" WC="1"/>
+            <SP WIDTH="4" VPOS="1882" HPOS="694" HEIGHT="0"/>
+            <String CONTENT="elementos" HEIGHT="47" WIDTH="173" VPOS="1880" HPOS="719" WC="1"/>
+            <SP WIDTH="4" VPOS="1880" HPOS="892" HEIGHT="0"/>
+            <String CONTENT="fuesen" HEIGHT="47" WIDTH="112" VPOS="1878" HPOS="909" WC="1"/>
+            <SP WIDTH="4" VPOS="1878" HPOS="1021" HEIGHT="0"/>
+            <String CONTENT="indispensables" HEIGHT="51" WIDTH="264" VPOS="1872" HPOS="1049" WC="1"/>
+            <SP WIDTH="4" VPOS="1872" HPOS="1314" HEIGHT="0"/>
+            <String CONTENT="para" HEIGHT="47" WIDTH="74" VPOS="1869" HPOS="1336" WC="1"/>
+            <SP WIDTH="4" VPOS="1869" HPOS="1411" HEIGHT="0"/>
+            <String CONTENT="desar-" HEIGHT="49" WIDTH="111" VPOS="1865" HPOS="1437" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="1962" VPOS="1922" HPOS="382" HEIGHT="59" WIDTH="1173" ID="r000-l021">
+            <Shape><Polygon POINTS="1555,1931 1555,1922 1419,1925 1289,1928 1162,1930 1033,1930 902,1930 774,1933 645,1933 514,1936 382,1936 382,1982 515,1982 645,1979 775,1979 902,1976 1033,1976 1163,1976 1290,1974 1420,1971 1555,1968 1555,1931"/></Shape><String CONTENT="rollar" HEIGHT="46" WIDTH="98" VPOS="1935" HPOS="384" WC="1"/>
+            <SP WIDTH="4" VPOS="1935" HPOS="483" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="46" WIDTH="35" VPOS="1934" HPOS="499" WC="1"/>
+            <SP WIDTH="4" VPOS="1934" HPOS="534" HEIGHT="0"/>
+            <String CONTENT="instruccion" HEIGHT="47" WIDTH="196" VPOS="1932" HPOS="554" WC="1"/>
+            <SP WIDTH="4" VPOS="1932" HPOS="751" HEIGHT="0"/>
+            <String CONTENT="agronómica" HEIGHT="48" WIDTH="211" VPOS="1930" HPOS="776" WC="1"/>
+            <SP WIDTH="4" VPOS="1930" HPOS="987" HEIGHT="0"/>
+            <String CONTENT="elemental," HEIGHT="48" WIDTH="199" VPOS="1927" HPOS="1012" WC="1"/>
+            <SP WIDTH="4" VPOS="1927" HPOS="1212" HEIGHT="0"/>
+            <String CONTENT="superior" HEIGHT="48" WIDTH="150" VPOS="1925" HPOS="1220" WC="1"/>
+            <SP WIDTH="4" VPOS="1925" HPOS="1370" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="46" WIDTH="17" VPOS="1924" HPOS="1384" WC="1"/>
+            <SP WIDTH="4" VPOS="1924" HPOS="1402" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="46" WIDTH="40" VPOS="1923" HPOS="1422" WC="1"/>
+            <SP WIDTH="4" VPOS="1923" HPOS="1462" HEIGHT="0"/>
+            <String CONTENT="am-" HEIGHT="47" WIDTH="72" VPOS="1922" HPOS="1476" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2015" VPOS="1975" HPOS="379" HEIGHT="61" WIDTH="1173" ID="r000-l022">
+            <Shape><Polygon POINTS="379,2033 380,2037 512,2034 643,2034 773,2031 900,2028 1030,2028 1160,2028 1288,2026 1418,2023 1553,2020 1552,1976 1417,1978 1287,1981 1159,1984 1030,1984 900,1984 772,1987 642,1989 512,1989 380,1992 379,2033"/></Shape><String CONTENT="pliacion" HEIGHT="45" WIDTH="135" VPOS="1989" HPOS="386" WC="1"/>
+            <SP WIDTH="4" VPOS="1989" HPOS="522" HEIGHT="0"/>
+            <String CONTENT="entre" HEIGHT="45" WIDTH="93" VPOS="1988" HPOS="552" WC="1"/>
+            <SP WIDTH="4" VPOS="1988" HPOS="645" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="45" WIDTH="34" VPOS="1987" HPOS="655" WC="1"/>
+            <SP WIDTH="4" VPOS="1987" HPOS="690" HEIGHT="0"/>
+            <String CONTENT="clase" HEIGHT="45" WIDTH="81" VPOS="1986" HPOS="714" WC="1"/>
+            <SP WIDTH="4" VPOS="1986" HPOS="796" HEIGHT="0"/>
+            <String CONTENT="agrícola," HEIGHT="46" WIDTH="171" VPOS="1983" HPOS="818" WC="1"/>
+            <SP WIDTH="4" VPOS="1983" HPOS="989" HEIGHT="0"/>
+            <String CONTENT="que" HEIGHT="45" WIDTH="59" VPOS="1982" HPOS="1006" WC="1"/>
+            <SP WIDTH="4" VPOS="1982" HPOS="1065" HEIGHT="0"/>
+            <String CONTENT="tan" HEIGHT="45" WIDTH="51" VPOS="1982" HPOS="1081" WC="1"/>
+            <SP WIDTH="4" VPOS="1982" HPOS="1132" HEIGHT="0"/>
+            <String CONTENT="útil" HEIGHT="45" WIDTH="62" VPOS="1980" HPOS="1157" WC="1"/>
+            <SP WIDTH="4" VPOS="1980" HPOS="1219" HEIGHT="0"/>
+            <String CONTENT="debia" HEIGHT="45" WIDTH="87" VPOS="1979" HPOS="1238" WC="1"/>
+            <SP WIDTH="4" VPOS="1979" HPOS="1326" HEIGHT="0"/>
+            <String CONTENT="ser" HEIGHT="45" WIDTH="56" VPOS="1978" HPOS="1347" WC="1"/>
+            <SP WIDTH="4" VPOS="1978" HPOS="1404" HEIGHT="0"/>
+            <String CONTENT="en" HEIGHT="45" WIDTH="34" VPOS="1977" HPOS="1423" WC="1"/>
+            <SP WIDTH="4" VPOS="1977" HPOS="1457" HEIGHT="0"/>
+            <String CONTENT="este" HEIGHT="45" WIDTH="67" VPOS="1975" HPOS="1485" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2068" VPOS="2031" HPOS="379" HEIGHT="54" WIDTH="1175" ID="r000-l023">
+            <Shape><Polygon POINTS="379,2067 379,2084 512,2084 643,2087 772,2084 902,2084 1030,2084 1160,2081 1290,2078 1420,2078 1554,2076 1555,2032 1420,2035 1290,2035 1159,2037 1029,2040 902,2040 772,2040 642,2043 513,2040 379,2040 379,2067"/></Shape><String CONTENT="concepto," HEIGHT="44" WIDTH="179" VPOS="2039" HPOS="389" WC="1"/>
+            <SP WIDTH="4" VPOS="2039" HPOS="568" HEIGHT="0"/>
+            <String CONTENT="por" HEIGHT="43" WIDTH="58" VPOS="2040" HPOS="584" WC="1"/>
+            <SP WIDTH="4" VPOS="2040" HPOS="642" HEIGHT="0"/>
+            <String CONTENT="ser" HEIGHT="43" WIDTH="49" VPOS="2040" HPOS="666" WC="1"/>
+            <SP WIDTH="4" VPOS="2040" HPOS="716" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="43" WIDTH="27" VPOS="2040" HPOS="738" WC="1"/>
+            <SP WIDTH="4" VPOS="2040" HPOS="766" HEIGHT="0"/>
+            <String CONTENT="más" HEIGHT="44" WIDTH="69" VPOS="2039" HPOS="790" WC="1"/>
+            <SP WIDTH="4" VPOS="2039" HPOS="859" HEIGHT="0"/>
+            <String CONTENT="numerosa," HEIGHT="45" WIDTH="197" VPOS="2038" HPOS="883" WC="1"/>
+            <SP WIDTH="4" VPOS="2038" HPOS="1081" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="43" WIDTH="13" VPOS="2037" HPOS="1103" WC="1"/>
+            <SP WIDTH="4" VPOS="2037" HPOS="1117" HEIGHT="0"/>
+            <String CONTENT="más" HEIGHT="44" WIDTH="63" VPOS="2036" HPOS="1147" WC="1"/>
+            <SP WIDTH="4" VPOS="2036" HPOS="1210" HEIGHT="0"/>
+            <String CONTENT="digna" HEIGHT="45" WIDTH="93" VPOS="2035" HPOS="1235" WC="1"/>
+            <SP WIDTH="4" VPOS="2035" HPOS="1328" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="44" WIDTH="38" VPOS="2034" HPOS="1356" WC="1"/>
+            <SP WIDTH="4" VPOS="2034" HPOS="1394" HEIGHT="0"/>
+            <String CONTENT="nuestra" HEIGHT="46" WIDTH="129" VPOS="2031" HPOS="1413" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2126" VPOS="2094" HPOS="379" HEIGHT="43" WIDTH="179" ID="r000-l024">
+            <Shape><Polygon POINTS="379,2139 418,2139 451,2139 484,2139 518,2139 559,2139 559,2095 518,2095 484,2095 451,2095 418,2095 379,2095 379,2139"/></Shape><String CONTENT="atencion." HEIGHT="43" WIDTH="170" VPOS="2094" HPOS="387" WC="1"/>
+          </TextLine>
+          </TextBlock><TextBlock ID="block_dl11" TYPE="text" TAGREFS="LT_text DLS_0" HPOS="376" VPOS="2137" WIDTH="1177" HEIGHT="429"><Shape><Polygon POINTS="377,2142 1551,2142 1551,2564 377,2564"/></Shape><TextLine BASELINE="2174" VPOS="2137" HPOS="415" HEIGHT="57" WIDTH="1138" ID="r000-l025">
+            <Shape><Polygon POINTS="1554,2137 1423,2137 1298,2140 1173,2143 1046,2143 921,2146 797,2148 670,2148 545,2151 415,2151 415,2195 546,2195 670,2192 798,2192 922,2189 1046,2186 1174,2186 1299,2184 1423,2181 1554,2181 1554,2137"/></Shape><String CONTENT="Las" HEIGHT="44" WIDTH="60" VPOS="2150" HPOS="425" WC="1"/>
+            <SP WIDTH="4" VPOS="2150" HPOS="485" HEIGHT="0"/>
+            <String CONTENT="luchas" HEIGHT="44" WIDTH="120" VPOS="2148" HPOS="501" WC="1"/>
+            <SP WIDTH="4" VPOS="2148" HPOS="622" HEIGHT="0"/>
+            <String CONTENT="políticas" HEIGHT="45" WIDTH="147" VPOS="2146" HPOS="640" WC="1"/>
+            <SP WIDTH="4" VPOS="2146" HPOS="788" HEIGHT="0"/>
+            <String CONTENT="que" HEIGHT="44" WIDTH="63" VPOS="2145" HPOS="812" WC="1"/>
+            <SP WIDTH="4" VPOS="2145" HPOS="875" HEIGHT="0"/>
+            <String CONTENT="se" HEIGHT="43" WIDTH="33" VPOS="2145" HPOS="893" WC="1"/>
+            <SP WIDTH="4" VPOS="2145" HPOS="926" HEIGHT="0"/>
+            <String CONTENT="han" HEIGHT="44" WIDTH="60" VPOS="2144" HPOS="945" WC="1"/>
+            <SP WIDTH="4" VPOS="2144" HPOS="1005" HEIGHT="0"/>
+            <String CONTENT="suscitado" HEIGHT="45" WIDTH="163" VPOS="2141" HPOS="1029" WC="1"/>
+            <SP WIDTH="4" VPOS="2141" HPOS="1193" HEIGHT="0"/>
+            <String CONTENT="contínuamente" HEIGHT="47" WIDTH="267" VPOS="2137" HPOS="1217" WC="1"/>
+            <SP WIDTH="4" VPOS="2137" HPOS="1484" HEIGHT="0"/>
+            <String CONTENT="en" HEIGHT="43" WIDTH="33" VPOS="2136" HPOS="1506" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2227" VPOS="2188" HPOS="379" HEIGHT="59" WIDTH="1173" ID="r000-l026">
+            <Shape><Polygon POINTS="379,2248 512,2248 642,2245 773,2245 900,2242 1030,2239 1160,2237 1288,2237 1417,2234 1553,2234 1553,2189 1417,2189 1287,2191 1160,2191 1029,2194 899,2197 772,2200 642,2200 511,2202 379,2202 379,2248"/></Shape><String CONTENT="nuestra" HEIGHT="47" WIDTH="133" VPOS="2201" HPOS="387" WC="1"/>
+            <SP WIDTH="4" VPOS="2201" HPOS="520" HEIGHT="0"/>
+            <String CONTENT="nacion," HEIGHT="47" WIDTH="136" VPOS="2198" HPOS="546" WC="1"/>
+            <SP WIDTH="4" VPOS="2198" HPOS="682" HEIGHT="0"/>
+            <String CONTENT="han" HEIGHT="46" WIDTH="62" VPOS="2197" HPOS="699" WC="1"/>
+            <SP WIDTH="4" VPOS="2197" HPOS="761" HEIGHT="0"/>
+            <String CONTENT="sido" HEIGHT="46" WIDTH="71" VPOS="2196" HPOS="789" WC="1"/>
+            <SP WIDTH="4" VPOS="2196" HPOS="861" HEIGHT="0"/>
+            <String CONTENT="un" HEIGHT="45" WIDTH="40" VPOS="2195" HPOS="880" WC="1"/>
+            <SP WIDTH="4" VPOS="2195" HPOS="920" HEIGHT="0"/>
+            <String CONTENT="grande" HEIGHT="46" WIDTH="125" VPOS="2193" HPOS="954" WC="1"/>
+            <SP WIDTH="4" VPOS="2193" HPOS="1079" HEIGHT="0"/>
+            <String CONTENT="obstáculo" HEIGHT="47" WIDTH="167" VPOS="2190" HPOS="1098" WC="1"/>
+            <SP WIDTH="4" VPOS="2190" HPOS="1266" HEIGHT="0"/>
+            <String CONTENT="para" HEIGHT="46" WIDTH="74" VPOS="2189" HPOS="1286" WC="1"/>
+            <SP WIDTH="4" VPOS="2189" HPOS="1360" HEIGHT="0"/>
+            <String CONTENT="poner" HEIGHT="46" WIDTH="96" VPOS="2188" HPOS="1385" WC="1"/>
+            <SP WIDTH="4" VPOS="2188" HPOS="1482" HEIGHT="0"/>
+            <String CONTENT="en" HEIGHT="45" WIDTH="31" VPOS="2187" HPOS="1507" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2281" VPOS="2237" HPOS="379" HEIGHT="65" WIDTH="1173" ID="r000-l027">
+            <Shape><Polygon POINTS="1553,2267 1552,2238 1417,2240 1286,2246 1160,2246 1029,2249 899,2251 772,2251 642,2251 511,2257 379,2257 379,2303 513,2303 642,2297 772,2297 900,2297 1030,2295 1160,2292 1288,2292 1418,2286 1553,2284 1553,2267"/></Shape><String CONTENT="planta" HEIGHT="47" WIDTH="107" VPOS="2255" HPOS="386" WC="1"/>
+            <SP WIDTH="4" VPOS="2255" HPOS="494" HEIGHT="0"/>
+            <String CONTENT="esta" HEIGHT="46" WIDTH="67" VPOS="2254" HPOS="516" WC="1"/>
+            <SP WIDTH="4" VPOS="2254" HPOS="584" HEIGHT="0"/>
+            <String CONTENT="idea;" HEIGHT="47" WIDTH="99" VPOS="2252" HPOS="594" WC="1"/>
+            <SP WIDTH="4" VPOS="2252" HPOS="694" HEIGHT="0"/>
+            <String CONTENT="pero" HEIGHT="47" WIDTH="81" VPOS="2251" HPOS="701" WC="1"/>
+            <SP WIDTH="4" VPOS="2251" HPOS="783" HEIGHT="0"/>
+            <String CONTENT="á" HEIGHT="46" WIDTH="15" VPOS="2251" HPOS="794" WC="1"/>
+            <SP WIDTH="4" VPOS="2251" HPOS="809" HEIGHT="0"/>
+            <String CONTENT="pesar" HEIGHT="47" WIDTH="93" VPOS="2249" HPOS="831" WC="1"/>
+            <SP WIDTH="4" VPOS="2249" HPOS="925" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="46" WIDTH="38" VPOS="2248" HPOS="941" WC="1"/>
+            <SP WIDTH="4" VPOS="2248" HPOS="980" HEIGHT="0"/>
+            <String CONTENT="ello," HEIGHT="47" WIDTH="75" VPOS="2247" HPOS="996" WC="1"/>
+            <SP WIDTH="4" VPOS="2247" HPOS="1072" HEIGHT="0"/>
+            <String CONTENT="apoyado" HEIGHT="48" WIDTH="150" VPOS="2244" HPOS="1080" WC="1"/>
+            <SP WIDTH="4" VPOS="2244" HPOS="1231" HEIGHT="0"/>
+            <String CONTENT="por" HEIGHT="47" WIDTH="58" VPOS="2243" HPOS="1248" WC="1"/>
+            <SP WIDTH="4" VPOS="2243" HPOS="1306" HEIGHT="0"/>
+            <String CONTENT="algunas" HEIGHT="48" WIDTH="142" VPOS="2239" HPOS="1320" WC="1"/>
+            <SP WIDTH="4" VPOS="2239" HPOS="1462" HEIGHT="0"/>
+            <String CONTENT="per-" HEIGHT="47" WIDTH="72" VPOS="2238" HPOS="1479" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2333" VPOS="2293" HPOS="379" HEIGHT="60" WIDTH="1173" ID="r000-l028">
+            <Shape><Polygon POINTS="1553,2308 1552,2293 1417,2296 1287,2299 1160,2299 1029,2301 899,2304 772,2304 642,2307 512,2307 379,2307 379,2354 512,2354 643,2354 772,2351 900,2351 1030,2348 1160,2345 1288,2345 1418,2343 1552,2340 1553,2308"/></Shape><String CONTENT="sonas" HEIGHT="47" WIDTH="100" VPOS="2306" HPOS="381" WC="1"/>
+            <SP WIDTH="4" VPOS="2306" HPOS="481" HEIGHT="0"/>
+            <String CONTENT="muy" HEIGHT="47" WIDTH="77" VPOS="2306" HPOS="498" WC="1"/>
+            <SP WIDTH="4" VPOS="2306" HPOS="575" HEIGHT="0"/>
+            <String CONTENT="respetables," HEIGHT="48" WIDTH="223" VPOS="2303" HPOS="592" WC="1"/>
+            <SP WIDTH="4" VPOS="2303" HPOS="816" HEIGHT="0"/>
+            <String CONTENT="hoy" HEIGHT="47" WIDTH="62" VPOS="2302" HPOS="824" WC="1"/>
+            <SP WIDTH="4" VPOS="2302" HPOS="886" HEIGHT="0"/>
+            <String CONTENT="tenemos" HEIGHT="48" WIDTH="147" VPOS="2300" HPOS="903" WC="1"/>
+            <SP WIDTH="4" VPOS="2300" HPOS="1050" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="47" WIDTH="29" VPOS="2300" HPOS="1064" WC="1"/>
+            <SP WIDTH="4" VPOS="2300" HPOS="1094" HEIGHT="0"/>
+            <String CONTENT="grata" HEIGHT="48" WIDTH="91" VPOS="2298" HPOS="1111" WC="1"/>
+            <SP WIDTH="4" VPOS="2298" HPOS="1203" HEIGHT="0"/>
+            <String CONTENT="satisfaccion" HEIGHT="50" WIDTH="199" VPOS="2295" HPOS="1220" WC="1"/>
+            <SP WIDTH="4" VPOS="2295" HPOS="1420" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="47" WIDTH="38" VPOS="2294" HPOS="1440" WC="1"/>
+            <SP WIDTH="4" VPOS="2294" HPOS="1478" HEIGHT="0"/>
+            <String CONTENT="ver" HEIGHT="47" WIDTH="53" VPOS="2292" HPOS="1493" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2387" VPOS="2345" HPOS="379" HEIGHT="63" WIDTH="1171" ID="r000-l029">
+            <Shape><Polygon POINTS="379,2409 512,2409 643,2406 770,2403 900,2403 1027,2401 1157,2398 1285,2398 1415,2395 1551,2392 1550,2345 1414,2348 1284,2351 1157,2351 1026,2354 899,2356 770,2356 642,2359 511,2362 379,2362 379,2409"/></Shape><String CONTENT="instalada" HEIGHT="48" WIDTH="162" VPOS="2359" HPOS="381" WC="1"/>
+            <SP WIDTH="4" VPOS="2359" HPOS="544" HEIGHT="0"/>
+            <String CONTENT="esta" HEIGHT="47" WIDTH="62" VPOS="2358" HPOS="566" WC="1"/>
+            <SP WIDTH="4" VPOS="2358" HPOS="629" HEIGHT="0"/>
+            <String CONTENT="Sociedad" HEIGHT="48" WIDTH="150" VPOS="2356" HPOS="649" WC="1"/>
+            <SP WIDTH="4" VPOS="2356" HPOS="799" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="47" WIDTH="38" VPOS="2355" HPOS="825" WC="1"/>
+            <SP WIDTH="4" VPOS="2355" HPOS="864" HEIGHT="0"/>
+            <String CONTENT="Agricultura" HEIGHT="49" WIDTH="206" VPOS="2352" HPOS="890" WC="1"/>
+            <SP WIDTH="4" VPOS="2352" HPOS="1097" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="47" WIDTH="15" VPOS="2351" HPOS="1122" WC="1"/>
+            <SP WIDTH="4" VPOS="2351" HPOS="1138" HEIGHT="0"/>
+            <String CONTENT="Meteorología," HEIGHT="51" WIDTH="256" VPOS="2347" HPOS="1161" WC="1"/>
+            <SP WIDTH="4" VPOS="2347" HPOS="1417" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="47" WIDTH="18" VPOS="2346" HPOS="1431" WC="1"/>
+            <SP WIDTH="4" VPOS="2346" HPOS="1450" HEIGHT="0"/>
+            <String CONTENT="muy" HEIGHT="48" WIDTH="74" VPOS="2344" HPOS="1470" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2440" VPOS="2401" HPOS="379" HEIGHT="59" WIDTH="1170" ID="r000-l030">
+            <Shape><Polygon POINTS="379,2461 512,2461 643,2458 769,2455 900,2458 1028,2455 1157,2450 1284,2447 1415,2447 1550,2447 1550,2401 1415,2401 1284,2401 1156,2404 1026,2410 899,2412 770,2410 642,2412 511,2415 379,2415 379,2461"/></Shape><String CONTENT="pronto" HEIGHT="47" WIDTH="118" VPOS="2414" HPOS="381" WC="1"/>
+            <SP WIDTH="4" VPOS="2414" HPOS="499" HEIGHT="0"/>
+            <String CONTENT="vamos" HEIGHT="47" WIDTH="106" VPOS="2412" HPOS="525" WC="1"/>
+            <SP WIDTH="4" VPOS="2412" HPOS="631" HEIGHT="0"/>
+            <String CONTENT="á" HEIGHT="45" WIDTH="14" VPOS="2412" HPOS="648" WC="1"/>
+            <SP WIDTH="4" VPOS="2412" HPOS="663" HEIGHT="0"/>
+            <String CONTENT="ver" HEIGHT="46" WIDTH="57" VPOS="2411" HPOS="688" WC="1"/>
+            <SP WIDTH="4" VPOS="2411" HPOS="746" HEIGHT="0"/>
+            <String CONTENT="los" HEIGHT="46" WIDTH="49" VPOS="2410" HPOS="766" WC="1"/>
+            <SP WIDTH="4" VPOS="2410" HPOS="815" HEIGHT="0"/>
+            <String CONTENT="resultados" HEIGHT="48" WIDTH="181" VPOS="2407" HPOS="834" WC="1"/>
+            <SP WIDTH="4" VPOS="2407" HPOS="1016" HEIGHT="0"/>
+            <String CONTENT="de" HEIGHT="46" WIDTH="37" VPOS="2406" HPOS="1038" WC="1"/>
+            <SP WIDTH="4" VPOS="2406" HPOS="1076" HEIGHT="0"/>
+            <String CONTENT="lo" HEIGHT="46" WIDTH="34" VPOS="2405" HPOS="1093" WC="1"/>
+            <SP WIDTH="4" VPOS="2405" HPOS="1128" HEIGHT="0"/>
+            <String CONTENT="que" HEIGHT="46" WIDTH="60" VPOS="2404" HPOS="1147" WC="1"/>
+            <SP WIDTH="4" VPOS="2404" HPOS="1208" HEIGHT="0"/>
+            <String CONTENT="puede" HEIGHT="47" WIDTH="106" VPOS="2402" HPOS="1231" WC="1"/>
+            <SP WIDTH="4" VPOS="2402" HPOS="1337" HEIGHT="0"/>
+            <String CONTENT="el" HEIGHT="46" WIDTH="34" VPOS="2401" HPOS="1357" WC="1"/>
+            <SP WIDTH="4" VPOS="2401" HPOS="1392" HEIGHT="0"/>
+            <String CONTENT="espíritu" HEIGHT="47" WIDTH="129" VPOS="2399" HPOS="1409" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2492" VPOS="2451" HPOS="379" HEIGHT="61" WIDTH="1171" ID="r000-l031">
+            <Shape><Polygon POINTS="379,2513 512,2513 643,2510 770,2508 900,2508 1027,2505 1157,2505 1284,2502 1415,2502 1551,2496 1549,2451 1413,2457 1284,2457 1156,2460 1027,2460 899,2462 770,2462 642,2465 511,2468 379,2468 379,2513"/></Shape><String CONTENT="de" HEIGHT="45" WIDTH="37" VPOS="2466" HPOS="386" WC="1"/>
+            <SP WIDTH="4" VPOS="2466" HPOS="424" HEIGHT="0"/>
+            <String CONTENT="asociacion" HEIGHT="47" WIDTH="176" VPOS="2464" HPOS="443" WC="1"/>
+            <SP WIDTH="4" VPOS="2464" HPOS="620" HEIGHT="0"/>
+            <String CONTENT="bajo" HEIGHT="46" WIDTH="77" VPOS="2463" HPOS="647" WC="1"/>
+            <SP WIDTH="4" VPOS="2463" HPOS="725" HEIGHT="0"/>
+            <String CONTENT="una" HEIGHT="45" WIDTH="65" VPOS="2462" HPOS="749" WC="1"/>
+            <SP WIDTH="4" VPOS="2462" HPOS="815" HEIGHT="0"/>
+            <String CONTENT="buena" HEIGHT="46" WIDTH="105" VPOS="2461" HPOS="834" WC="1"/>
+            <SP WIDTH="4" VPOS="2461" HPOS="940" HEIGHT="0"/>
+            <String CONTENT="direccion," HEIGHT="47" WIDTH="182" VPOS="2458" HPOS="971" WC="1"/>
+            <SP WIDTH="4" VPOS="2458" HPOS="1153" HEIGHT="0"/>
+            <String CONTENT="y" HEIGHT="45" WIDTH="14" VPOS="2457" HPOS="1175" WC="1"/>
+            <SP WIDTH="4" VPOS="2457" HPOS="1190" HEIGHT="0"/>
+            <String CONTENT="con" HEIGHT="45" WIDTH="51" VPOS="2456" HPOS="1214" WC="1"/>
+            <SP WIDTH="4" VPOS="2456" HPOS="1266" HEIGHT="0"/>
+            <String CONTENT="el" HEIGHT="45" WIDTH="34" VPOS="2455" HPOS="1297" WC="1"/>
+            <SP WIDTH="4" VPOS="2455" HPOS="1331" HEIGHT="0"/>
+            <String CONTENT="objeto" HEIGHT="46" WIDTH="99" VPOS="2453" HPOS="1348" WC="1"/>
+            <SP WIDTH="4" VPOS="2453" HPOS="1448" HEIGHT="0"/>
+            <String CONTENT="más" HEIGHT="46" WIDTH="65" VPOS="2452" HPOS="1472" WC="1"/>
+          </TextLine>
+          <TextLine BASELINE="2546" VPOS="2501" HPOS="376" HEIGHT="65" WIDTH="1174" ID="r000-l032">
+            <Shape><Polygon POINTS="510,2567 640,2565 770,2562 897,2562 897,2562 1027,2559 1157,2556 1285,2556 1551,2545 1548,2502 1413,2510 1284,2513 1157,2513 1026,2516 896,2519 770,2519 639,2521 509,2524 377,2521 376,2565 510,2567"/></Shape><String CONTENT="laudable," HEIGHT="43" WIDTH="175" VPOS="2521" HPOS="383" WC="1"/>
+            <SP WIDTH="4" VPOS="2521" HPOS="558" HEIGHT="0"/>
+            <String CONTENT="porque" HEIGHT="44" WIDTH="118" VPOS="2520" HPOS="571" WC="1"/>
+            <SP WIDTH="4" VPOS="2520" HPOS="689" HEIGHT="0"/>
+            <String CONTENT="se" HEIGHT="43" WIDTH="39" VPOS="2519" HPOS="704" WC="1"/>
+            <SP WIDTH="4" VPOS="2519" HPOS="744" HEIGHT="0"/>
+            <String CONTENT="dedica" HEIGHT="44" WIDTH="112" VPOS="2518" HPOS="756" WC="1"/>
+            <SP WIDTH="4" VPOS="2518" HPOS="869" HEIGHT="0"/>
+            <String CONTENT="à" HEIGHT="43" WIDTH="17" VPOS="2518" HPOS="887" WC="1"/>
+            <SP WIDTH="4" VPOS="2518" HPOS="904" HEIGHT="0"/>
+            <String CONTENT="difundir" HEIGHT="45" WIDTH="136" VPOS="2515" HPOS="928" WC="1"/>
+            <SP WIDTH="4" VPOS="2515" HPOS="1065" HEIGHT="0"/>
+            <String CONTENT="la" HEIGHT="43" WIDTH="27" VPOS="2514" HPOS="1081" WC="1"/>
+            <SP WIDTH="4" VPOS="2514" HPOS="1108" HEIGHT="0"/>
+            <String CONTENT="instruccion," HEIGHT="48" WIDTH="223" VPOS="2509" HPOS="1124" WC="1"/>
+            <SP WIDTH="4" VPOS="2509" HPOS="1348" HEIGHT="0"/>
+            <String CONTENT="particular-" HEIGHT="48" WIDTH="193" VPOS="2503" HPOS="1356" WC="1"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="block_dl12" TYPE="footer" TAGREFS="LT_footer DLS_2" HPOS="684" VPOS="3181" WIDTH="672" HEIGHT="52"><Shape><Polygon POINTS="684,3181 1354,3181 1354,3227 684,3227"/></Shape><TextLine BASELINE="3222" VPOS="3182" HPOS="739" HEIGHT="51" WIDTH="617" ID="r007-l033">
+            <Shape><Polygon POINTS="1282,3183 1215,3183 1149,3183 1080,3183 1013,3183 947,3183 878,3183 811,3183 739,3183 739,3234 811,3234 878,3234 947,3234 1013,3234 1080,3234 1149,3234 1215,3234 1282,3234 1356,3234 1356,3183 1282,3183"/></Shape><String CONTENT="IEEE" HEIGHT="51" WIDTH="596" VPOS="3182" HPOS="742" WC="0.62"/>
+          </TextLine>
+        </TextBlock><TextBlock TYPE="number" ID="DL_013_number_1270_2570_1280_2590" TAGREFS="LT_number DLS_13" HPOS="1267" VPOS="2568" WIDTH="16" HEIGHT="24"><Shape><Polygon POINTS="1267,2568 1283,2568 1283,2592 1267,2592"/></Shape></TextBlock></PrintSpace>
+    </Page>
+  </Layout>
+</alto>

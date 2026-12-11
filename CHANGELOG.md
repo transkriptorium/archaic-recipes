@@ -1,0 +1,53 @@
+# Changelog
+
+## 0.2.0
+
+Renamed from quadruple to archaic-recipes. Behaviour, recipes and output are unchanged. The licence changes.
+
+Licence: from 0.2.0 the project is under the PolyForm Noncommercial License 1.0.0 (free for non-commercial use; commercial use needs a licence from Transkriptorium). Versions up to 0.1.0 were released under FSL-1.1-Apache-2.0 and keep that licence.
+
+| Old | New |
+|---|---|
+| quadruple-core | archaic-recipes-core |
+| quadruple-run | archaic-recipes-run |
+| quadruple-transforms | archaic-recipes-transforms |
+| quadruple-cli | archaic-recipes-cli |
+| `quadruple` (binary) | `archaic-recipes` |
+
+Rust paths change from `quadruple_*` to `archaic_recipes_*`. The command is now `archaic-recipes run|check`.
+
+## 0.1.0
+
+First release.
+
+### quadruple-core
+
+- Recipe graph: parsing, validation, node and service types.
+
+### quadruple-run
+
+- The runner: executes a recipe per page, calls services over HTTP, reports usage through `UsageSink`, writes `summary.json`.
+
+### quadruple-transforms
+
+- `alto_merge`: PERO lines plus layout regions.
+- `alto_to_v4`: re-namespace to ALTO 4.4 (schema-checked).
+- `finalise`: text engine in the header, PERO fallback marks.
+- `layout_fix`: relabel, gutter split, orphan lines; tier 2 calls the layout service.
+
+### quadruple-cli
+
+- `quadruple check` and `quadruple run` (image directory or BNE parquet shard).
+
+### Services and recipe
+
+- `services/pass_service.py`: HTTP wrapper for the Python passes.
+- `recipes/printed-docs`: recipe, `services.example.yaml`, README with the live check.
+- Fixtures: twelve pre-1900 BNE pages. Imágenes procedentes de los fondos de la Biblioteca Nacional de España, CC BY 4.0.
+
+### Known limits
+
+- Still Python passes: `read_lines`, `watermark`, `abbr`, `tables`, `describe`.
+- The Rust tier-2 layout call sends its crops as 4:4:4 JPEG, where the Python pass (PIL) sends 4:2:0; on the 50-page live check this changed no block or line.
+- The error types of `quadruple-run` are `String` for now; typed errors are a planned API change.
+- The gutter clip in `layout_fix` is a shortcut: ring start and winding may differ from shapely, and invalid polygons are not repaired as buffer(0) does. None of the 12 fixture pages splits a line.

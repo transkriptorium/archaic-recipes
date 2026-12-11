@@ -1,0 +1,12 @@
+[project]
+name = "archaic-recipes-pass-service"
+version = "0"
+requires-python = ">=3.10"
+# passes/ runs in-process only for layout_fix and watermark; the vLLM passes run in PASS_PYTHON (the qwen_vllm venv)
+dependencies = ["lxml", "numpy", "pillow", "shapely"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

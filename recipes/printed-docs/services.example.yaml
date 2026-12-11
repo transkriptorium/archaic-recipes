@@ -1,0 +1,9 @@
+# services.yaml for `archaic-recipes run`: one base URL per service node of the recipe.
+# The five pass nodes are one HTTP wrapper (services/pass_service.py), hence the anchor.
+layout: http://127.0.0.1:8501
+pero: http://127.0.0.1:8401
+read_lines: &pass http://127.0.0.1:8700
+watermark: *pass
+abbr: *pass
+tables: *pass
+describe: *pass

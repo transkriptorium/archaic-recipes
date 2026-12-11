@@ -1,0 +1,34 @@
+{
+ "block:footer": 1,
+ "illustration:image": 1,
+ "block:figure_title": 1,
+ "stamp_lines": 0,
+ "lines_in_typed_blocks": 4,
+ "lines_untyped": 3,
+ "split_pieces": 0,
+ "lines_total": 7,
+ "doc_order_eq_pero": 1,
+ "lines_moved_vs_pero": 0,
+ "pero_order": [
+  "r000-l002",
+  "r000-l003",
+  "r006-l001",
+  "r001-l006",
+  "r001-l007",
+  "r003-l008",
+  "r004-l009"
+ ],
+ "illustrations": [
+  {
+   "id": "DL_001_image_10_560_1730_2450",
+   "label": "image",
+   "score": 0.7591,
+   "bbox": [
+    13,
+    560,
+    1734,
+    2448
+   ]
+  }
+ ]
+}

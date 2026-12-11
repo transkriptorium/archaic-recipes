@@ -1,0 +1,16 @@
+{
+ "stats": {
+  "orphan_lines": 41,
+  "clusters": 3,
+  "synthetic_text": 3,
+  "synthetic_lines": 41,
+  "neighbour_page_blocks": 2,
+  "neighbour_page_lines": 40,
+  "neighbour_edge": 1,
+  "neighbour_side": 1,
+  "content_relabelled": 0,
+  "pages": 1,
+  "pages_with_orphans": 1
+ },
+ "halves": []
+}

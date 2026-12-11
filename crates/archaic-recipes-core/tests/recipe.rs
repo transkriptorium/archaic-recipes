@@ -1,0 +1,209 @@
+use archaic_recipes_core::*;
+
+fn cat() -> Catalogue {
+    let mut c = Catalogue::default();
+    c.services.insert(
+        "layout".into(),
+        ServiceSig {
+            inputs: [("image".to_string(), PortType::Image)].into(),
+            outputs: [("layout".to_string(), PortType::Layout)].into(),
+        },
+    );
+    c.transforms.insert(
+        "alto.merge".into(),
+        TransformSig {
+            inputs: [("layout".to_string(), PortType::Layout)].into(),
+            outputs: [("alto".to_string(), PortType::Alto)].into(),
+        },
+    );
+    c
+}
+
+const OK: &str = r#"
+name: demo
+version: 1
+meter: page
+inputs:
+  - {name: page, type: image}
+outputs:
+  - {name: alto, type: alto, wire: merge.alto}
+nodes:
+  - id: merge
+    name: alto.merge
+    inputs: {layout: lay.layout}
+    outputs: {alto: alto}
+  - id: lay
+    service: layout
+    path: /layout
+    inputs: {image: input.page}
+    outputs: {layout: layout}
+"#;
+
+fn errs(y: &str) -> Vec<CheckError> {
+    check(&Recipe::from_yaml(y).unwrap(), &cat()).unwrap_err()
+}
+
+#[test]
+fn parses_minimal_recipe() {
+    let r = Recipe::from_yaml(OK).unwrap();
+    assert_eq!(r.nodes.len(), 2);
+    assert_eq!(r.nodes[0].concurrency, 1);
+    assert_eq!(r.nodes[0].retries, 0);
+}
+
+#[test]
+fn topological_order() {
+    let p = check(&Recipe::from_yaml(OK).unwrap(), &cat()).unwrap();
+    let ids: Vec<_> = p.nodes.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, ["lay", "merge"]);
+}
+
+#[test]
+fn rejects_type_mismatch() {
+    let y = OK.replace("{layout: lay.layout}", "{layout: other.alto}").replace(
+        "nodes:",
+        "nodes:\n  - {id: other, name: alto.merge, inputs: {layout: lay.layout}, outputs: {alto: alto}}",
+    );
+    assert!(errs(&y).contains(&CheckError::TypeMismatch {
+        node: "merge".into(),
+        port: "layout".into(),
+        expected: PortType::Layout,
+        found: PortType::Alto
+    }));
+}
+
+#[test]
+fn rejects_cycle() {
+    let y = OK.replace("input.page", "merge.alto").replace(
+        "outputs: {layout: layout}",
+        "outputs: {layout: layout, alto: alto}",
+    );
+    assert!(errs(&y).contains(&CheckError::Cycle));
+}
+
+#[test]
+fn rejects_unknown_service() {
+    assert!(
+        errs(&OK.replace("service: layout", "service: nope"))
+            .contains(&CheckError::UnknownService("nope".into()))
+    );
+}
+
+#[test]
+fn rejects_unwired_input() {
+    assert!(
+        errs(&OK.replace("inputs: {image: input.page}", "inputs: {}")).contains(
+            &CheckError::UnwiredInput {
+                node: "lay".into(),
+                port: "image".into()
+            }
+        )
+    );
+}
+
+#[test]
+fn rejects_dangling_wire() {
+    assert!(
+        errs(&OK.replace("lay.layout", "ghost.layout")).contains(&CheckError::DanglingWire {
+            node: "merge".into(),
+            wire: "ghost.layout".into()
+        })
+    );
+}
+
+#[test]
+fn rejects_duplicate_node_id() {
+    assert!(
+        errs(&OK.replace("id: merge", "id: lay"))
+            .contains(&CheckError::DuplicateNode("lay".into()))
+    );
+}
+
+fn port_err(from: &str, to: &str, node: &str, port: &str) -> bool {
+    errs(&OK.replace(from, to)).contains(&CheckError::UnknownPort {
+        node: node.into(),
+        port: port.into(),
+    })
+}
+
+#[test]
+fn rejects_wrong_declared_output_type() {
+    assert!(
+        errs(&OK.replace("outputs: {layout: layout}", "outputs: {layout: image}")).contains(
+            &CheckError::TypeMismatch {
+                node: "lay".into(),
+                port: "layout".into(),
+                expected: PortType::Layout,
+                found: PortType::Image
+            }
+        )
+    );
+}
+
+#[test]
+fn rejects_unknown_input_port() {
+    assert!(port_err(
+        "{image: input.page}",
+        "{image: input.page, extra: input.page}",
+        "lay",
+        "extra"
+    ));
+}
+
+#[test]
+fn rejects_unknown_output_port() {
+    assert!(port_err(
+        "outputs: {layout: layout}",
+        "outputs: {layout: layout, bogus: text}",
+        "lay",
+        "bogus"
+    ));
+}
+
+fn text_cat() -> Catalogue {
+    let mut c = Catalogue::default();
+    let t = |ins: &[&str]| ServiceSig {
+        inputs: ins
+            .iter()
+            .map(|i| (i.to_string(), PortType::Text))
+            .collect(),
+        outputs: [("o".to_string(), PortType::Text)].into(),
+    };
+    c.transforms.insert("one".into(), t(&["x"]));
+    c.transforms.insert("two".into(), t(&["x", "y"]));
+    c
+}
+
+fn text_recipe(nodes: &str) -> Recipe {
+    Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: i, type: text}}]\nnodes:\n{nodes}"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn rejects_self_loop() {
+    let r = text_recipe("  - {id: a, name: one, inputs: {x: a.o}, outputs: {o: text}}\n");
+    assert!(
+        check(&r, &text_cat())
+            .unwrap_err()
+            .contains(&CheckError::Cycle)
+    );
+}
+
+#[test]
+fn diamond_order() {
+    let r = text_recipe(
+        "  - {id: d, name: two, inputs: {x: b.o, y: c.o}, outputs: {o: text}}\n\
+         \x20 - {id: c, name: one, inputs: {x: a.o}, outputs: {o: text}}\n\
+         \x20 - {id: b, name: one, inputs: {x: a.o}, outputs: {o: text}}\n\
+         \x20 - {id: a, name: one, inputs: {x: input.i}, outputs: {o: text}}\n",
+    );
+    let ids: Vec<_> = check(&r, &text_cat())
+        .unwrap()
+        .nodes
+        .into_iter()
+        .map(|n| n.id)
+        .collect();
+    assert_eq!(ids, ["a", "b", "c", "d"]);
+}

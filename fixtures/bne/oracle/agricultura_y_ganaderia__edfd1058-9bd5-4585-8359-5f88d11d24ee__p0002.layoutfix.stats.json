@@ -1,0 +1,12 @@
+{
+ "stats": {
+  "orphan_lines": 1,
+  "clusters": 1,
+  "synthetic_text": 1,
+  "synthetic_lines": 1,
+  "content_relabelled": 0,
+  "pages": 1,
+  "pages_with_orphans": 1
+ },
+ "halves": []
+}

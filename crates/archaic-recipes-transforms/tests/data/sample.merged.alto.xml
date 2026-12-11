@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<alto xsi:schemaLocation="http://www.loc.gov/standards/alto/ns-v4# http://www.loc.gov/standards/alto/v4/alto-4-4.xsd" xmlns="http://www.loc.gov/standards/alto/ns-v4#" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Description>
+    <MeasurementUnit>pixel</MeasurementUnit>
+  </Description>
+  <Tags><LayoutTag ID="LT_image" TYPE="pp_doclayout_plus_l" LABEL="image"/><LayoutTag ID="LT_stamp" TYPE="pp_doclayout_plus_l" LABEL="stamp"/><LayoutTag ID="LT_text" TYPE="pp_doclayout_plus_l" LABEL="text"/><OtherTag ID="DLS_0" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.9123"/><OtherTag ID="DLS_1" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.5000"/><OtherTag ID="DLS_2" TYPE="pp_doclayout_score" LABEL="score" DESCRIPTION="0.7000"/></Tags><Layout>
+    <Page ID="p1" PHYSICAL_IMG_NR="1" HEIGHT="1000" WIDTH="800">
+      <PrintSpace HPOS="0" VPOS="0" WIDTH="800" HEIGHT="1000">
+        <TextBlock ID="block_dl0" TYPE="text" TAGREFS="LT_text DLS_0" HPOS="0" VPOS="0" WIDTH="320" HEIGHT="100"><Shape><Polygon POINTS="0,0 320,0 320,100 0,100"/></Shape><TextLine ID="L0" HPOS="10" VPOS="10" WIDTH="300" HEIGHT="20" BASELINE="10,30 310,30">
+            <Shape><Polygon POINTS="10,10 310,10 310,30 10,30"/></Shape>
+            <String CONTENT="Hola &amp; adiós" HPOS="10" VPOS="10" WIDTH="300" HEIGHT="20"/>
+          </TextLine>
+          </TextBlock><TextBlock ID="block_dl1" TYPE="stamp" TAGREFS="LT_stamp" HPOS="10" VPOS="40" WIDTH="300" HEIGHT="20"><Shape><Polygon POINTS="10,40 310,40 310,60 10,60"/></Shape><TextLine ID="L1" HPOS="10" VPOS="40" WIDTH="300" HEIGHT="20">
+            <Shape><Polygon POINTS="10,40 310,40 310,60 10,60"/></Shape>
+            <String CONTENT="Biblioteca Nacional de Espana" HPOS="10" VPOS="40" WIDTH="300" HEIGHT="20"/>
+          </TextLine>
+        </TextBlock><TextBlock ID="b1" HPOS="10" VPOS="400" WIDTH="300" HEIGHT="60">
+          <TextLine ID="L2" HPOS="10" VPOS="400" WIDTH="300" HEIGHT="20">
+            <String CONTENT="otra" HPOS="10" VPOS="400" WIDTH="300" HEIGHT="20"/>
+          </TextLine>
+        </TextBlock>
+      <Illustration TYPE="image" ID="DL_001_image_0_200_800_300" TAGREFS="LT_image DLS_1" HPOS="0" VPOS="200" WIDTH="799" HEIGHT="100"><Shape><Polygon POINTS="0,200 799,200 799,300 0,300"/></Shape></Illustration><TextBlock TYPE="stamp" ID="DL_002_seal_500_500_600_600" TAGREFS="LT_stamp DLS_2" HPOS="500" VPOS="500" WIDTH="100" HEIGHT="100"><Shape><Polygon POINTS="500,500 600,500 600,600 500,600"/></Shape></TextBlock></PrintSpace>
+    </Page>
+  </Layout>
+</alto>

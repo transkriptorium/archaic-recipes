@@ -1,0 +1,175 @@
+use crate::layout_http::HttpLayout;
+use crate::service::ServiceMap;
+use crate::value::Value;
+use archaic_recipes_transforms::{
+    LayoutFixParams, Provenance, alto_merge, alto_to_v4, finalise, layout_fix,
+};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+type Ports = BTreeMap<String, Value>;
+
+fn alto<'a>(ins: &'a Ports, port: &str) -> Result<&'a str, String> {
+    match ins.get(port) {
+        Some(Value::Alto(s)) => Ok(s),
+        _ => Err(format!("input `{port}` is not an alto")),
+    }
+}
+
+/// The tier-2 client of `layout_fix`: `LAYOUT_URL` if set, else the `layout` entry of the services map. Neither: one warning, tier 1 only.
+pub fn tier2(services: &ServiceMap, client: &reqwest::Client) -> Option<HttpLayout> {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    let url = std::env::var("LAYOUT_URL")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .or_else(|| services.0.get("layout").map(|u| u.to_string()));
+    if url.is_none() {
+        WARNED.call_once(|| {
+            eprintln!("warning: no LAYOUT_URL and no `layout` service: layout_fix runs tier 1 only")
+        });
+    }
+    url.map(|u| HttpLayout::new(&u, client.clone()))
+}
+
+/// Registry by name, run on the blocking pool so XML work does not stall the executor and a panic fails only its page.
+pub async fn apply(
+    name: String,
+    ins: Ports,
+    params: serde_json::Value,
+    layout: Option<HttpLayout>,
+) -> Result<Ports, String> {
+    tokio::task::spawn_blocking(move || apply_sync(&name, &ins, &params, layout.as_ref()))
+        .await
+        .map_err(|e| format!("transform panicked: {e}"))?
+}
+
+fn apply_sync(
+    name: &str,
+    ins: &Ports,
+    params: &serde_json::Value,
+    layout: Option<&HttpLayout>,
+) -> Result<Ports, String> {
+    let out = match name {
+        "alto.to_v4" => alto_to_v4(alto(ins, "alto")?).map_err(|e| e.to_string())?,
+        "alto.merge" => {
+            let Some(Value::Layout(regions)) = ins.get("layout") else {
+                return Err("input `layout` is not a layout".into());
+            };
+            let Some(Value::PeroResult(pero)) = ins.get("pero") else {
+                return Err("input `pero` is not a PERO result".into());
+            };
+            let bad = |k: &str| format!("PERO result has no usable `{k}`");
+            let dim = |k: &str| {
+                pero[k]
+                    .as_u64()
+                    .or_else(|| pero[k].as_str()?.parse().ok())
+                    .map(|v| v as u32)
+                    .ok_or(bad(k))
+            };
+            let ids: Vec<String> =
+                serde_json::from_value(pero["ids"].clone()).map_err(|_| bad("ids"))?;
+            let raw: BTreeMap<String, String> =
+                serde_json::from_value(pero["raw"].clone()).map_err(|_| bad("raw"))?;
+            let alto = pero["alto"].as_str().ok_or(bad("alto"))?;
+            alto_merge(alto, regions, dim("W")?, dim("H")?, &ids, &raw)
+                .map_err(|e| e.to_string())?
+                .0
+        }
+        "layout_fix" => {
+            let Some(Value::Image(bytes)) = ins.get("image") else {
+                return Err("input `image` is not an image".into());
+            };
+            let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+            let lf = LayoutFixParams::from_json(params)?;
+            layout_fix(
+                alto(ins, "alto")?,
+                &img,
+                layout.map(|h| h as &dyn archaic_recipes_transforms::LayoutClient),
+                &lf,
+            )
+            .map_err(|e| e.to_string())?
+            .0
+        }
+        "finalise" => {
+            let Some(Value::Json(extra)) = ins.get("pero_lines") else {
+                return Err("input `pero_lines` is not json".into());
+            };
+            let pero_line_ids = extra["pero_fallback_ids"]
+                .as_array()
+                .ok_or("`pero_lines` has no `pero_fallback_ids` list")?
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect();
+            let date = params["date"].as_str().map_or_else(now_utc, String::from);
+            finalise(
+                alto(ins, "alto")?,
+                &Provenance {
+                    date,
+                    pero_line_ids,
+                },
+            )
+            .map_err(|e| e.to_string())?
+        }
+        #[cfg(test)]
+        "test.panic" => {
+            let Some(Value::Text(t)) = ins.get("text") else {
+                return Err("no text".into());
+            };
+            assert!(**t != "boom", "boom");
+            return Ok(BTreeMap::from([(
+                "text".to_string(),
+                Value::Text(t.clone()),
+            )]));
+        }
+        _ => return Err(format!("unknown transform `{name}`")),
+    };
+    Ok(BTreeMap::from([(
+        "alto".to_string(),
+        Value::Alto(Arc::new(out)),
+    )]))
+}
+
+/// `%Y-%m-%dT%H:%M:%S` in UTC (Hinnant's civil-from-days).
+fn format_utc(t: u64) -> String {
+    let t = t as i64;
+    let (days, secs) = (t.div_euclid(86400), t.rem_euclid(86400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
+}
+
+fn now_utc() -> String {
+    format_utc(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn utc_date_format() {
+        for (t, want) in [
+            (0, "1970-01-01T00:00:00"),
+            (951_782_400, "2000-02-29T00:00:00"),
+            (4_102_444_799, "2099-12-31T23:59:59"),
+            (1_735_689_600, "2025-01-01T00:00:00"),
+        ] {
+            assert_eq!(super::format_utc(t), want);
+        }
+        assert_eq!(super::now_utc().len(), 19);
+    }
+}

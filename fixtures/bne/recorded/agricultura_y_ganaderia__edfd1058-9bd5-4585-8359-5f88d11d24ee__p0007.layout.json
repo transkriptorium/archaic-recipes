@@ -1,0 +1,1 @@
+{"W": 2043, "H": 3116, "seconds": 0.073, "regions": [{"label": "footer", "score": 0.8813, "bbox": [685.5, 3056.3, 1353.4, 3097.8]}, {"label": "image", "score": 0.7591, "bbox": [13.0, 559.6, 1734.4, 2448.2]}, {"label": "figure_title", "score": 0.5584, "bbox": [378.6, 2457.6, 1563.9, 2584.6]}], "truncated": false}

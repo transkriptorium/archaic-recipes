@@ -1,0 +1,15 @@
+{
+ "stats": {
+  "orphan_lines": 11,
+  "clusters": 9,
+  "synthetic_text": 6,
+  "synthetic_lines": 11,
+  "tier2_resolved": 3,
+  "tier2_blocks": 3,
+  "content_relabelled": 0,
+  "tier2_label:text": 3,
+  "pages": 1,
+  "pages_with_orphans": 1
+ },
+ "halves": []
+}
