@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tables` is a Rust transform (table_pass.py with the matrix grid and `TABLE_TEXT=line`, then table_comillas.py), needing the `vllm` service for the Qwen column-count prior; the `tables` entry of `services.example.yaml` is gone. Every table block becomes `table_cell` blocks holding the page's own Strings. Parity: on Pillow's pixels the ALTO and stats are byte-equal to a local run of the Python passes (`oracle/tables_cases.py`, versions in its header; `fixtures/bne/oracle/<pid>.tables.reproducible.*`), on all 12 pages. The original recording (`recorded/<pid>.pass.tables.json`) is kept as evidence. Known limits: (1) the recording host's seams on p0016 sit up to 2 px from the reproducible run, and nothing that can be varied here (numpy, OpenCV, Pillow, Python, CPU features, BLAS core) reproduces them, so the live check is the gate; (2) with this stack's own JPEG decode, 39 of 508 cells of p0016 move against the recording (box numbers by a few px, a handful of seam points by up to 11 px); words, ids and counts stay equal. Not ported and rejected as params: book templates, `ENTRY_NUMBERS`, the polynomial dewarp, the TATR grid, `TABLE_TEXT=cell`, `TABLE_PER_LINE`, `TG_*`; a block with a `book_table_` id is an error, and so is a String claimed by two tables. The sidecar files the Python wrote beside the ALTO are not produced. `TATR_URL` is no longer part of this recipe.
+
 Text primitives (difflib `ratio` and opcodes, Unicode category and name) and the Qwen tokenizer in `archaic-recipes-transforms`. The tokenizer uses the `tokenizers` crate with its fancy-regex backend, so the build stays pure Rust (no onig). CI checks the passes with recorded pieces; the QwenPieces / fancy-regex parity run is manual, with QWEN_TOKENIZER set.
 
 `read_lines` is a Rust transform (exact parity with the Python pass on the 12 fixture pages: ALTO, sidecar and stats). It sends one batch of chat requests per page to the `vllm` service and needs the model's `tokenizer.json` (the node's `tokenizer` param or QWEN_TOKENIZER). Its research cells (`LINE_PROMPT` other than `current`, `CROP=band`) are not ported and are rejected. The Pillow-compatible polygon mask now follows Pillow 11.2 and later (the version `services/uv.lock` pins is 12.3.0; the corner joining of 11.1 differs on some polygons), and `resize` shrinks very tall images vertically first, as Pillow 12 does.
@@ -62,7 +64,7 @@ First release.
 ### Known limits
 
 - `abbr` ignores the `ABBR_*` process environment variables the Python pass read (`ABBR_MIN_WC`, `ABBR_PROMPT_LAYOUT`, ...); behaviour is set only by the node's params, and unknown or unported params are rejected.
-- Still Python passes: `tables`, `describe`. `read_lines`, `abbr` and `watermark` are Rust transforms (exact parity on the 12 fixture pages).
+- Still Python pass: `describe`. `read_lines`, `abbr`, `tables` and `watermark` are Rust transforms (exact parity on the 12 fixture pages).
 - The Rust tier-2 layout call sends its crops as 4:4:4 JPEG, where the Python pass (PIL) sends 4:2:0; on the 50-page live check this changed no block or line.
 - The error types of `quadruple-run` are `String` for now; typed errors are a planned API change.
 - The gutter clip in `layout_fix` is a shortcut: ring start and winding may differ from shapely, and invalid polygons are not repaired as buffer(0) does. None of the 12 fixture pages splits a line.

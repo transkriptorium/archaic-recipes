@@ -20,6 +20,7 @@ pub use layout_fix::{
 
 pub use abbr::{AbbrOut, AbbrParams, abbr};
 pub use read_lines::{ReadLinesOut, ReadLinesParams, read_lines};
+pub use tables::{TablesParams, TablesStats, tables};
 pub use watermark::{Class, WatermarkStats, classify, watermark};
 
 #[derive(Debug, thiserror::Error)]

@@ -25,7 +25,7 @@ pub struct TableBlock {
 }
 
 /// A parsed ALTO page.
-pub struct Alto(El);
+pub struct Alto(pub(super) El);
 
 impl Alto {
     pub fn parse(xml: &str) -> Result<Alto, TransformError> {
@@ -42,13 +42,13 @@ fn walk<'a>(e: &'a El, out: &mut Vec<&'a El>) {
     }
 }
 
-fn blocks(alto: &El) -> Vec<&El> {
+pub(super) fn blocks(alto: &El) -> Vec<&El> {
     let mut v = vec![];
     walk(alto, &mut v);
     v
 }
 
-fn lines_of(b: &El) -> impl Iterator<Item = &El> {
+pub(super) fn lines_of(b: &El) -> impl Iterator<Item = &El> {
     b.kids.iter().filter(|k| k.name == "TextLine")
 }
 
@@ -129,10 +129,18 @@ fn line_of(tl: &El, b: &TableBlock, foreign: bool) -> Result<Line, TransformErro
 /// The block's own lines, then the lines other blocks hold whose centre lies inside the frame (closing blocks, tables, table cells,
 /// neighbour pages and stamps excluded), with boxes and baselines relative to the crop.
 pub fn gather_lines(alto: &Alto, block: &TableBlock) -> Result<Vec<Line>, TransformError> {
+    Ok(gather(alto, block)?.into_iter().map(|(l, _)| l).collect())
+}
+
+/// `gather_lines` with the TextLine element each line came from.
+pub(super) fn gather<'a>(
+    alto: &'a Alto,
+    block: &TableBlock,
+) -> Result<Vec<(Line, &'a El)>, TransformError> {
     let all = blocks(&alto.0);
     let mut out = vec![];
     for tl in lines_of(all[block.index]) {
-        out.push(line_of(tl, block, false)?);
+        out.push((line_of(tl, block, false)?, tl));
     }
     let (x, y, w, h) = (
         block.x as f64,
@@ -153,7 +161,7 @@ pub fn gather_lines(alto: &Alto, block: &TableBlock) -> Result<Vec<Line>, Transf
             let (lx, ly, lw, lh) = (lx?, ly?, lw?, lh?);
             let (cx, cy) = (lx + lw / 2.0, ly + lh / 2.0);
             if x <= cx && cx <= x + w && y <= cy && cy <= y + h {
-                out.push(line_of(tl, block, true)?);
+                out.push((line_of(tl, block, true)?, tl));
             }
         }
     }

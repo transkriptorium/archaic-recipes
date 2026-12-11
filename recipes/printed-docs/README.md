@@ -16,12 +16,12 @@ Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one reco
 1. `layout` and `pero`: the layout service and the PERO service, both on the page image.
 2. `merge` (`alto.merge`) and `v4` (`alto.to_v4`): PERO lines plus layout regions, re-namespaced to ALTO 4.4.
 3. `layout_fix` (a Rust transform): relabels, splits gutter-crossing lines and gives orphan lines a block. Its second tier calls the layout service: the `layout` entry of the services file, or `LAYOUT_URL` in the CLI's environment when set (it overrides); with neither, one warning and tier 1 only. The node's `params` override the Python `layout_fix.params` keys (unknown keys are rejected).
-4. In the shipped driver's order: `read_lines`, `watermark`, `finalise`, `abbr` (Rust transforms); then `tables` and `describe`, served by `services/pass_service.py`.
+4. In the shipped driver's order: `read_lines`, `watermark`, `finalise`, `abbr`, `tables` (Rust transforms); then `describe`, served by `services/pass_service.py`. `tables` sends the Qwen column-count prior to the `vllm` service; its node `params` take `qwen_prior`, `tight`, `t_min_lines`, `quote_middle_frac`, `edge_quote_conf` and `tm_<name>` overrides of the matrix fit (unknown keys, book templates, the TATR grid, the per-cell read and the polynomial dewarp are rejected). It runs the ditto tagging (`table_comillas.py`) too.
 5. `finalise` (after `watermark`): names the text engine in the ALTO header and marks the lines whose text fell back to PERO (`PROCESSINGREFS="proc_pero"`). Its date is the run time in UTC unless the node has `params: {date: ...}`.
 
 `table_pass.py` imports `gipu/sauvola` in a branch the BNE recipe never takes (`TABLE_SAUVOLA`, off by default); that module is not shipped.
 
-`services.example.yaml` maps each service node to a base URL. The six passes share one URL. The model servers (layout, PERO, TATR) and `supervise.sh` are in `services/models/`.
+`services.example.yaml` maps each service node to a base URL. The remaining pass (`describe`) has one URL. The model servers (layout, PERO, TATR) and `supervise.sh` are in `services/models/`.
 
 ## Behaviour on odd pages
 
@@ -41,9 +41,9 @@ Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one reco
 
 `services/pass_service.py` needs `PRINTAIC_ROOT` (data root; `models/hf` and `bne/` under it; the service exits without it). It passes its environment on to the pass scripts and defaults `HOME` to `$PRINTAIC_ROOT/home` and `HF_HOME` to `$PRINTAIC_ROOT/models/hf`.
 
-- `PASS_PYTHON`: the interpreter of the vLLM client venv that runs `read_lines`, `abbr`, `tables` and `describe`. `PASS_PORT` (8700) and `PASS_CONCURRENCY` (2 per pass) are optional.
+- `PASS_PYTHON`: the interpreter of the vLLM client venv that runs `read_lines`, `abbr`, `tables` and `describe` (the Rust transforms replace the first three in the recipe; the scripts stay until the live check). `PASS_PORT` (8700) and `PASS_CONCURRENCY` (2 per pass) are optional.
 - `VLLM_URL`: the vLLM server. It becomes `SERVICE_URL` for the scripts. Required for `read_lines` (`qwen_lines_svc.py` exits without it), `abbr` and `describe`; without it those passes answer 503.
-- `TATR_URL`: the table-structure service, required for `tables`.
+- `TATR_URL`: the table-structure service, needed only by the Python `tables` pass, which the recipe no longer calls.
 - Optional knobs, none needed for the recorded run: `ABBR_LANGS`, `ABBR_DUMP`, `ABBR_YIELD_OFF_HOURS`, `ABBR_YIELD_TO` (abbr), `DESC_LANGS`, `PAGES_ONLY`, `DESC_MAX_LEN`, `DESC_MAX_SEQS` (describe), and per-request `params.env` for any of them.
 
 ## Live check

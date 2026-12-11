@@ -657,3 +657,48 @@ pub fn remap_linear_replicate_u8(
     }
     out
 }
+
+/// `cv2.pointPolygonTest(contour, pt, True)` for a float32 contour: the signed distance of `pt` to the polygon (positive inside).
+/// The differences are taken in float32 and widened, as the C++ does with `Point2f`.
+pub fn point_polygon_test(poly: &[[f32; 2]], pt: [f32; 2]) -> f64 {
+    let Some(&last) = poly.last() else {
+        return f64::NEG_INFINITY;
+    };
+    let mut v = last;
+    let (mut min_num, mut min_den, mut counter) = (f64::from(f32::MAX), 1.0f64, 0u32);
+    for &cur in poly {
+        let v0 = v;
+        v = cur;
+        let (dx, dy) = (f64::from(v[0] - v0[0]), f64::from(v[1] - v0[1]));
+        let (dx1, dy1) = (f64::from(pt[0] - v0[0]), f64::from(pt[1] - v0[1]));
+        let (dx2, dy2) = (f64::from(pt[0] - v[0]), f64::from(pt[1] - v[1]));
+        let (num, den) = if dx1 * dx + dy1 * dy <= 0.0 {
+            (dx1 * dx1 + dy1 * dy1, 1.0)
+        } else if dx2 * dx + dy2 * dy >= 0.0 {
+            (dx2 * dx2 + dy2 * dy2, 1.0)
+        } else {
+            let n = dy1 * dx - dx1 * dy;
+            (n * n, dx * dx + dy * dy)
+        };
+        if min_num * den > min_den * num {
+            min_num = num;
+            min_den = den;
+            if min_num == 0.0 {
+                break;
+            }
+        }
+        if (v0[1] <= pt[1] && v[1] <= pt[1])
+            || (v0[1] > pt[1] && v[1] > pt[1])
+            || (v0[0] < pt[0] && v[0] < pt[0])
+        {
+            continue;
+        }
+        let mut c = dy1 * dx - dx1 * dy;
+        if dy < 0.0 {
+            c = -c;
+        }
+        counter += u32::from(c > 0.0);
+    }
+    let r = (min_num / min_den).sqrt();
+    if counter % 2 == 0 { -r } else { r }
+}

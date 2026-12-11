@@ -1,0 +1,26 @@
+{
+ "pages_with_tables": 0,
+ "table_blocks": 0,
+ "cells_read": 0,
+ "read_wall_s": 0.0,
+ "table_text": "line",
+ "grid_params": {
+  "PRUNE": 1,
+  "QFIT": 0,
+  "CONT_MERGE": 1,
+  "BODY_SPANS": 1
+ },
+ "cont_merged": 0,
+ "cols_total": 0,
+ "words_outside_cell": {
+  "text_outside": 0,
+  "interlocking": 0,
+  "nontext_crossing": 0,
+  "text_words": 0,
+  "avoidable": 0
+ },
+ "comillas": {
+  "quote_middle_frac": 0.5,
+  "edge_quote_conf": 0.5
+ }
+}

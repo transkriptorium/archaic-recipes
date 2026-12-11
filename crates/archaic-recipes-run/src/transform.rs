@@ -5,8 +5,8 @@ use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest};
 use archaic_recipes_transforms::tokenizer::QwenPieces;
 use archaic_recipes_transforms::{
-    AbbrParams, LayoutFixParams, Provenance, ReadLinesParams, abbr, alto_merge, alto_to_v4,
-    finalise, layout_fix, read_lines, watermark,
+    AbbrParams, LayoutFixParams, Provenance, ReadLinesParams, TablesParams, abbr, alto_merge,
+    alto_to_v4, finalise, layout_fix, read_lines, tables, watermark,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -227,6 +227,17 @@ fn apply_sync(
             abbr(alto(ins, "alto")?, &img, chat, pieces, &ap)
                 .map_err(|e| e.to_string())?
                 .alto
+        }
+        "tables" => {
+            let Some(Value::Image(bytes)) = ins.get("image") else {
+                return Err("input `image` is not an image".into());
+            };
+            let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+            let tp = TablesParams::from_json(params)?;
+            let chat = counting.as_ref().ok_or("no `vllm` service")?;
+            tables(alto(ins, "alto")?, &img, &deps.page_id, chat, &tp)
+                .map_err(|e| e.to_string())?
+                .0
         }
         "watermark" => {
             if params.as_object().is_some_and(|o| !o.is_empty()) {

@@ -1,9 +1,16 @@
 //! The table pass's grid stage (port of `table_pass.py` and `table_matrix.py`, tasks 8 to 10): OpenCV primitives, page prep, geometry.
+pub mod assemble;
+pub mod comillas;
 pub mod cv;
 pub mod dewarp;
 pub mod fit;
 pub mod geom;
 pub mod prep;
+
+pub use assemble::{
+    Probability, TablesParams, TablesStats, table_pass, tables, words_outside_alto,
+};
+pub use comillas::comillas;
 
 /// The Python reads `_rule_slant` (cv2.HoughLinesP) and the book-grid paths only when a Gipuzkoa book template is set
 /// (`TABLE_BOOK_K`, which sets `TM.BOOK`); none of that is ported. Task 10's params call this with every key they are given, so a

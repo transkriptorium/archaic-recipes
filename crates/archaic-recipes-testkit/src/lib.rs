@@ -329,3 +329,105 @@ pub fn mock_vllm(calls: Arc<ModelCalls>, tol: PixelTol) -> Router {
         }),
     )
 }
+
+// ---- two table-pass ALTO compared the way the tolerance gate allows (see tests/parity_tables.rs)
+/// The `<...` pieces of the `<...` pieces of an XML text.
+fn tokens(x: &str) -> Vec<&str> {
+    x.split('<').collect()
+}
+
+fn attr<'a>(t: &'a str, k: &str) -> Option<&'a str> {
+    let i = t.find(&format!(" {k}=\""))? + k.len() + 3;
+    t[i..].split('"').next()
+}
+
+const GEOM: [&str; 5] = ["HPOS", "VPOS", "WIDTH", "HEIGHT", "BASELINE"];
+
+fn strip_attrs(t: &str) -> String {
+    let mut s = t.to_string();
+    for k in GEOM {
+        if let Some(v) = attr(t, k) {
+            s = s.replacen(&format!(" {k}=\"{v}\""), "", 1);
+        }
+    }
+    s
+}
+
+fn points(t: &str) -> Vec<(i64, i64)> {
+    attr(t, "POINTS")
+        .unwrap()
+        .split(' ')
+        .map(|p| {
+            let (a, b) = p.split_once(',').unwrap();
+            (a.parse().unwrap(), b.parse().unwrap())
+        })
+        .collect()
+}
+
+fn bbox(p: &[(i64, i64)]) -> [i64; 4] {
+    [
+        p.iter().map(|q| q.0).min().unwrap(),
+        p.iter().map(|q| q.1).min().unwrap(),
+        p.iter().map(|q| q.0).max().unwrap(),
+        p.iter().map(|q| q.1).max().unwrap(),
+    ]
+}
+
+/// (cells whose geometry differs, largest polygon point difference); anything outside the cell geometry must be equal.
+pub fn compare_table_cells(got: &str, want: &str) -> (usize, i64, usize) {
+    let (a, b) = (tokens(got), tokens(want));
+    assert_eq!(a.len(), b.len(), "the two ALTO have different structure");
+    let (mut cells, mut worst) = (std::collections::BTreeSet::new(), 0);
+    let mut cell = String::new();
+    let mut far = 0usize;
+    for (x, y) in a.iter().zip(&b) {
+        if x.starts_with("TextBlock") && attr(x, "TYPE") == Some("table_cell") {
+            cell = attr(x, "ID").unwrap().to_string();
+        }
+        if x == y {
+            continue;
+        }
+        if x.starts_with("Polygon POINTS") {
+            let (p, q) = (points(x), points(y));
+            let d = if p.len() == q.len() {
+                far += p
+                    .iter()
+                    .zip(&q)
+                    .filter(|(u, v)| (u.0 - v.0).abs().max((u.1 - v.1).abs()) > 2)
+                    .count();
+                p.iter()
+                    .zip(&q)
+                    .map(|(u, v)| (u.0 - v.0).abs().max((u.1 - v.1).abs()))
+                    .max()
+                    .unwrap()
+            } else {
+                let (u, v) = (bbox(&p), bbox(&q));
+                (0..4).map(|i| (u[i] - v[i]).abs()).max().unwrap()
+            };
+            worst = worst.max(d);
+        } else {
+            // a box that moved: the same element, the same attributes, only HPOS/VPOS/WIDTH/HEIGHT/BASELINE differ, by a few px
+            assert_eq!(
+                strip_attrs(x),
+                strip_attrs(y),
+                "{cell}: more than a box differs"
+            );
+            for k in GEOM {
+                let n = |t: &str| -> Vec<i64> {
+                    attr(t, k).map_or(vec![], |v| {
+                        v.split([' ', ',']).map(|n| n.parse().unwrap()).collect()
+                    })
+                };
+                for (u, v) in n(x).iter().zip(n(y)) {
+                    assert!(
+                        (u - v).abs() <= 4,
+                        "{cell}: {k} differs by {}",
+                        (u - v).abs()
+                    );
+                }
+            }
+        }
+        cells.insert(cell.clone());
+    }
+    (cells.len(), worst, far)
+}

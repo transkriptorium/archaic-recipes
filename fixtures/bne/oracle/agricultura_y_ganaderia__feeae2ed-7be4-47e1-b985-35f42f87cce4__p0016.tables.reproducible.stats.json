@@ -1,0 +1,51 @@
+{
+ "pages_with_tables": 1,
+ "table_blocks": 9,
+ "words_tightened": 603,
+ "qwen_col_calls": 9,
+ "qwen_col_tokens_in": 3523,
+ "matrix_tables": 9,
+ "dewarped": 1,
+ "panels": 5,
+ "qwen_disagree": 4,
+ "body_rows": 91,
+ "orphan_body_rows": 1,
+ "cells_read": 0,
+ "read_wall_s": 0.0,
+ "dup_cell_ids": 0,
+ "hyp_dropped": 0,
+ "cells_with_text": 430,
+ "cells_proc_pero": 0,
+ "tables_converted": 9,
+ "cells_written": 508,
+ "header_spans": 1,
+ "words_crossing_separator": 0,
+ "words": 288,
+ "cells_text_protruding": 98,
+ "orphan_examples": 1,
+ "table_text": "line",
+ "grid_params": {
+  "PRUNE": 1,
+  "QFIT": 0,
+  "CONT_MERGE": 1,
+  "BODY_SPANS": 1
+ },
+ "cont_merged": 1,
+ "cols_total": 54,
+ "words_outside_cell": {
+  "text_outside": 80,
+  "interlocking": 75,
+  "nontext_crossing": 4,
+  "text_words": 500,
+  "avoidable": 5
+ },
+ "comillas": {
+  "quote_cells_middle": 4,
+  "strings_conf_1": 4,
+  "cells_tagged": 4,
+  "partial_cells": 0,
+  "pages_tagged": 1,
+  "quote_middle_frac": 0.5,
+  "edge_quote_conf": 0.5
+ }
+}

@@ -50,7 +50,7 @@ async fn serve_body(
 }
 
 fn services_yaml(layout: &str, pero: &str, pass: &str) -> String {
-    format!("layout: {layout}\npero: {pero}\ntables: &p {pass}\ndescribe: *p\n")
+    format!("layout: {layout}\npero: {pero}\ndescribe: {pass}\n")
 }
 
 /// The shipped recipe with the finalise date pinned.
@@ -456,12 +456,12 @@ async fn recorded_pages_match_the_final_oracle() {
                 .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
         }
     };
-    // tables is fed what abbr made of the finalised ALTO: keep the `alto` part of each of its requests
+    // describe is fed what tables made of abbr's output: keep the `alto` part of each of its requests
     let fed: Arc<Mutex<std::collections::BTreeMap<String, String>>> = Arc::default();
     let pass = {
         let (replay, fed) = (replay("pass"), fed.clone());
         serve_body(move |pid, path, body| {
-            if path.ends_with("/tables") {
+            if path.ends_with("/describe") {
                 let t = String::from_utf8_lossy(body);
                 let a = t.find("name=\"alto\"\r\n\r\n").unwrap() + "name=\"alto\"\r\n\r\n".len();
                 let z = a + t[a..].find("\r\n--archaic-recipes-").unwrap();
@@ -473,11 +473,14 @@ async fn recorded_pages_match_the_final_oracle() {
         })
         .await
     };
-    // read_lines and abbr are transforms: the model server answers their recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
+    // read_lines, abbr and tables are transforms: the model server answers their recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
     let used;
     let vllm = {
         let mut calls: Vec<Value> = vec![];
-        for (pid, pass) in pids.iter().flat_map(|p| [(p, "read_lines"), (p, "abbr")]) {
+        for (pid, pass) in pids
+            .iter()
+            .flat_map(|p| [(p, "read_lines"), (p, "abbr"), (p, "tables")])
+        {
             let f = rec.join(format!("{pid}.{pass}.model_calls.json"));
             calls.extend(serde_json::from_slice::<Vec<Value>>(&std::fs::read(f).unwrap()).unwrap());
         }
@@ -522,16 +525,20 @@ async fn recorded_pages_match_the_final_oracle() {
         unused.is_empty(),
         "recorded vLLM calls never used: {unused:?}"
     );
-    // and abbr's output, which tables is fed, must equal the Python pass's
+    // what tables hands to describe: the Python pass's ALTO, its cell geometry within the tolerance gate of tests/parity_tables.rs
     let fed = fed.lock().unwrap();
     for pid in &pids {
         let want: Value = serde_json::from_str(
-            &std::fs::read_to_string(rec.join(format!("{pid}.pass.abbr.json"))).unwrap(),
+            &std::fs::read_to_string(rec.join(format!("{pid}.pass.tables.json"))).unwrap(),
         )
         .unwrap();
+        let (cells, worst, _) = archaic_recipes_testkit::compare_table_cells(
+            fed.get(pid).expect("describe was fed"),
+            want["alto"].as_str().unwrap(),
+        );
         assert!(
-            fed.get(pid).map(String::as_str) == want["alto"].as_str(),
-            "{pid}: the ALTO abbr hands to tables differs from the Python pass"
+            cells <= 45 && worst <= 12,
+            "{pid}: tables output moved {cells} cells, up to {worst} px"
         );
     }
     let mut want_desc = String::new();
