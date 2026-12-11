@@ -571,3 +571,89 @@ pub fn remap_linear_f32(
     }
     out
 }
+
+// ---- uint8 bilinear: warpAffine and remap, INTER_LINEAR, BORDER_REPLICATE ----
+
+/// OpenCV's 8-bit bilinear step for one sample: `fx`, `fy` are the 5-bit fractions of the position. The weight table is
+/// `(32 - fx) * (32 - fy) * 32` and its three kin (OpenCV corrects the one-off at fx = fy = 0 back to a sum of 32768), and the sum is
+/// rounded back with `(v + 2^14) >> 15`.
+fn bilinear_u8(s: [[u8; 2]; 2], fx: i32, fy: i32) -> u8 {
+    let (gx, gy) = (32 - fx, 32 - fy);
+    let v = (i32::from(s[0][0]) * gx * gy
+        + i32::from(s[0][1]) * fx * gy
+        + i32::from(s[1][0]) * gx * fy
+        + i32::from(s[1][1]) * fx * fy)
+        * 32;
+    ((v + (1 << 14)) >> 15) as u8
+}
+
+/// The four neighbours of `(x0, y0)` with the border replicated.
+fn replicate4(src: &Plane, x0: i32, y0: i32) -> [[u8; 2]; 2] {
+    let at = |x: i32, y: i32| {
+        let x = x.clamp(0, src.w as i32 - 1) as usize;
+        let y = y.clamp(0, src.h as i32 - 1) as usize;
+        src.d[y * src.w + x]
+    };
+    [
+        [at(x0, y0), at(x0 + 1, y0)],
+        [at(x0, y0 + 1), at(x0 + 1, y0 + 1)],
+    ]
+}
+
+/// `cv2.warpAffine(src, m, (w, h), flags=INTER_LINEAR, borderMode=BORDER_REPLICATE)` on a uint8 plane (forward matrix): the fixed-point `AB`
+/// form with 10 bits, positions kept to 1/32 pixel.
+pub fn warp_affine_linear_replicate(src: &Plane, m: &[[f64; 3]; 2], w: usize, h: usize) -> Plane {
+    const AB_BITS: i32 = 10;
+    const INTER_BITS: i32 = 5;
+    const AB_SCALE: f64 = (1 << AB_BITS) as f64;
+    let im = invert_affine(m);
+    let round_delta = (1 << AB_BITS) / (1 << INTER_BITS) / 2;
+    let adelta: Vec<i32> = (0..w)
+        .map(|x| sat_i32(im[0][0] * x as f64 * AB_SCALE))
+        .collect();
+    let bdelta: Vec<i32> = (0..w)
+        .map(|x| sat_i32(im[1][0] * x as f64 * AB_SCALE))
+        .collect();
+    let mut out = Img::new(w, h);
+    if src.w == 0 || src.h == 0 {
+        return out;
+    }
+    for y in 0..h {
+        let x0 = sat_i32((im[0][1] * y as f64 + im[0][2]) * AB_SCALE).wrapping_add(round_delta);
+        let y0 = sat_i32((im[1][1] * y as f64 + im[1][2]) * AB_SCALE).wrapping_add(round_delta);
+        for x in 0..w {
+            let sx = x0.wrapping_add(adelta[x]) >> (AB_BITS - INTER_BITS);
+            let sy = y0.wrapping_add(bdelta[x]) >> (AB_BITS - INTER_BITS);
+            let (ix, iy) = (
+                i32::from((sx >> INTER_BITS).clamp(-32768, 32767) as i16),
+                i32::from((sy >> INTER_BITS).clamp(-32768, 32767) as i16),
+            );
+            out.d[y * w + x] = bilinear_u8(replicate4(src, ix, iy), sx & 31, sy & 31);
+        }
+    }
+    out
+}
+
+/// `cv2.remap(src, map_x, map_y, INTER_LINEAR, borderMode=BORDER_REPLICATE)` on one uint8 channel with float maps (`w` x `h`, row-major).
+pub fn remap_linear_replicate_u8(
+    src: &Plane,
+    map_x: &[f32],
+    map_y: &[f32],
+    w: usize,
+    h: usize,
+) -> Plane {
+    let mut out = Img::new(w, h);
+    if src.w == 0 || src.h == 0 {
+        return out;
+    }
+    for i in 0..w * h {
+        let sx = (map_x[i] * 32f32).round_ties_even() as i32;
+        let sy = (map_y[i] * 32f32).round_ties_even() as i32;
+        let (ix, iy) = (
+            i32::from((sx >> 5).clamp(-32768, 32767) as i16),
+            i32::from((sy >> 5).clamp(-32768, 32767) as i16),
+        );
+        out.d[i] = bilinear_u8(replicate4(src, ix, iy), sx & 31, sy & 31);
+    }
+    out
+}

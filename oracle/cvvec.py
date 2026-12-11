@@ -138,6 +138,23 @@ def main():
         mx = gx if kind == "y" else (gx + rng.uniform(-3, 3, (h, w))).astype(np.float32)
         v["remap"].append({"w": w, "h": h, "src": hexs(src), "mx": hexs(mx), "my": hexs(my),
                            "out": dig(cv2.remap(src, mx, my, interpolation=cv2.INTER_LINEAR))})
+    # warpAffine INTER_LINEAR with BORDER_REPLICATE on a uint8 plane (the seam ink of the matrix fit), and remap INTER_LINEAR with
+    # BORDER_REPLICATE on a 3-channel uint8 image (the dewarp resampling: integer x map, fractional y map; plus maps that move both)
+    v["warp_lin"] = []
+    for h, w, a in [(60, 80, 0.7), (60, 80, -1.9), (101, 57, 2.0), (7, 9, 0.5), (200, 3, -2.0), (150, 150, 17.0), (80, 120, 0.0), (120, 330, 0.3), (70, 260, -1.4)]:
+        src = rng.integers(0, 256, (h, w), dtype=np.uint8)
+        m = cv2.getRotationMatrix2D((w / 2, h / 2), a, 1.0)
+        v["warp_lin"].append({"w": w, "h": h, "angle": a, "src": hexs(src), "m": [bits(x) for x in m.ravel()],
+                              "out": dig(cv2.warpAffine(src, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))})
+    v["remap_u8"] = []
+    for h, w, kind in [(40, 90, "y"), (33, 71, "y"), (25, 50, "xy"), (60, 20, "xy"), (1, 12, "xy"), (12, 1, "y"), (90, 140, "y"), (50, 60, "far")]:
+        src = rng.integers(0, 256, (h, w, 3), dtype=np.uint8)
+        gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+        sc = 40.0 if kind == "far" else 3.0
+        my = (gy + rng.uniform(-sc, sc, (h, w))).astype(np.float32)
+        mx = gx if kind == "y" else (gx + rng.uniform(-sc, sc, (h, w))).astype(np.float32)
+        v["remap_u8"].append({"w": w, "h": h, "src": hexs(src), "mx": hexs(mx), "my": hexs(my),
+                              "out": dig(cv2.remap(src, mx, my, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))})
     v["gauss_kernel"] = [{"n": n, "k": [bits(x) for x in cv2.getGaussianKernel(n, 0, cv2.CV_64F).ravel()],
                           "kf": hexs(cv2.getGaussianKernel(n, 0, cv2.CV_32F))} for n in range(1, 70, 2)]
     (OUT / "cv_vectors.json").write_text(json.dumps(v))

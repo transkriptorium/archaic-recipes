@@ -177,6 +177,122 @@ def synthetic():
     return out
 
 
+def tm_lines(L):
+    """the lines as table_matrix takes them, every word carrying `wid` (line:word) so the output cells can name their words"""
+    return [dict(box=list(l["box"]), baseline=[list(p) for p in l["baseline"]],
+                 words=[dict(box=list(q["box"]), text=q["text"], wid=f"{i}:{j}") for j, q in enumerate(l["words"])]) for i, l in enumerate(L)]
+
+
+def cell_json(c):
+    return dict(row_nums=c["row_nums"], column_nums=c["column_nums"], polygon=c["polygon"], bbox=c["bbox"], words=[w["wid"] for w in c["words"]])
+
+
+def run_matrix(crop, L, qk):
+    """_build_one (straight and not) and build on one crop, cells and the whole info dict"""
+    W, H = crop.size
+    out = {}
+    for name, fn in (("one_straight", lambda: TM._build_one(crop, tm_lines(L), W, H, qk, straight=True)),
+                     ("one", lambda: TM._build_one(crop, tm_lines(L), W, H, qk)),
+                     ("build", lambda: TM.build(crop, tm_lines(L), W, H, qk))):
+        cells, info = fn()
+        out[name] = dict(cells=None if cells is None else [cell_json(c) for c in cells], info=info)
+    return out
+
+
+def png_rgb(im):
+    b = io.BytesIO()
+    im.save(b, "PNG", optimize=True)
+    return base64.b64encode(b.getvalue()).decode()
+
+
+def synthetic_tables():
+    """crops the fixture tables do not reach: a ruled lattice, a table without rules (Qwen prior down, up and absent), a slanted one,
+    a curved one (chain dewarp), a header with group labels, and a two-column index (panels)"""
+    from PIL import ImageDraw, ImageFont
+    rng = np.random.default_rng(5)
+    font = ImageFont.load_default(size=15)
+    WORDS = ["Madrid", "Sevilla", "pesos", "Don", "Juan", "arroz", "trigo", "vino", "aceite", "total", "Cadiz", "Lugo", "harina", "tres"]
+
+    def table(W, H, colx, nrows, pitch=34, top=14, rules=True, header=None, numcols=(), slope=0.0, wave=0.0, seed=0, hrules=False, leaders=False, skip=0.0):
+        """a grid of words: columns start at colx; returns the PIL image, the lines (one per row and column, as PERO cuts a table) and the dy used"""
+        r = np.random.default_rng(seed)
+        im = Image.new("RGB", (W, H), (236, 233, 226)); d = ImageDraw.Draw(im)
+        dyf = lambda x: slope * x + wave * math.sin(x / W * math.pi * 1.7)
+        lines = []
+        if rules:
+            for x in colx[1:]:
+                d.line([(x - 6, 0), (x - 6, H)], fill=(40, 40, 40), width=2)
+            if hrules:
+                d.line([(0, top - 4), (W, top - 4)], fill=(40, 40, 40), width=2)
+        rows = ([header] if header else []) + [None] * nrows
+        for ri, row in enumerate(rows):
+            y0 = top + ri * pitch
+            for ci, x in enumerate(colx):
+                if row is None and r.random() < skip: continue
+                txt = (row[ci] if row else (f"{int(r.integers(1, 9999))}" if ci in numcols else " ".join(r.choice(WORDS, int(r.integers(1, 3)))))) if (not row or ci < len(row)) else ""
+                if not txt: continue
+                if leaders and ci == 0 and row is None: txt += " ....."
+                ws = []; xx = x
+                for wd in txt.split():
+                    wb = d.textbbox((0, 0), wd, font=font); ww = wb[2] - wb[0]
+                    yy = y0 + dyf(xx + ww / 2) + float(np.round(r.uniform(-1.5, 1.5), 2))   # jitter: a slope of exactly 0 is rounding noise, and its sign is not portable
+                    d.text((xx, yy), wd, fill=(30, 30, 30), font=font)
+                    ws.append(dict(box=[float(xx), float(yy - 2), float(xx + ww), float(yy + 20)], text=wd, idx=len(ws)))
+                    xx += ww + 8
+                bl = [[ws[0]["box"][0], ws[0]["box"][3] - 4], [ws[-1]["box"][2], ws[-1]["box"][3] - 4]]
+                lines.append(dict(box=[ws[0]["box"][0], min(q["box"][1] for q in ws), ws[-1]["box"][2], max(q["box"][3] for q in ws)], baseline=bl, words=ws, id=f"l{len(lines)}", foreign=False))
+        return im, lines
+
+    cases = []
+    def add(name, im, lines, qks, **kw):
+        cases.append(dict(name=name, im=im, lines=lines, qks=qks))
+
+    # 1. lattice 4 rows x 3 columns, words inside the squares
+    W, H = 420, 270
+    im = Image.new("RGB", (W, H), (240, 238, 232)); d = ImageDraw.Draw(im)
+    ys_ = [10, 70, 130, 190, 250]; xs_ = [10, 150, 290, 410]
+    for y in ys_: d.line([(5, y), (415, y)], fill=(30, 30, 30), width=3)
+    for x in xs_: d.line([(x, 5), (x, 255)], fill=(30, 30, 30), width=3)
+    lines = []
+    for ri in range(4):
+        for ci in range(3):
+            if (ri + ci) % 5 == 4: continue
+            wd = WORDS[(ri * 3 + ci) % len(WORDS)]; x, y = xs_[ci] + 14, ys_[ri] + 22
+            d.text((x, y), wd, fill=(30, 30, 30), font=font); wb = d.textbbox((0, 0), wd, font=font)
+            b = [float(x), float(y - 2), float(x + wb[2] - wb[0]), float(y + 20)]
+            lines.append(dict(box=b, baseline=[[b[0], b[3]], [b[2], b[3]]], words=[dict(box=b, text=wd, idx=0)], id=f"l{len(lines)}", foreign=False))
+    add("lattice", im, lines, [None, 3])
+    # 2. no rules: five columns of words and numbers; Qwen prior absent, lower, higher
+    im, lines = table(640, 460, [20, 150, 300, 400, 520], 11, rules=False, numcols=(2, 3, 4), seed=1, skip=0.1)
+    add("whitespace", im, lines, [None, 3, 7, 5])
+    # 3. ruled table with a header ruler and a group label over two numeric columns, leader dots, a slight page slope
+    im, lines = table(640, 470, [20, 170, 320, 440, 540], 10, rules=True, header=["Lugar", "Total", "Hombres", "Mujeres", "Niños"], numcols=(1, 2, 3, 4), seed=2, hrules=True, leaders=True)
+    d = ImageDraw.Draw(im); d.line([(0, 14 + 34 - 4), (640, 14 + 34 - 4)], fill=(40, 40, 40), width=2)
+    add("ruled_header", im, lines, [None, 5])
+    # 4. slanted rows (slope 0.02) without rules: the slant is read from the text lines
+    im, lines = table(640, 500, [20, 150, 300, 400, 520], 12, rules=False, numcols=(2, 3, 4), seed=3, slope=0.02)
+    add("slanted", im, lines, [None])
+    # 5. curved rows (a wave) with rules: the chain field dewarps
+    im, lines = table(640, 500, [20, 150, 300, 400, 520], 12, rules=True, numcols=(1, 2, 3, 4), seed=4, wave=26.0)
+    add("curved", im, lines, [None])
+    # 6. a two-column index: the same columns twice, a gutter rule between
+    W, H = 760, 460
+    im, left = table(380, H, [10, 200], 11, rules=False, numcols=(1,), seed=6)
+    im2, right = table(380, H, [10, 200], 11, rules=False, numcols=(1,), seed=7)
+    full = Image.new("RGB", (W, H), (236, 233, 226)); full.paste(im, (0, 0)); full.paste(im2, (380, 0)); dd = ImageDraw.Draw(full); dd.line([(380, 0), (380, H)], fill=(40, 40, 40), width=3)
+    for l in right:
+        l["box"][0] += 380; l["box"][2] += 380; l["baseline"] = [[p[0] + 380, p[1]] for p in l["baseline"]]
+        for q in l["words"]: q["box"][0] += 380; q["box"][2] += 380
+    add("two_column_index", full, left + right, [None])
+    out = []
+    for c in cases:
+        for qk in c["qks"]:
+            L = c["lines"]
+            out.append(dict(name=c["name"], qk=qk, crop_png=png_rgb(c["im"]), lines=[dict(id=l["id"], foreign=False, box=l["box"], baseline=l["baseline"],
+                            words=[dict(box=q["box"], text=q["text"], idx=q["idx"]) for q in l["words"]]) for l in L], **run_matrix(c["im"], L, qk)))
+    return out
+
+
 def main():
     sel = json.load(open(FX / "selection.json"))
     pids = [f"{c['theme']}__{c['issue_uuid']}__p{int(c['page']):04d}" for c in sel]
@@ -189,6 +305,7 @@ def main():
         ns = root.tag.split("}")[0] + "}"
         blocks = [b for b in root.iter(ns + "TextBlock") if (b.get("TYPE") or "") == "table" and len(b.findall(ns + "TextLine")) >= T_MIN_LINES]
         out = dict(pid=pid, opencv=cv2.__version__, tables=[], synthetic=syn if pid == pids[0] else None)
+        mx_tables = []
         assert len(blocks) == len(answers), (pid, len(blocks), len(answers))
         im = Image.open(FX / f"pages/{pid}.jpg").convert("RGB") if blocks else None
         expected = []
@@ -221,6 +338,7 @@ def main():
                      boxes_after=[[list(q["box"]) for q in l["words"]] for l in L], tight=[[bool(q.get("tight")) for q in l["words"]] for l in L],
                      words_tightened=tightened, text_ink=dig(ink_), qk=int(answers[k]["columns"]), geom=geometry(crop, L, w, h))
             out["tables"].append(t)
+            mx_tables.append(dict(id=b.get("ID"), k=k, qk=t["qk"], crop_png=png_rgb(crop), **run_matrix(crop, L, t["qk"])))
         # the tightened String boxes against the recorded pass output: every String in a table cell, as a multiset
         if blocks:
             after = ET.parse(FX / f"oracle/{pid}.tables.after_pass.alto.xml").getroot()
@@ -231,6 +349,9 @@ def main():
             out["after_pass"] = dict(strings_in_cells=len(got), strings_expected=len(want), equal=got == want)
             print(pid, "after_pass multiset equal:", got == want, len(got), len(want))
         (FX / f"oracle/{pid}.tables.grid.json").write_text(json.dumps(clean(out)))
+        if mx_tables:
+            (FX / f"oracle/{pid}.tables.matrix.json").write_text(json.dumps(clean(dict(pid=pid, opencv=cv2.__version__, tables=mx_tables))))
+    (FX / "oracle/tables_matrix_synthetic.json").write_text(json.dumps(clean(dict(opencv=cv2.__version__, cases=synthetic_tables()))))
     print("done", cv2.__version__)
 
 

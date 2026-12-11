@@ -262,3 +262,38 @@ fn unsupported_sizes_are_errors_not_panics() {
     assert!(resize_area(&g, 30, 10).is_err());
     assert!(resize_area(&g, 0, 10).is_err());
 }
+
+#[test]
+fn uint8_bilinear_warp_and_remap_match_opencv() {
+    for c in vectors()["warp_lin"].as_array().unwrap() {
+        let (w, h) = (u(c, "w"), u(c, "h"));
+        let got = warp_affine_linear_replicate(&plane(c), &matrix(&c["m"]), w, h);
+        same(
+            &got.d,
+            &c["out"],
+            &format!("warp_lin {w}x{h} angle {}", c["angle"]),
+        );
+    }
+    let f32s = |v: &Value| -> Vec<f32> {
+        unhex(v)
+            .chunks(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .collect()
+    };
+    for c in vectors()["remap_u8"].as_array().unwrap() {
+        let (w, h) = (u(c, "w"), u(c, "h"));
+        let (mx, my) = (f32s(&c["mx"]), f32s(&c["my"]));
+        let raw = unhex(&c["src"]);
+        let chans: Vec<Plane> = (0..3)
+            .map(|k| {
+                let p = Plane::from_raw(w, h, raw.chunks(3).map(|px| px[k]).collect());
+                remap_linear_replicate_u8(&p, &mx, &my, w, h)
+            })
+            .collect();
+        let got: Vec<u8> = (0..w * h)
+            .flat_map(|i| (0..3).map(move |k| (k, i)))
+            .map(|(k, i)| chans[k].d[i])
+            .collect();
+        same(&got, &c["out"], &format!("remap_u8 {w}x{h}"));
+    }
+}

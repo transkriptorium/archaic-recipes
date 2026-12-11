@@ -9,7 +9,7 @@ use regex::Regex;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-/// `table_matrix.P`, the keys the helpers read (task 9 adds the rest). Defaults are the Python's.
+/// `table_matrix.P`, the keys the live (non-book) paths read. Defaults are the Python's.
 #[derive(Clone, Debug)]
 pub struct TmParams {
     pub max_skew: f64,
@@ -41,6 +41,68 @@ pub struct TmParams {
     pub chain_max_pitch: f64,
     pub chain_tilt_min: usize,
     pub chain_nsub: usize,
+    pub close_px: usize,
+    pub hrule_min: f64,
+    pub vrule_weak: f64,
+    pub hdr_max_frac: f64,
+    pub hdr_num_max: f64,
+    pub hdr_strong: f64,
+    pub cover_tol: f64,
+    pub strong_gap_frac: f64,
+    pub weak_gap_frac: f64,
+    pub row_shrink: f64,
+    pub key_fill: f64,
+    pub key_cofill: f64,
+    pub key_sparse: f64,
+    pub group_gap_frac: f64,
+    pub dup_frac: f64,
+    pub content_min_rows: usize,
+    pub row_tail_frac: f64,
+    pub empty_gap: f64,
+    pub pitch_max_lh: f64,
+    pub seam_bin_c: f64,
+    pub col_row_dev: f64,
+    pub seam_step: usize,
+    pub seam_dev: f64,
+    pub seam_step_cost: f64,
+    pub seam_maxstep: usize,
+    pub key_num_frac: f64,
+    pub cont_indent_frac: f64,
+    pub word_gap_frac: f64,
+    pub span_min_frac: f64,
+    pub double_frac: f64,
+    pub hdr_gap_lh: f64,
+    pub qwen_drop_max: f64,
+    pub num_gap_frac: f64,
+    pub num_gap_share: f64,
+    pub snap_lh: f64,
+    pub numcol_fill: f64,
+    pub panel_rule: f64,
+    pub panel_mid_lo: f64,
+    pub panel_mid_hi: f64,
+    pub panel_align: f64,
+    pub panel_head_frac: f64,
+    pub panel_alpha: f64,
+    pub panel_sim: f64,
+    pub slant_split: f64,
+    pub gutter_max_lh: f64,
+    pub curve_min: f64,
+    pub dw_step_frac: f64,
+    pub dw_gain: f64,
+    pub drift_min_lh: f64,
+    pub drift_sharp: f64,
+    /// `DW_MODE`: `chain` (the default) or `drift`; the polynomial field of the Python (any other value) is not ported.
+    pub dw_mode: DwMode,
+    /// `ENTRY_NUMBERS` and `WBOX_INK` are Gipuzkoa and book-template switches that are not ported: `true` makes the fit an error.
+    pub entry_numbers: bool,
+    pub wbox_ink: bool,
+}
+
+/// `P['DW_MODE']`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DwMode {
+    Chain,
+    Drift,
 }
 
 impl Default for TmParams {
@@ -75,6 +137,59 @@ impl Default for TmParams {
             chain_max_pitch: 0.5,
             chain_tilt_min: 3,
             chain_nsub: 1,
+            close_px: 3,
+            hrule_min: 0.15,
+            vrule_weak: 0.10,
+            hdr_max_frac: 0.45,
+            hdr_num_max: 0.1,
+            hdr_strong: 0.7,
+            cover_tol: 0.08,
+            strong_gap_frac: 2.0,
+            weak_gap_frac: 0.4,
+            row_shrink: 0.18,
+            key_fill: 0.5,
+            key_cofill: 0.8,
+            key_sparse: 0.6,
+            group_gap_frac: 1.5,
+            dup_frac: 1.0,
+            content_min_rows: 2,
+            row_tail_frac: 0.3,
+            empty_gap: 3.0,
+            pitch_max_lh: 2.5,
+            seam_bin_c: 5.0,
+            col_row_dev: 0.45,
+            seam_step: 3,
+            seam_dev: 0.5,
+            seam_step_cost: 0.3,
+            seam_maxstep: 4,
+            key_num_frac: 0.6,
+            cont_indent_frac: 0.5,
+            word_gap_frac: 0.6,
+            span_min_frac: 0.3,
+            double_frac: 1.0,
+            hdr_gap_lh: 6.0,
+            qwen_drop_max: 0.95,
+            num_gap_frac: 0.25,
+            num_gap_share: 0.8,
+            snap_lh: 0.6,
+            numcol_fill: 0.2,
+            panel_rule: 0.6,
+            panel_mid_lo: 0.3,
+            panel_mid_hi: 0.7,
+            panel_align: 0.85,
+            panel_head_frac: 0.2,
+            panel_alpha: 0.5,
+            panel_sim: 0.5,
+            slant_split: 1.0,
+            gutter_max_lh: 4.0,
+            curve_min: 0.15,
+            dw_step_frac: 0.02,
+            dw_gain: 0.7,
+            drift_min_lh: 0.5,
+            drift_sharp: 1.02,
+            dw_mode: DwMode::Chain,
+            entry_numbers: false,
+            wbox_ink: false,
         }
     }
 }
@@ -98,13 +213,13 @@ pub struct Line {
     pub words: Vec<Word>,
 }
 
-static LEADER: LazyLock<Regex> =
+pub(crate) static LEADER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[.·•∙…_\-\x{2013}\x{2014},:;\s]+$").unwrap());
-static DITTO: LazyLock<Regex> =
+pub(crate) static DITTO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)^([“”"„〃'`´,]+|id\.?|idem\.?|ídem\.?|»+|«+)$"#).unwrap());
 
 /// `str.isalnum` as Python sees it: letters and numbers.
-fn any_alnum(t: &str) -> bool {
+pub(crate) fn any_alnum(t: &str) -> bool {
     t.chars().any(|c| {
         let cat = category(c);
         cat.starts_with('L') || cat.starts_with('N')
@@ -176,7 +291,7 @@ pub fn np_mean(a: &[f64]) -> f64 {
     np_sum(a) / a.len() as f64
 }
 
-fn np_std(a: &[f64]) -> f64 {
+pub(crate) fn np_std(a: &[f64]) -> f64 {
     let m = np_mean(a);
     let sq: Vec<f64> = a.iter().map(|v| (v - m) * (v - m)).collect();
     (np_sum(&sq) / a.len() as f64).sqrt()
@@ -210,7 +325,7 @@ fn np_percentile(a: &[f64], q: f64) -> f64 {
 }
 
 /// `np.searchsorted(a, v, side)`.
-fn searchsorted(a: &[f64], v: f64, right: bool) -> usize {
+pub(crate) fn searchsorted(a: &[f64], v: f64, right: bool) -> usize {
     if right {
         a.partition_point(|&x| x <= v)
     } else {
@@ -219,7 +334,7 @@ fn searchsorted(a: &[f64], v: f64, right: bool) -> usize {
 }
 
 /// `np.interp(x, xp, fp)`.
-fn interp(x: f64, xp: &[f64], fp: &[f64]) -> f64 {
+pub(crate) fn interp(x: f64, xp: &[f64], fp: &[f64]) -> f64 {
     let n = xp.len();
     if x > xp[n - 1] {
         return fp[n - 1];
@@ -625,7 +740,7 @@ pub fn pitch(lines: &[Line], mh: f64) -> f64 {
 }
 
 /// The ink of `_slant`'s kin (`drift_field`, `chain_field`): adaptive threshold, 0/1.
-fn ink_of(g: &Plane, mh: f64, p: &TmParams) -> Result<Plane, TransformError> {
+pub(crate) fn ink_of(g: &Plane, mh: f64, p: &TmParams) -> Result<Plane, TransformError> {
     let blk = (((p.bin_block_frac * mh) as i64 | 1).max(15)) as usize;
     let mut ink = cv::adaptive_threshold_gaussian_inv(g, blk, p.bin_c)?;
     ink.d.iter_mut().for_each(|v| *v = u8::from(*v > 0));
