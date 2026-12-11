@@ -55,6 +55,7 @@ First release.
 
 ### Known limits
 
+- `abbr` ignores the `ABBR_*` process environment variables the Python pass read (`ABBR_MIN_WC`, `ABBR_PROMPT_LAYOUT`, ...); behaviour is set only by the node's params, and unknown or unported params are rejected.
 - Still Python passes: `tables`, `describe`. `read_lines`, `abbr` and `watermark` are Rust transforms (exact parity on the 12 fixture pages).
 - The Rust tier-2 layout call sends its crops as 4:4:4 JPEG, where the Python pass (PIL) sends 4:2:0; on the 50-page live check this changed no block or line.
 - The error types of `quadruple-run` are `String` for now; typed errors are a planned API change.

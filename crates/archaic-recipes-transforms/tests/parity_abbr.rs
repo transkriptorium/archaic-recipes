@@ -4,7 +4,7 @@ use archaic_recipes_testkit::{
     ModelCalls, PixelTol, ReplayChat, image, normalise_request, pids, read,
 };
 use archaic_recipes_transforms::abbr::{ALT_RE, AbbrOut, AbbrParams, abbr};
-use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest};
+use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest, Content, Part};
 use archaic_recipes_transforms::tokenizer::Pieces;
 use archaic_recipes_transforms::{Provenance, finalise, watermark};
 use serde_json::{Value, json};
@@ -246,6 +246,37 @@ fn stamp_blocks_are_not_read_and_formula_words_are_written_before_the_glyphs() {
         !o.alto.contains(">Señor<"),
         "the stamp line is not expanded"
     );
+}
+
+/// The formula path, the fem tag on a real write and the WC floor, against the Python pass run on the same page (oracle/abbr_cases.py).
+#[test]
+fn formula_gender_and_floor_match_python() {
+    let v: Value = serde_json::from_str(&read("oracle/abbr_cases.json")).unwrap();
+    let input = v["input"].as_str().unwrap();
+    let fake = Fake(|r: &ChatRequest| {
+        let Content::Parts(ps) = &r.messages[0].content else {
+            panic!()
+        };
+        let Part::Text(t) = &ps[0] else { panic!() };
+        let l = t
+            .lines()
+            .find_map(|l| l.strip_prefix("This printed line reads: "));
+        let a = v["answers"][l.unwrap()].as_str().unwrap();
+        let mut r = reply(a);
+        r.logprobs = vec![Some(-0.5); a.chars().count()];
+        Ok(r)
+    });
+    for c in v["cases"].as_array().unwrap() {
+        let p = AbbrParams::from_json(&json!({"min_wc": c["min_wc"]})).unwrap();
+        let o = abbr(input, &page(), &fake, &Chars, &p).unwrap();
+        assert_eq!(
+            o.alto,
+            c["alto"].as_str().unwrap(),
+            "min_wc {}",
+            c["min_wc"]
+        );
+        assert_eq!(o.stats, c["stats"], "min_wc {}", c["min_wc"]);
+    }
 }
 
 #[test]

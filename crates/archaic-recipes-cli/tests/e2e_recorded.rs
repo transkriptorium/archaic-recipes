@@ -474,14 +474,17 @@ async fn recorded_pages_match_the_final_oracle() {
         .await
     };
     // read_lines and abbr are transforms: the model server answers their recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
+    let used;
     let vllm = {
         let mut calls: Vec<Value> = vec![];
         for (pid, pass) in pids.iter().flat_map(|p| [(p, "read_lines"), (p, "abbr")]) {
             let f = rec.join(format!("{pid}.{pass}.model_calls.json"));
             calls.extend(serde_json::from_slice::<Vec<Value>>(&std::fs::read(f).unwrap()).unwrap());
         }
+        let calls = Arc::new(archaic_recipes_testkit::ModelCalls::from_values(calls));
+        used = Some(calls.clone());
         let app = archaic_recipes_testkit::mock_vllm(
-            Arc::new(archaic_recipes_testkit::ModelCalls::from_values(calls)),
+            calls,
             archaic_recipes_testkit::PixelTol::Thumb(2.0),
         );
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -513,6 +516,11 @@ async fn recorded_pages_match_the_final_oracle() {
         (served.load(SeqCst), misses.load(SeqCst)),
         (32, 0),
         "tier-2 layout calls served / missed"
+    );
+    let unused = used.unwrap().unused();
+    assert!(
+        unused.is_empty(),
+        "recorded vLLM calls never used: {unused:?}"
     );
     // and abbr's output, which tables is fed, must equal the Python pass's
     let fed = fed.lock().unwrap();

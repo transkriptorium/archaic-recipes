@@ -552,7 +552,7 @@ fn decide(
         } else {
             gender_adjust(ab, &nxt, &l.text, &mut cands)
         };
-        cands.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+        cands.sort_by(|a, b| b.1.total_cmp(&a.1));
         let mut seen = HashSet::new();
         let cc: Cands = cands
             .into_iter()

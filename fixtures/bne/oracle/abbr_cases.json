@@ -1,0 +1,56 @@
+{
+ "input": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"100\" HEIGHT=\"60\"><PrintSpace><TextBlock><TextLine ID=\"l0\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"S.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"S\"/></String><String CONTENT=\"M.\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"M\"/></String><String CONTENT=\"hola\" HPOS=\"34\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"h\"/></String></TextLine><TextLine ID=\"l1\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"D.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"D\"/></String><String CONTENT=\"Rosa\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"R\"/></String></TextLine><TextLine ID=\"l2\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"Sr.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"S\"/></String><String CONTENT=\"Pérez\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"P\"/></String></TextLine></TextBlock></PrintSpace></Page></Layout></alto>",
+ "answers": {
+  "S. M. hola": "{\"text\":\"S. M. hola\",\"expansions\":[{\"word_idx\":1,\"abbr\":\"S.\",\"candidates\":[{\"expansion\":\"Señor\",\"conf\":0.6}]}]}",
+  "D. Rosa": "{\"text\":\"D. Rosa\",\"expansions\":[{\"word_idx\":1,\"abbr\":\"D.\",\"candidates\":[{\"expansion\":\"Don\",\"conf\":0.4},{\"expansion\":\"Doña\",\"conf\":0.9}]}]}",
+  "Sr. Pérez": "{\"text\":\"Sr. Pérez\",\"expansions\":[{\"word_idx\":1,\"abbr\":\"Sr.\",\"candidates\":[{\"expansion\":\"Señor\",\"conf\":0.45},{\"expansion\":\"Sir\",\"conf\":0.45}]}]}"
+ },
+ "cases": [
+  {
+   "min_wc": 0.5,
+   "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"100\" HEIGHT=\"60\"><PrintSpace><TextBlock><TextLine ID=\"l0\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"S.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.95\">Su</ALTERNATIVE><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.61\">Señor</ALTERNATIVE><Glyph CONTENT=\"S\"/></String><String CONTENT=\"M.\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.95\">Majestad</ALTERNATIVE><Glyph CONTENT=\"M\"/></String><String CONTENT=\"hola\" HPOS=\"34\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"h\"/></String></TextLine><TextLine ID=\"l1\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"D.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.61\">Doña</ALTERNATIVE><Glyph CONTENT=\"D\"/></String><String CONTENT=\"Rosa\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"R\"/></String></TextLine><TextLine ID=\"l2\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"Sr.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.70\">Señor</ALTERNATIVE><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.61\">Sir</ALTERNATIVE><Glyph CONTENT=\"S\"/></String><String CONTENT=\"Pérez\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"P\"/></String></TextLine></TextBlock></PrintSpace></Page></Layout></alto>",
+   "stats": {
+    "ok": true,
+    "prompt_version": "abbr-alts-r5",
+    "min_wc": 0.5,
+    "pages": 1,
+    "abbr_lines_called": 3,
+    "abbr_words": 4,
+    "expansions": 6,
+    "abbr_failures": 0,
+    "json_unparsed": 0,
+    "abbr_proposed": 3,
+    "formula_only_words": 1,
+    "rejected": {},
+    "gender": {
+     "fem": 1
+    },
+    "error": null,
+    "expansions_per_page": 6.0
+   }
+  },
+  {
+   "min_wc": 0.9,
+   "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"100\" HEIGHT=\"60\"><PrintSpace><TextBlock><TextLine ID=\"l0\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"S.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.95\">Su</ALTERNATIVE><Glyph CONTENT=\"S\"/></String><String CONTENT=\"M.\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><ALTERNATIVE PURPOSE=\"qwen-expansion WC=0.95\">Majestad</ALTERNATIVE><Glyph CONTENT=\"M\"/></String><String CONTENT=\"hola\" HPOS=\"34\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"h\"/></String></TextLine><TextLine ID=\"l1\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"D.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"D\"/></String><String CONTENT=\"Rosa\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"R\"/></String></TextLine><TextLine ID=\"l2\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"40\" HEIGHT=\"20\"><Shape><Polygon POINTS=\"10,10 50,10 50,30 10,30\"/></Shape><String CONTENT=\"Sr.\" HPOS=\"10\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"S\"/></String><String CONTENT=\"Pérez\" HPOS=\"22\" VPOS=\"10\" WIDTH=\"10\" HEIGHT=\"20\" WC=\"0.50\"><Glyph CONTENT=\"P\"/></String></TextLine></TextBlock></PrintSpace></Page></Layout></alto>",
+   "stats": {
+    "ok": true,
+    "prompt_version": "abbr-alts-r5",
+    "min_wc": 0.9,
+    "pages": 1,
+    "abbr_lines_called": 3,
+    "abbr_words": 2,
+    "expansions": 2,
+    "abbr_failures": 0,
+    "json_unparsed": 0,
+    "abbr_proposed": 3,
+    "formula_only_words": 1,
+    "rejected": {},
+    "gender": {
+     "fem": 1
+    },
+    "error": null,
+    "expansions_per_page": 2.0
+   }
+  }
+ ]
+}
