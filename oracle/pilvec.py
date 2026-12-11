@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pillow==11.1.0", "numpy==2.4.4"]
+# dependencies = ["pillow==12.3.0", "numpy==2.4.4"]
 # ///
 """Pillow oracle for the pil module of archaic-recipes-transforms (CPU only, run locally).
 

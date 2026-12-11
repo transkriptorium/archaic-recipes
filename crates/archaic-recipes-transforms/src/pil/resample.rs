@@ -1,4 +1,4 @@
-//! Pillow's two-pass convolution resize, mirroring Pillow 11.1.0 `src/libImaging/Resample.c`
+//! Pillow's two-pass convolution resize, mirroring Pillow 12.3.0 `src/libImaging/Resample.c`
 //! (`precompute_coeffs`, `normalize_coeffs_8bpc`, `ImagingResampleHorizontal_8bpc`/`Vertical_8bpc`,
 //! `ImagingResampleInner`) for 8-bit 3-band images and the whole-image box.
 use image::RgbImage;
@@ -129,6 +129,23 @@ pub fn resize(im: &RgbImage, w: u32, h: u32, f: Filter) -> Option<RgbImage> {
     }
     if im.width() == 0 || im.height() == 0 {
         return Some(RgbImage::new(w, h)); // Pillow fills an empty source with black
+    }
+    let (iw, ih) = (im.width() as usize, im.height() as usize);
+    let (w, h) = (w as usize, h as usize);
+    if ih > iw * 100 && h < ih {
+        // Pillow 12: a very tall image shrinks vertically first (Image.resize), then horizontally
+        return core(&core(im, iw as u32, h as u32, f)?, w as u32, h as u32, f);
+    }
+    core(im, w as u32, h as u32, f)
+}
+
+/// `Image.core.resize` (`ImagingResample`) over the whole image.
+fn core(im: &RgbImage, w: u32, h: u32, f: Filter) -> Option<RgbImage> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    if im.width() == 0 || im.height() == 0 {
+        return Some(RgbImage::new(w, h));
     }
     let (iw, ih) = (im.width() as usize, im.height() as usize);
     let (w, h) = (w as usize, h as usize);

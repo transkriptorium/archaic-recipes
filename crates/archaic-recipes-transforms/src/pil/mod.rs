@@ -1,4 +1,4 @@
-//! Pillow-compatible image primitives (Pillow 11.1.0), so ports of the Python passes match PIL bit for bit.
+//! Pillow-compatible image primitives (Pillow 12.3.0, the version `services/uv.lock` pins), so ports of the Python passes match PIL bit for bit.
 //! Each function names the Pillow function it mirrors.
 mod resample;
 
@@ -86,7 +86,8 @@ fn hline(m: &mut GrayImage, x0: i32, y: i32, x1: i32) {
     }
 }
 
-/// `ImageDraw.polygon(pts, fill=255)` on an "L" image: `ImagingDrawPolygon` + `polygon_generic` (Draw.c).
+/// `ImageDraw.polygon(pts, fill=255)` on an "L" image: `ImagingDrawPolygon` + `polygon_generic` (Draw.c). The corner joining is the one of
+/// Pillow 11.2 and later; 11.1 draws some corners one pixel differently.
 /// Vertices truncate to int as `_draw_polygon` does; 255 inside, edges included.
 pub fn polygon_mask(w: u32, h: u32, pts: &[(f64, f64)]) -> GrayImage {
     let mut m = GrayImage::new(w, h);
@@ -139,28 +140,26 @@ pub fn polygon_mask(w: u32, h: u32, pts: &[(f64, f64)]) -> GrayImage {
             if y == cur.ymax && y < ymax {
                 xx[j] = xx[j - 1]; // needed to draw consistent polygons
                 j += 1;
-            } else if cur.dx != 0.0 && j % 2 == 1 && xx[j - 1].round() == xx[j - 1] {
+            } else if (y == cur.ymin || y == cur.ymax) && cur.dx != 0.0 {
                 // connect discontiguous corners
-                for k in 0..i {
-                    let other = table[k];
-                    if (cur.dx > 0.0 && other.dx <= 0.0) || (cur.dx < 0.0 && other.dx >= 0.0) {
+                for other in table.iter().take(i).copied() {
+                    if (y != other.ymin && y != other.ymax) || other.dx == 0.0 {
                         continue;
                     }
-                    if xx[j - 1] == at(other, y) {
-                        let off = if y == ymax { -1 } else { 1 };
-                        let (a, b) = (at(cur, y + off), at(other, y + off));
-                        xx[k] = if y == cur.ymax {
-                            if cur.dx > 0.0 {
-                                a.max(b) + 1.0
-                            } else {
-                                a.min(b) - 1.0
+                    // do the two edges join to make a corner?
+                    if xx[j - 1].round() == at(other, y).round() {
+                        // the points of the edges on the next row, or on the previous one on the last row
+                        let off = if y == cur.ymax { -1 } else { 1 };
+                        let a = at(cur, y + off);
+                        if y + off >= other.ymin && y + off <= other.ymax {
+                            let b = at(other, y + off);
+                            if xx[j - 1] > a + 1.0 && xx[j - 1] > b + 1.0 {
+                                xx[j - 1] = a.max(b).round() + 1.0;
+                            } else if xx[j - 1] < a - 1.0 && xx[j - 1] < b - 1.0 {
+                                xx[j - 1] = a.min(b).round() - 1.0;
                             }
-                        } else if cur.dx > 0.0 {
-                            a.min(b)
-                        } else {
-                            a.max(b) + 1.0
-                        };
-                        break;
+                            break;
+                        }
                     }
                 }
             }
