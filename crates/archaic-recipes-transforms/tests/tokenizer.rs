@@ -1,5 +1,6 @@
 //! The Qwen tokenizer against the pieces recorded with the HF tokenizer on the GPU host.
-//! Needs QWEN_TOKENIZER (the model's tokenizer.json, 11 MB, not committed); skipped without it, CI included.
+//! QWEN_TOKENIZER (the model's tokenizer.json, 11 MB, not committed) runs the full parity; without it the committed decode-only slice
+//! (fixtures/bne/tokenizer.min.json, made by oracle/min_tokenizer.py) checks the same pieces for the ids the recordings use.
 use archaic_recipes_transforms::tokenizer::{Pieces, QwenPieces};
 use serde_json::Value;
 
@@ -9,12 +10,12 @@ fn json(p: &std::path::Path) -> Value {
 
 #[test]
 fn pieces_match_recorded() {
-    let Ok(path) = std::env::var("QWEN_TOKENIZER") else {
-        eprintln!(
-            "SKIPPED pieces_match_recorded: QWEN_TOKENIZER is not set (the parity run needs the model's tokenizer.json)"
-        );
-        return;
-    };
+    let path = std::env::var("QWEN_TOKENIZER").unwrap_or_else(|_| {
+        archaic_recipes_testkit::bne()
+            .join("tokenizer.min.json")
+            .to_string_lossy()
+            .into_owned()
+    });
     let tok = QwenPieces::from_file(std::path::Path::new(&path)).unwrap();
     let dir = archaic_recipes_testkit::bne().join("recorded");
     let mut files = 0;

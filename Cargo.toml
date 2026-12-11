@@ -21,3 +21,11 @@ serde_yaml = "0.9"
 thiserror = "2.0"
 tokio = { version = "1.54", features = ["full"] }
 unicode-normalization = "0.1"
+
+# Parity tests decode and crop whole pages; unoptimised they take minutes.
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev.package.archaic-recipes-transforms]
+opt-level = 2
+[profile.dev.package.archaic-recipes-testkit]
+opt-level = 3

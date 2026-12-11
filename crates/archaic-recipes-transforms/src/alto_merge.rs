@@ -38,6 +38,8 @@ pub(crate) struct El {
     pub(crate) text: String,
     pub(crate) tail: String,
     pub(crate) kids: Vec<El>,
+    /// lxml writes `<a></a>` for a text set to the empty string (not `<a/>`).
+    pub(crate) open: bool,
 }
 
 impl El {
@@ -48,6 +50,7 @@ impl El {
             text: String::new(),
             tail: String::new(),
             kids: vec![],
+            open: false,
         }
     }
     pub(crate) fn get(&self, k: &str) -> Option<&str> {
@@ -167,7 +170,7 @@ pub(crate) fn ser(e: &El, out: &mut String) {
         esc(v, true, out);
         out.push('"');
     }
-    if e.text.is_empty() && e.kids.is_empty() {
+    if e.text.is_empty() && e.kids.is_empty() && !e.open {
         out.push_str("/>");
         return;
     }

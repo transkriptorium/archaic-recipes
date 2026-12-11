@@ -63,6 +63,7 @@ struct Ctx<'a> {
     sink: Arc<dyn UsageSink>,
     run_id: String,
     chat: Option<Arc<crate::vllm_http::HttpChat>>,
+    pieces: Arc<transform::Tokenizer>,
 }
 
 struct PageDone {
@@ -107,6 +108,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                                 .then(|| transform::tier2(cx.services, &cx.client))
                                 .flatten(),
                             chat: cx.chat.clone(),
+                            pieces: cx.pieces.clone(),
                             page_id: page.id.clone(),
                         },
                     )
@@ -241,6 +243,7 @@ pub async fn run_with_timeout(
         plan,
         services,
         chat: transform::chat(services, &client, timeout),
+        pieces: Arc::default(),
         client,
         timeout,
         sems: plan

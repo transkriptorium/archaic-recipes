@@ -78,13 +78,6 @@ fn catalogue() -> Catalogue {
             sig(&[("alto", Alto), ("image", Image)], &pass_out),
         );
     }
-    s.insert(
-        "read_lines".into(),
-        sig(
-            &[("alto", Alto), ("image", Image), ("pero", PeroResult)],
-            &pass_out,
-        ),
-    );
     let t = &mut c.transforms;
     t.insert(
         "alto.merge".into(),
@@ -100,6 +93,13 @@ fn catalogue() -> Catalogue {
     t.insert(
         "layout_fix".into(),
         sig(&[("alto", Alto), ("image", Image)], &[("alto", Alto)]),
+    );
+    t.insert(
+        "read_lines".into(),
+        sig(
+            &[("alto", Alto), ("image", Image), ("pero", PeroResult)],
+            &pass_out,
+        ),
     );
     t.insert(
         "watermark".into(),

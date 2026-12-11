@@ -25,3 +25,4 @@ tokio.workspace = true
 axum = "0.8.9"
 image = { workspace = true, features = ["jpeg", "png"] }
 archaic-recipes-testkit = { path = "../archaic-recipes-testkit" }
+archaic-recipes-transforms = { version = "0.2.0", path = "../archaic-recipes-transforms" }

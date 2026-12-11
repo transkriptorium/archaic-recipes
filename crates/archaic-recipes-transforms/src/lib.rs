@@ -4,6 +4,7 @@ pub mod chat;
 pub mod finalise;
 pub mod layout_fix;
 pub mod pil;
+pub mod read_lines;
 pub mod text;
 pub mod tokenizer;
 pub mod watermark;
@@ -15,6 +16,7 @@ pub use layout_fix::{
     LayoutClient, LayoutFixParams, LayoutFixStats, Part, Region, layout_fix, layout_fix_until,
 };
 
+pub use read_lines::{ReadLinesOut, ReadLinesParams, read_lines};
 pub use watermark::{Class, WatermarkStats, classify, watermark};
 
 #[derive(Debug, thiserror::Error)]

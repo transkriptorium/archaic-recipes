@@ -16,7 +16,7 @@ nodes:
   - {id: merge, name: alto.merge, inputs: {pero: pero.pero, layout: layout.regions}, outputs: {alto: alto}}
   - {id: v4, name: alto.to_v4, inputs: {alto: merge.alto}, outputs: {alto: alto}}
   - {id: layout_fix, name: layout_fix, inputs: {alto: v4.alto, image: input.pages}, outputs: {alto: alto}}
-  - {id: read_lines, service: read_lines, path: /pass/read_lines, concurrency: 4, retries: 1, inputs: {alto: layout_fix.alto, image: input.pages, pero: pero.pero}, outputs: {alto: alto, extra: json}}
+  - {id: read_lines, name: read_lines, inputs: {alto: layout_fix.alto, image: input.pages, pero: pero.pero}, outputs: {alto: alto, extra: json}}
   - {id: watermark, name: watermark, inputs: {alto: read_lines.alto}, outputs: {alto: alto}}
   # The shipped driver names the text engine right after the watermark step, before abbr, tables and describe.
   - {id: finalise, name: finalise, inputs: {alto: watermark.alto, pero_lines: read_lines.extra}, outputs: {alto: alto}}

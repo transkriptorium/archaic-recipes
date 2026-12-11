@@ -3,12 +3,15 @@ use crate::service::ServiceMap;
 use crate::value::Value;
 use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest};
+use archaic_recipes_transforms::tokenizer::QwenPieces;
 use archaic_recipes_transforms::{
-    LayoutFixParams, Provenance, alto_merge, alto_to_v4, finalise, layout_fix, watermark,
+    LayoutFixParams, Provenance, ReadLinesParams, alto_merge, alto_to_v4, finalise, layout_fix,
+    read_lines, watermark,
 };
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 type Ports = BTreeMap<String, Value>;
@@ -35,10 +38,35 @@ pub fn tier2(services: &ServiceMap, client: &reqwest::Client) -> Option<HttpLayo
     url.map(|u| HttpLayout::new(&u, client.clone()))
 }
 
+/// The Qwen tokenizer, loaded once per run by the first page that needs it.
+#[derive(Default)]
+pub struct Tokenizer(OnceLock<Result<QwenPieces, String>>);
+
+impl Tokenizer {
+    /// `path` is the node's `tokenizer` param; without it `QWEN_TOKENIZER`. The first call decides for the run.
+    pub fn get(&self, path: Option<&Path>) -> Result<&QwenPieces, String> {
+        self.0
+            .get_or_init(|| {
+                let p = path
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        std::env::var_os("QWEN_TOKENIZER")
+                            .filter(|v| !v.is_empty())
+                            .map(PathBuf::from)
+                    })
+                    .ok_or("read_lines needs the Qwen tokenizer: set the node's `tokenizer` param or QWEN_TOKENIZER to the model's tokenizer.json")?;
+                QwenPieces::from_file(&p)
+            })
+            .as_ref()
+            .map_err(String::clone)
+    }
+}
+
 /// What a transform may call besides its inputs, built per page.
 pub struct Deps {
     pub layout: Option<HttpLayout>,
     pub chat: Option<Arc<HttpChat>>,
+    pub pieces: Arc<Tokenizer>,
     pub page_id: String,
 }
 
@@ -109,6 +137,7 @@ fn apply_sync(
         tokens_out: 0.into(),
         calls: 0.into(),
     });
+    let mut extra = None;
     let out = match name {
         n if MODEL_TRANSFORMS.contains(&n) && counting.is_none() => {
             return Err("no `vllm` service".into());
@@ -152,6 +181,32 @@ fn apply_sync(
             )
             .map_err(|e| e.to_string())?
             .0
+        }
+        "read_lines" => {
+            let Some(Value::Image(bytes)) = ins.get("image") else {
+                return Err("input `image` is not an image".into());
+            };
+            let Some(Value::PeroResult(pero)) = ins.get("pero") else {
+                return Err("input `pero` is not a PERO result".into());
+            };
+            let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+            let raw: BTreeMap<String, String> = serde_json::from_value(pero["raw"].clone())
+                .map_err(|_| "PERO result has no usable `raw`".to_string())?;
+            let rp = ReadLinesParams::from_json(params)?;
+            let pieces = deps.pieces.get(rp.tokenizer.as_deref())?;
+            let chat = counting.as_ref().ok_or("no `vllm` service")?;
+            let r = read_lines(
+                alto(ins, "alto")?,
+                &img,
+                &raw,
+                chat,
+                pieces,
+                &deps.page_id,
+                &rp,
+            )
+            .map_err(|e| e.to_string())?;
+            extra = Some(serde_json::json!({"pero_fallback_ids": r.pero_fallback_ids}));
+            r.alto
         }
         "watermark" => {
             if params.as_object().is_some_and(|o| !o.is_empty()) {
@@ -207,10 +262,11 @@ fn apply_sync(
     let tokens = counting
         .filter(|c| c.calls.load(Ordering::Relaxed) > 0)
         .map(|c| (c.tokens_in.into_inner(), c.tokens_out.into_inner()));
-    Ok((
-        BTreeMap::from([("alto".to_string(), Value::Alto(Arc::new(out)))]),
-        tokens,
-    ))
+    let mut ports = BTreeMap::from([("alto".to_string(), Value::Alto(Arc::new(out)))]);
+    if let Some(e) = extra {
+        ports.insert("extra".to_string(), Value::Json(Arc::new(e)));
+    }
+    Ok((ports, tokens))
 }
 
 /// `%Y-%m-%dT%H:%M:%S` in UTC (Hinnant's civil-from-days).

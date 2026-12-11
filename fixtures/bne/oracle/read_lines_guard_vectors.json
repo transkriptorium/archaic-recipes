@@ -1,0 +1,1082 @@
+{
+ "loop_reasons": [
+  {
+   "q": "",
+   "p": "",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "Hola mundo",
+   "p": "Hola mundo",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "p": "a",
+   "cap": false,
+   "want": [
+    "token>60",
+    "repeat",
+    "len>2xPERO+20",
+    "short_run"
+   ]
+  },
+  {
+   "q": "palabra bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "p": "palabra",
+   "cap": false,
+   "want": [
+    "token>60",
+    "repeat",
+    "len>2xPERO+20",
+    "short_run"
+   ]
+  },
+  {
+   "q": "abcabcabcabcabcabcabcabcabcabcabc",
+   "p": "abc",
+   "cap": false,
+   "want": [
+    "repeat",
+    "len>2xPERO+20"
+   ]
+  },
+  {
+   "q": "abababababababababababababababababababab",
+   "p": "ab ab",
+   "cap": false,
+   "want": [
+    "repeat",
+    "len>2xPERO+20"
+   ]
+  },
+  {
+   "q": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "p": "a",
+   "cap": false,
+   "want": [
+    "repeat",
+    "len>2xPERO+20",
+    "short_run"
+   ]
+  },
+  {
+   "q": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "p": "aa",
+   "cap": false,
+   "want": [
+    "len>2xPERO+20",
+    "short_run"
+   ]
+  },
+  {
+   "q": ". . . . . . . . . . . . . . . . . . . .",
+   "p": "x",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "- - - - - - - - - - - - - -",
+   "p": "ab",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "=====================================================",
+   "p": "=",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "ab ab ab ab ab ab ab ab ab",
+   "p": "ab",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "12345 12345 12345 12345 12345 12345 12345",
+   "p": "12345",
+   "cap": false,
+   "want": [
+    "repeat",
+    "len>2xPERO+20"
+   ]
+  },
+  {
+   "q": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "token>60",
+    "repeat",
+    "len>2xPERO+20",
+    "short_run"
+   ]
+  },
+  {
+   "q": "hola hola hola hola hola hola hola hola hola hola hola hola ",
+   "p": "hola",
+   "cap": false,
+   "want": [
+    "repeat",
+    "len>2xPERO+20"
+   ]
+  },
+  {
+   "q": "short",
+   "p": "a very long pero reading of the line that is here",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "The image shows a page",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "echo"
+   ]
+  },
+  {
+   "q": "There is no text in the image",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "len>2xPERO+20",
+    "echo"
+   ]
+  },
+  {
+   "q": "no text visible",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "echo"
+   ]
+  },
+  {
+   "q": "Output exactly one line",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "echo"
+   ]
+  },
+  {
+   "q": "There is no lettering",
+   "p": "y",
+   "cap": false,
+   "want": [
+    "echo"
+   ]
+  },
+  {
+   "q": "the image is blurred",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "echo"
+   ]
+  },
+  {
+   "q": "PPPPPPP",
+   "p": "PP",
+   "cap": false,
+   "want": [
+    "short_run"
+   ]
+  },
+  {
+   "q": "PPPPPPP",
+   "p": "PPPPPPP",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "1000000000",
+   "p": "1000",
+   "cap": false,
+   "want": [
+    "short_run"
+   ]
+  },
+  {
+   "q": "ÁÁÁÁÁ abc",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "short_run"
+   ]
+  },
+  {
+   "q": "aaaa",
+   "p": "a",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "aaaaa______",
+   "p": "b",
+   "cap": false,
+   "want": [
+    "short_run"
+   ]
+  },
+  {
+   "q": "texto largo",
+   "p": "texto",
+   "cap": true,
+   "want": [
+    "cap_hit"
+   ]
+  },
+  {
+   "q": "",
+   "p": "",
+   "cap": true,
+   "want": [
+    "cap_hit"
+   ]
+  },
+  {
+   "q": "hola",
+   "p": "hola",
+   "cap": true,
+   "want": [
+    "cap_hit"
+   ]
+  },
+  {
+   "q": "Valentín Gómez. . . . . . . . . . . .",
+   "p": "Valentín Gómez. . . . 9",
+   "cap": true,
+   "want": [
+    "cap_hit"
+   ]
+  },
+  {
+   "q": "Idem••••••••••••••",
+   "p": "Idem",
+   "cap": true,
+   "want": [
+    "cap_hit"
+   ]
+  },
+  {
+   "q": "más texto aquí . . . . . . . . . . . . . . .",
+   "p": "más texto aquí",
+   "cap": true,
+   "want": [
+    "cap_hit"
+   ]
+  },
+  {
+   "q": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabababababababababababababababababababababababababababababab",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "token>60",
+    "repeat",
+    "len>2xPERO+20",
+    "short_run"
+   ]
+  },
+  {
+   "q": "···············",
+   "p": "x",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "ab\ncd",
+   "p": "ab",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "x y x y x y x y x y x y x y x y ",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "repeat"
+   ]
+  },
+  {
+   "q": "sí sí sí sí sí sí sí sí sí sí",
+   "p": "sí",
+   "cap": false,
+   "want": []
+  },
+  {
+   "q": "Ωmega Ωmega Ωmega Ωmega Ωmega Ωmega Ωmega",
+   "p": "o",
+   "cap": false,
+   "want": [
+    "repeat",
+    "len>2xPERO+20"
+   ]
+  },
+  {
+   "q": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAB",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "len>2xPERO+20",
+    "short_run"
+   ]
+  },
+  {
+   "q": "ababababababababababababababab",
+   "p": "x",
+   "cap": false,
+   "want": [
+    "repeat",
+    "len>2xPERO+20"
+   ]
+  }
+ ],
+ "cap_trim": [
+  {
+   "q": "Valentín Gómez. . . . . . . . . . . .",
+   "p": "Valentín Gómez. . . . 9",
+   "want": "Valentín Gómez. . . . 9"
+  },
+  {
+   "q": "Idem••••••••••••••",
+   "p": "Idem",
+   "want": "Idem•••"
+  },
+  {
+   "q": "Idem••••••••••••••",
+   "p": "Idem ... 7",
+   "want": "Idem... 7"
+  },
+  {
+   "q": "texto . . . . . . . . . . . . . .",
+   "p": "texto .",
+   "want": "texto ."
+  },
+  {
+   "q": "texto",
+   "p": "texto",
+   "want": null
+  },
+  {
+   "q": "... . . . . . . . . . .",
+   "p": "x",
+   "want": null
+  },
+  {
+   "q": "a . . . . . . . . . . . .",
+   "p": "a",
+   "want": null
+  },
+  {
+   "q": "hola mundo           ",
+   "p": "hola mundo",
+   "want": null
+  },
+  {
+   "q": "hola mundo.============",
+   "p": "hola mundo . . . 44",
+   "want": "hola mundo. . . 44"
+  },
+  {
+   "q": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ............",
+   "p": "x",
+   "want": null
+  },
+  {
+   "q": "dos palabras___________\n",
+   "p": "dos palabras____ 3",
+   "want": "dos palabras____ 3"
+  },
+  {
+   "q": "",
+   "p": "",
+   "want": null
+  },
+  {
+   "q": "- - -",
+   "p": "- - -",
+   "want": null
+  },
+  {
+   "q": "ab—————————",
+   "p": "ab— — — 12 ",
+   "want": null
+  }
+ ],
+ "trunc_word": [
+  {
+   "w": "",
+   "want": ""
+  },
+  {
+   "w": "corto",
+   "want": "corto"
+  },
+  {
+   "w": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "want": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "w": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "want": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "w": "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ",
+   "want": "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ"
+  },
+  {
+   "w": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "want": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  }
+ ],
+ "cap_bytes": [
+  {
+   "s": "",
+   "want": [
+    "",
+    false
+   ]
+  },
+  {
+   "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "want": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    false
+   ]
+  },
+  {
+   "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "want": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    true
+   ]
+  },
+  {
+   "s": "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ",
+   "want": [
+    "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ",
+    false
+   ]
+  },
+  {
+   "s": "ñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ",
+   "want": [
+    "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ",
+    true
+   ]
+  },
+  {
+   "s": "aññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ",
+   "want": [
+    "añññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ",
+    true
+   ]
+  },
+  {
+   "s": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€",
+   "want": [
+    "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€",
+    true
+   ]
+  },
+  {
+   "s": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ab",
+   "want": [
+    "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ab",
+    false
+   ]
+  },
+  {
+   "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaañ",
+   "want": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    true
+   ]
+  },
+  {
+   "s": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "want": [
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    true
+   ]
+  }
+ ],
+ "text": [
+  {
+   "txt": "Núm. 1.º",
+   "pero": "Núm. 1.%",
+   "rep": null,
+   "cut": "Núm. 1.º",
+   "dashes": 0,
+   "dashed": "Núm. 1.º",
+   "be6": "Núm. 1.º",
+   "nb": 0,
+   "fold": "Núm. 1.º",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "TOMO б. 1",
+   "pero": "TOMO 6. 1",
+   "rep": null,
+   "cut": "TOMO б. 1",
+   "dashes": 0,
+   "dashed": "TOMO б. 1",
+   "be6": "TOMO 6. 1",
+   "nb": 1,
+   "fold": "TOMO 6. 1",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "TOMO б",
+   "pero": "TOMO",
+   "rep": null,
+   "cut": "TOMO б",
+   "dashes": 0,
+   "dashed": "TOMO б",
+   "be6": "TOMO б",
+   "nb": 0,
+   "fold": "TOMO б",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "б"
+   ]
+  },
+  {
+   "txt": "1б 2б б3 б.",
+   "pero": "",
+   "rep": null,
+   "cut": "1б 2б б3 б.",
+   "dashes": 0,
+   "dashed": "1б 2б б3 б.",
+   "be6": "16 26 63 6.",
+   "nb": 4,
+   "fold": "16 26 63 6.",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "аб",
+   "pero": "",
+   "rep": null,
+   "cut": "аб",
+   "dashes": 0,
+   "dashed": "аб",
+   "be6": "аб",
+   "nb": 0,
+   "fold": "аб",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "а",
+    "б"
+   ]
+  },
+  {
+   "txt": "ТОМО",
+   "pero": "Tomo",
+   "rep": null,
+   "cut": "ТОМО",
+   "dashes": 0,
+   "dashed": "ТОМО",
+   "be6": "ТОМО",
+   "nb": 0,
+   "fold": "Tomo",
+   "nh": 1,
+   "nc": 1,
+   "nonlatin": []
+  },
+  {
+   "txt": "ТОМО",
+   "pero": "ТОМО",
+   "rep": null,
+   "cut": "ТОМО",
+   "dashes": 0,
+   "dashed": "ТОМО",
+   "be6": "ТОМО",
+   "nb": 0,
+   "fold": "ТОМО",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "Т",
+    "О",
+    "М",
+    "О"
+   ]
+  },
+  {
+   "txt": "ТОМО Tomo",
+   "pero": "x",
+   "rep": null,
+   "cut": "ТОМО Tomo",
+   "dashes": 0,
+   "dashed": "ТОМО Tomo",
+   "be6": "ТОМО Tomo",
+   "nb": 0,
+   "fold": "TOMO Tomo",
+   "nh": 1,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "Привет мир",
+   "pero": "x",
+   "rep": null,
+   "cut": "Привет мир",
+   "dashes": 0,
+   "dashed": "Привет мир",
+   "be6": "Привет мир",
+   "nb": 0,
+   "fold": "Привет мир",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "П",
+    "р",
+    "и",
+    "в",
+    "е",
+    "т",
+    "м",
+    "и",
+    "р"
+   ]
+  },
+  {
+   "txt": "Привет мир",
+   "pero": "",
+   "rep": null,
+   "cut": "Привет мир",
+   "dashes": 0,
+   "dashed": "Привет мир",
+   "be6": "Привет мир",
+   "nb": 0,
+   "fold": "Привет мир",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "П",
+    "р",
+    "и",
+    "в",
+    "е",
+    "т",
+    "м",
+    "и",
+    "р"
+   ]
+  },
+  {
+   "txt": "Привет mir",
+   "pero": "",
+   "rep": null,
+   "cut": "Привет mir",
+   "dashes": 0,
+   "dashed": "Привет mir",
+   "be6": "Привет mir",
+   "nb": 0,
+   "fold": "Привет mir",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "П",
+    "р",
+    "и",
+    "в",
+    "е",
+    "т"
+   ]
+  },
+  {
+   "txt": "Hola Тоmo",
+   "pero": "TOMO",
+   "rep": null,
+   "cut": "Hola Тоmo",
+   "dashes": 0,
+   "dashed": "Hola Тоmo",
+   "be6": "Hola Тоmo",
+   "nb": 0,
+   "fold": "Hola TOMO",
+   "nh": 1,
+   "nc": 1,
+   "nonlatin": []
+  },
+  {
+   "txt": "Ωmega ΑΒΕ",
+   "pero": "ABE",
+   "rep": null,
+   "cut": "Ωmega ΑΒΕ",
+   "dashes": 0,
+   "dashed": "Ωmega ΑΒΕ",
+   "be6": "Ωmega ΑΒΕ",
+   "nb": 0,
+   "fold": "Ωmega ABE",
+   "nh": 1,
+   "nc": 0,
+   "nonlatin": [
+    "Ω"
+   ]
+  },
+  {
+   "txt": "ΑΒΕ",
+   "pero": "",
+   "rep": null,
+   "cut": "ΑΒΕ",
+   "dashes": 0,
+   "dashed": "ΑΒΕ",
+   "be6": "ΑΒΕ",
+   "nb": 0,
+   "fold": "ΑΒΕ",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "Α",
+    "Β",
+    "Ε"
+   ]
+  },
+  {
+   "txt": "一一 ー ─x ― ━ －",
+   "pero": "-",
+   "rep": null,
+   "cut": "一一 ー ─x ― ━ －",
+   "dashes": 7,
+   "dashed": "—— — —x — — —",
+   "be6": "—— — —x — — —",
+   "nb": 0,
+   "fold": "—— — —x — — —",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "pero": "",
+   "rep": 0,
+   "cut": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "dashes": 0,
+   "dashed": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "be6": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "nb": 0,
+   "fold": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "pero": "",
+   "rep": null,
+   "cut": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "dashes": 0,
+   "dashed": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "be6": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "nb": 0,
+   "fold": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac",
+   "pero": "",
+   "rep": 1,
+   "cut": "baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "dashes": 0,
+   "dashed": "baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "be6": "baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "nb": 0,
+   "fold": "baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "x\nx\nx\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "pero": "",
+   "rep": 6,
+   "cut": "x\nx\nx\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "dashes": 0,
+   "dashed": "x\nx\nx\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "be6": "x\nx\nx\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "nb": 0,
+   "fold": "x\nx\nx\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "日本語 texto",
+   "pero": "texto",
+   "rep": null,
+   "cut": "日本語 texto",
+   "dashes": 0,
+   "dashed": "日本語 texto",
+   "be6": "日本語 texto",
+   "nb": 0,
+   "fold": "日本語 texto",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "日",
+    "本",
+    "語"
+   ]
+  },
+  {
+   "txt": "日本語",
+   "pero": "",
+   "rep": null,
+   "cut": "日本語",
+   "dashes": 0,
+   "dashed": "日本語",
+   "be6": "日本語",
+   "nb": 0,
+   "fold": "日本語",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "日",
+    "本",
+    "語"
+   ]
+  },
+  {
+   "txt": "  lead and tail  ",
+   "pero": "lead and tail",
+   "rep": null,
+   "cut": "  lead and tail  ",
+   "dashes": 0,
+   "dashed": "  lead and tail  ",
+   "be6": "  lead and tail  ",
+   "nb": 0,
+   "fold": "  lead and tail  ",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "\tтест слово test",
+   "pero": "тест",
+   "rep": null,
+   "cut": "\tтест слово test",
+   "dashes": 0,
+   "dashed": "\tтест слово test",
+   "be6": "\tтест слово test",
+   "nb": 0,
+   "fold": "\ttect слово test",
+   "nh": 1,
+   "nc": 0,
+   "nonlatin": [
+    "с",
+    "л",
+    "о",
+    "в",
+    "о"
+   ]
+  },
+  {
+   "txt": "ºª ºª",
+   "pero": "",
+   "rep": null,
+   "cut": "ºª ºª",
+   "dashes": 0,
+   "dashed": "ºª ºª",
+   "be6": "ºª ºª",
+   "nb": 0,
+   "fold": "ºª ºª",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "ÀÉ àé",
+   "pero": "ae",
+   "rep": null,
+   "cut": "ÀÉ àé",
+   "dashes": 0,
+   "dashed": "ÀÉ àé",
+   "be6": "ÀÉ àé",
+   "nb": 0,
+   "fold": "ÀÉ àé",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "ѕ ԁ м т н к",
+   "pero": "s d m t h k",
+   "rep": null,
+   "cut": "ѕ ԁ м т н к",
+   "dashes": 0,
+   "dashed": "ѕ ԁ м т н к",
+   "be6": "ѕ ԁ м т н к",
+   "nb": 0,
+   "fold": "s d m t h k",
+   "nh": 6,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "Ѕ",
+   "pero": "S",
+   "rep": null,
+   "cut": "Ѕ",
+   "dashes": 0,
+   "dashed": "Ѕ",
+   "be6": "Ѕ",
+   "nb": 0,
+   "fold": "S",
+   "nh": 1,
+   "nc": 0,
+   "nonlatin": []
+  },
+  {
+   "txt": "РОМАН Роман",
+   "pero": "РОМАН",
+   "rep": null,
+   "cut": "РОМАН Роман",
+   "dashes": 0,
+   "dashed": "РОМАН Роман",
+   "be6": "РОМАН Роман",
+   "nb": 0,
+   "fold": "РОМАН Роман",
+   "nh": 0,
+   "nc": 0,
+   "nonlatin": [
+    "Р",
+    "О",
+    "М",
+    "А",
+    "Н",
+    "Р",
+    "о",
+    "м",
+    "а",
+    "н"
+   ]
+  }
+ ],
+ "fold": [
+  {
+   "s": "",
+   "want": ""
+  },
+  {
+   "s": "  A  b ",
+   "want": "a b"
+  },
+  {
+   "s": "ÀÉîõü",
+   "want": "aeiou"
+  },
+  {
+   "s": "Ǆ ǅ",
+   "want": "dz dz"
+  },
+  {
+   "s": "ﬁne",
+   "want": "fine"
+  },
+  {
+   "s": "1 2 3",
+   "want": "1 2 3"
+  },
+  {
+   "s": "İstanbul",
+   "want": "istanbul"
+  },
+  {
+   "s": "ÁB",
+   "want": "ab"
+  },
+  {
+   "s": "x\u001cy\u001dz",
+   "want": "x y z"
+  },
+  {
+   "s": "Σίσυφος ΑΣ",
+   "want": "σισυφος ας"
+  },
+  {
+   "s": "Ⅻ ㎏ ﬃ",
+   "want": "xii kg ffi"
+  }
+ ],
+ "segment": [
+  {
+   "txt": "uno\ndos",
+   "pero": "dos",
+   "want": [
+    4,
+    "dos",
+    2
+   ]
+  },
+  {
+   "txt": "uno\ndos",
+   "pero": "",
+   "want": [
+    0,
+    "uno",
+    2
+   ]
+  },
+  {
+   "txt": "uno\n\n  \ndos tres\n",
+   "pero": "dos tres",
+   "want": [
+    8,
+    "dos tres",
+    2
+   ]
+  },
+  {
+   "txt": "  a\nb",
+   "pero": "b",
+   "want": [
+    4,
+    "b",
+    2
+   ]
+  },
+  {
+   "txt": "a\nb",
+   "pero": "zzz",
+   "want": [
+    0,
+    "a",
+    2
+   ]
+  },
+  {
+   "txt": "linea larga uno\ncorta\notra linea larga",
+   "pero": "linea larga uno otra",
+   "want": [
+    0,
+    "linea larga uno",
+    3
+   ]
+  },
+  {
+   "txt": "a\n b \nc",
+   "pero": "b",
+   "want": [
+    2,
+    " b ",
+    3
+   ]
+  }
+ ]
+}

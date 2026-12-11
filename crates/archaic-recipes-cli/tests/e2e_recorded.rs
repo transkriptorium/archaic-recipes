@@ -50,9 +50,7 @@ async fn serve_body(
 }
 
 fn services_yaml(layout: &str, pero: &str, pass: &str) -> String {
-    format!(
-        "layout: {layout}\npero: {pero}\nread_lines: &p {pass}\nabbr: *p\ntables: *p\ndescribe: *p\n"
-    )
+    format!("layout: {layout}\npero: {pero}\nabbr: &p {pass}\ntables: *p\ndescribe: *p\n")
 }
 
 /// The shipped recipe with the finalise date pinned.
@@ -78,7 +76,11 @@ async fn cli(args: Vec<String>) -> Output {
 async fn cli_env(args: Vec<String>, layout_url: Option<String>) -> Output {
     tokio::task::spawn_blocking(move || {
         let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_archaic-recipes"));
-        c.args(args).env_remove("LAYOUT_URL");
+        // the decode-only slice of the model's tokenizer that the recorded answers need
+        c.args(args).env_remove("LAYOUT_URL").env(
+            "QWEN_TOKENIZER",
+            repo().join("fixtures/bne/tokenizer.min.json"),
+        );
         if let Some(u) = layout_url {
             c.env("LAYOUT_URL", u);
         }
@@ -190,6 +192,22 @@ fn jpeg(w: u32, h: u32) -> Vec<u8> {
     b.into_inner()
 }
 
+/// A vLLM server that answers every chat request with the same one-token reading.
+async fn canned_vllm() -> String {
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(|| async {
+            Json(json!({"choices": [{"message": {"content": "Hola"}, "finish_reason": "stop",
+                                     "logprobs": {"content": [{"token": "token_id:1", "logprob": -0.1}]}}],
+                        "usage": {"prompt_tokens": 5}}))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    url
+}
+
 /// Services that answer with canned, well-formed responses (no fixtures needed).
 async fn synthetic(truncated: bool) -> String {
     let layout = serve(move |_, _| {
@@ -210,7 +228,7 @@ async fn synthetic(truncated: bool) -> String {
         Ok(json!({"alto": SAMPLE_MERGED, "extra": extra, "stats": {}}))
     })
     .await;
-    services_yaml(&layout, &pero, &pass)
+    services_yaml(&layout, &pero, &pass) + &format!("vllm: {}\n", canned_vllm().await)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -232,7 +250,7 @@ async fn degenerate_page_gives_empty_alto_with_size() {
         &pinned_recipe(&d),
         &imgs,
         &out,
-        &services_yaml(&dead, &dead, &dead),
+        &(services_yaml(&dead, &dead, &dead) + &format!("vllm: {dead}\n")),
         &[],
     )
     .await;
@@ -252,7 +270,7 @@ async fn truncated_image_is_flagged_not_failed() {
     let d = tmp("truncated");
     let (imgs, out) = (d.join("in"), d.join("out"));
     std::fs::create_dir_all(&imgs).unwrap();
-    let full = jpeg(64, 64);
+    let full = jpeg(320, 64);
     std::fs::write(imgs.join("th__u__p0002.jpg"), &full[..full.len() * 7 / 10]).unwrap();
     let o = run_cli(
         &pinned_recipe(&d),
@@ -315,7 +333,10 @@ async fn parquet_shard_gives_page_ids_and_only_limits() {
     let mut c = rg.next_column().unwrap().unwrap();
     c.typed::<ByteArrayType>()
         .write_batch(
-            &[ByteArray::from(jpeg(64, 64)), ByteArray::from(jpeg(64, 64))],
+            &[
+                ByteArray::from(jpeg(320, 64)),
+                ByteArray::from(jpeg(320, 64)),
+            ],
             None,
             None,
         )
@@ -380,7 +401,7 @@ async fn check_reports_a_service_missing_from_the_services_file() {
     assert!(ok.status.success());
 }
 
-/// Replays fixtures/bne/recorded (layout, PERO and the pass responses; layout_fix runs for real, its tier-2 calls replayed) and demands the Python pipeline's final ALTO byte for byte. The downstream passes replay recorded answers, so the run also checks that what reaches `read_lines` equals the Python layout_fix output and that all 32 recorded tier-2 calls were served.
+/// Replays fixtures/bne/recorded (layout, PERO and the pass responses; layout_fix and read_lines run for real, their tier-2 and model calls replayed) and demands the Python pipeline's final ALTO byte for byte. The downstream passes replay recorded answers, so the run also checks that all 32 recorded tier-2 calls were served.
 #[tokio::test(flavor = "multi_thread")]
 async fn recorded_pages_match_the_final_oracle() {
     let fx = repo().join("fixtures/bne");
@@ -435,12 +456,12 @@ async fn recorded_pages_match_the_final_oracle() {
                 .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
         }
     };
-    // read_lines is fed layout_fix's output: keep the `alto` part of each of its requests
+    // abbr is fed what read_lines, watermark and finalise made of layout_fix's output: keep the `alto` part of each of its requests
     let fed: Arc<Mutex<std::collections::BTreeMap<String, String>>> = Arc::default();
     let pass = {
         let (replay, fed) = (replay("pass"), fed.clone());
         serve_body(move |pid, path, body| {
-            if path.ends_with("/read_lines") {
+            if path.ends_with("/abbr") {
                 let t = String::from_utf8_lossy(body);
                 let a = t.find("name=\"alto\"\r\n\r\n").unwrap() + "name=\"alto\"\r\n\r\n".len();
                 let z = a + t[a..].find("\r\n--archaic-recipes-").unwrap();
@@ -452,11 +473,18 @@ async fn recorded_pages_match_the_final_oracle() {
         })
         .await
     };
-    // the `vllm` service is the mock; no pass is ported yet, so it must only be configured and reachable
+    // read_lines is a transform: the model server answers its recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
     let vllm = {
+        let calls: Vec<Value> = pids
+            .iter()
+            .flat_map(|pid| {
+                let f = rec.join(format!("{pid}.read_lines.model_calls.json"));
+                serde_json::from_slice::<Vec<Value>>(&std::fs::read(f).unwrap()).unwrap()
+            })
+            .collect();
         let app = archaic_recipes_testkit::mock_vllm(
-            Arc::new(archaic_recipes_testkit::ModelCalls::from_values(vec![])),
-            archaic_recipes_testkit::PixelTol::Exact,
+            Arc::new(archaic_recipes_testkit::ModelCalls::from_values(calls)),
+            archaic_recipes_testkit::PixelTol::Thumb(2.0),
         );
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
@@ -488,14 +516,31 @@ async fn recorded_pages_match_the_final_oracle() {
         (32, 0),
         "tier-2 layout calls served / missed"
     );
-    // and read_lines must have been fed exactly the Python layout_fix output
+    // and abbr must have been fed what the Python read_lines made of layout_fix's output, after watermark and finalise
     let fed = fed.lock().unwrap();
     for pid in &pids {
-        let want =
-            std::fs::read_to_string(fx.join(format!("oracle/{pid}.layoutfix.alto.xml"))).unwrap();
+        let rl: Value = serde_json::from_str(
+            &std::fs::read_to_string(rec.join(format!("{pid}.pass.read_lines.json"))).unwrap(),
+        )
+        .unwrap();
+        let (stamped, _) =
+            archaic_recipes_transforms::watermark(rl["alto"].as_str().unwrap(), pid).unwrap();
+        let want = archaic_recipes_transforms::finalise(
+            &stamped,
+            &archaic_recipes_transforms::Provenance {
+                date: DATE.into(),
+                pero_line_ids: rl["extra"]["pero_fallback_ids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_str().unwrap().to_string())
+                    .collect(),
+            },
+        )
+        .unwrap();
         assert!(
             fed.get(pid) == Some(&want),
-            "{pid}: layout_fix output (the read_lines input) differs from the Python oracle"
+            "{pid}: the ALTO abbr is fed differs from the Python read_lines chain"
         );
     }
     let mut want_desc = String::new();

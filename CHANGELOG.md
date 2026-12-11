@@ -4,6 +4,8 @@
 
 Text primitives (difflib `ratio` and opcodes, Unicode category and name) and the Qwen tokenizer in `archaic-recipes-transforms`. The tokenizer uses the `tokenizers` crate with its fancy-regex backend, so the build stays pure Rust (no onig). CI checks the passes with recorded pieces; the QwenPieces / fancy-regex parity run is manual, with QWEN_TOKENIZER set.
 
+`read_lines` is a Rust transform (exact parity with the Python pass on the 12 fixture pages: ALTO, sidecar and stats). It sends one batch of chat requests per page to the `vllm` service and needs the model's `tokenizer.json` (the node's `tokenizer` param or QWEN_TOKENIZER). Its research cells (`LINE_PROMPT` other than `current`, `CROP=band`) are not ported and are rejected. The Pillow-compatible polygon mask now follows Pillow 11.2 and later (the version `services/uv.lock` pins is 12.3.0; the corner joining of 11.1 differs on some polygons), and `resize` shrinks very tall images vertically first, as Pillow 12 does.
+
 ## 0.2.0
 
 Renamed from quadruple to archaic-recipes. Behaviour, recipes and output are unchanged. The licence changes.
@@ -51,7 +53,7 @@ First release.
 
 ### Known limits
 
-- Still Python passes: `read_lines`, `abbr`, `tables`, `describe`. `watermark` is a Rust transform (exact parity on the 12 fixture pages).
+- Still Python passes: `abbr`, `tables`, `describe`. `read_lines` and `watermark` are Rust transforms (exact parity on the 12 fixture pages).
 - The Rust tier-2 layout call sends its crops as 4:4:4 JPEG, where the Python pass (PIL) sends 4:2:0; on the 50-page live check this changed no block or line.
 - The error types of `quadruple-run` are `String` for now; typed errors are a planned API change.
 - The gutter clip in `layout_fix` is a shortcut: ring start and winding may differ from shapely, and invalid polygons are not repaired as buffer(0) does. None of the 12 fixture pages splits a line.
