@@ -147,3 +147,10 @@ def test_no_private_default_paths():
         except UnicodeDecodeError: continue   # binary
         if '/DATA/' in text or '/home/' in text: hits.append(f)
     assert hits == []
+
+
+def test_env_endpoint_is_an_allowlist(url, monkeypatch):
+    for k, v in (('DB_AUTH', 'x'), ('APP_PASSWD', 'x'), ('SENTRY_DSN', 'x'), ('PATH_TO_CREDENTIALS', 'x'), ('LINE_PROMPT', 'json_pure'), ('BG_X', '1')): monkeypatch.setenv(k, v)
+    got = json.load(urllib.request.urlopen(url + '/_env'))
+    assert got['LINE_PROMPT'] == 'json_pure' and got['BG_X'] == '1'
+    assert not {'DB_AUTH', 'APP_PASSWD', 'SENTRY_DSN', 'PATH_TO_CREDENTIALS', 'PATH', 'HOME'} & set(got)

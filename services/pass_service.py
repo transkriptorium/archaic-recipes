@@ -11,6 +11,7 @@ BNE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'passes', 'bne')
 sys.path.insert(0, BNE)
 import layout_fix as LF  # noqa: E402
 import watermark as WM  # noqa: E402
+from env_knobs import visible  # noqa: E402
 
 # pass -> (env var holding its service URL, or None when it needs none)
 NEEDS = {'layout_fix': None, 'watermark': None, 'read_lines': 'VLLM_URL', 'abbr': 'VLLM_URL', 'tables': 'TATR_URL', 'describe': 'VLLM_URL'}
@@ -90,7 +91,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == '/health': self._send(200, {'ok': True, 'passes': list(NEEDS)})
-        elif self.path == '/_env': self._send(200, {k: v for k, v in os.environ.items() if re.fullmatch(r'[A-Z][A-Z0-9_]*', k) and not re.search(r'TOKEN|KEY|SECRET|PASSWORD', k)})   # the recorder checks the passes' knobs
+        elif self.path == '/_env': self._send(200, visible(os.environ))   # allowlist: the recorder checks the passes' knobs
         else: self._send(404, {'error': 'not_found'})
 
     def do_POST(self):
