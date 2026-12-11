@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Text primitives (difflib `ratio` and opcodes, Unicode category and name) and the Qwen tokenizer in `archaic-recipes-transforms`. The tokenizer uses the `tokenizers` crate with its fancy-regex backend, so the build stays pure Rust (no onig).
+Text primitives (difflib `ratio` and opcodes, Unicode category and name) and the Qwen tokenizer in `archaic-recipes-transforms`. The tokenizer uses the `tokenizers` crate with its fancy-regex backend, so the build stays pure Rust (no onig). CI checks the passes with recorded pieces; the QwenPieces / fancy-regex parity run is manual, with QWEN_TOKENIZER set.
 
 ## 0.2.0
 

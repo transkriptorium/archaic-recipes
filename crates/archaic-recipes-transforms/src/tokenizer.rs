@@ -4,7 +4,7 @@ use tokenizers::Tokenizer;
 
 /// Token ids to the text piece each one adds to the decoded answer.
 pub trait Pieces: Send + Sync {
-    fn pieces(&self, ids: &[u32]) -> Vec<String>;
+    fn pieces(&self, ids: &[u32]) -> Result<Vec<String>, String>;
 }
 
 /// `cur[len(prev):]` of successive `decode(ids[..=n], skip_special_tokens=True)`, lengths in characters.
@@ -19,15 +19,18 @@ impl QwenPieces {
 }
 
 impl Pieces for QwenPieces {
-    fn pieces(&self, ids: &[u32]) -> Vec<String> {
+    fn pieces(&self, ids: &[u32]) -> Result<Vec<String>, String> {
         let mut prev = 0;
         (1..=ids.len())
             .map(|n| {
-                let cur = self.0.decode(&ids[..n], true).unwrap_or_default();
+                let cur = self
+                    .0
+                    .decode(&ids[..n], true)
+                    .map_err(|e| format!("tokenizer decode: {e}"))?;
                 let len = cur.chars().count();
                 let piece = cur.chars().skip(prev).collect();
                 prev = len;
-                piece
+                Ok(piece)
             })
             .collect()
     }
@@ -43,7 +46,7 @@ impl ReplayPieces {
 }
 
 impl Pieces for ReplayPieces {
-    fn pieces(&self, ids: &[u32]) -> Vec<String> {
+    fn pieces(&self, ids: &[u32]) -> Result<Vec<String>, String> {
         let p = self
             .0
             .lock()
@@ -55,6 +58,6 @@ impl Pieces for ReplayPieces {
             ids.len(),
             "recorded pieces do not match the token ids"
         );
-        p
+        Ok(p)
     }
 }

@@ -46,7 +46,7 @@ fn pieces_match_recorded() {
                         .unwrap()
                 })
                 .collect();
-            let got = tok.pieces(&ids);
+            let got = tok.pieces(&ids).unwrap();
             let w: Vec<&str> = w
                 .as_array()
                 .unwrap()
