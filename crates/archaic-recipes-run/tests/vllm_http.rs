@@ -174,9 +174,25 @@ async fn reply_ids_come_from_token_strings() {
     let c = chat(&url, 1);
     let r = blocking(move || c.chat(&req())).await.unwrap();
     assert_eq!(r.token_ids, [151644]);
-    assert_eq!(r.logprobs, [-0.5]);
+    assert_eq!(r.logprobs, [Some(-0.5)]);
     assert_eq!(
         (r.text.as_str(), r.finish_reason.as_deref(), r.prompt_tokens),
         ("hola", Some("stop"), 7)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn null_logprob_is_kept() {
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            let mut r = reply("token_id:3");
+            r["choices"][0]["logprobs"]["content"][0]["logprob"] = Value::Null;
+            Json(r)
+        }),
+    );
+    let url = serve(app).await;
+    let c = chat(&url, 1);
+    let r = blocking(move || c.chat(&req())).await.unwrap();
+    assert_eq!((r.token_ids, r.logprobs), (vec![3], vec![None]));
 }

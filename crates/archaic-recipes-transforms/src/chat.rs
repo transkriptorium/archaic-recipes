@@ -23,7 +23,7 @@ pub struct ChatRequest {
 pub struct ChatReply {
     pub text: String,
     pub token_ids: Vec<u32>,
-    pub logprobs: Vec<f64>,
+    pub logprobs: Vec<Option<f64>>,
     pub finish_reason: Option<String>,
     pub prompt_tokens: u64,
 }
@@ -72,9 +72,26 @@ impl ChatRequest {
             "model": model, "messages": messages, "temperature": 0.0, "max_tokens": self.max_tokens,
             "n": 1, "logprobs": true, "top_logprobs": 0, "return_tokens_as_token_ids": true,
         });
-        if let Some(r) = &self.regex {
+        if let Some(r) = self.regex.as_ref().filter(|r| !r.is_empty()) {
             body["structured_outputs"] = json!({"regex": r});
         }
         body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_regex_is_omitted() {
+        let mut r = ChatRequest {
+            messages: vec![],
+            max_tokens: 1,
+            regex: Some(String::new()),
+        };
+        assert!(r.to_body("m").get("structured_outputs").is_none());
+        r.regex = Some("a".into());
+        assert_eq!(r.to_body("m")["structured_outputs"]["regex"], "a");
     }
 }

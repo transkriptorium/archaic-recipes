@@ -9,7 +9,7 @@ use tokio::sync::Semaphore;
 /// Requests in flight at once; at least one.
 #[nutype::nutype(
     validate(greater = 0),
-    default = 64,
+    default = 256,
     derive(Debug, Clone, Copy, PartialEq, Eq, Default, AsRef, TryFrom)
 )]
 pub struct Conc(usize);
@@ -88,7 +88,7 @@ fn parse(r: &Value) -> Result<ChatReply, String> {
             .and_then(|s| s.split_once(':')?.1.parse().ok())
             .ok_or_else(|| format!("token `{}` is not token_id:<n>", t["token"]))?;
         token_ids.push(id);
-        logprobs.push(t["logprob"].as_f64().ok_or("token without a logprob")?);
+        logprobs.push(t["logprob"].as_f64());
     }
     Ok(ChatReply {
         text: ch["message"]["content"].as_str().unwrap_or("").into(),
