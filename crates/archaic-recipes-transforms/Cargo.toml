@@ -17,4 +17,5 @@ unicode-normalization.workspace = true
 
 
 [dev-dependencies]
+sha2 = "0.10"
 archaic-recipes-testkit = { path = "../archaic-recipes-testkit" }

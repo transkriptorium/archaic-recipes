@@ -281,20 +281,10 @@ pub(crate) struct Gray {
 
 impl Gray {
     fn new(rgb: &RgbImage) -> Self {
-        let px = rgb
-            .pixels()
-            .map(|p| {
-                ((u32::from(p[0]) * 19595
-                    + u32::from(p[1]) * 38470
-                    + u32::from(p[2]) * 7471
-                    + 0x8000)
-                    >> 16) as u8
-            })
-            .collect();
         Gray {
             w: rgb.width() as usize,
             h: rgb.height() as usize,
-            px,
+            px: crate::pil::to_gray(rgb).into_raw(),
         }
     }
     /// Pixels outside the image read 0, as PIL pads a crop that overhangs the page.
@@ -307,19 +297,6 @@ impl Gray {
     }
 }
 
-/// PIL `image.crop((x0, y0, x1, y1))`, black where the box overhangs.
-fn crop(rgb: &RgbImage, b: [i64; 4]) -> RgbImage {
-    let (w, h) = ((b[2] - b[0]).max(1) as u32, (b[3] - b[1]).max(1) as u32);
-    RgbImage::from_fn(w, h, |x, y| {
-        let (sx, sy) = (b[0] + i64::from(x), b[1] + i64::from(y));
-        if sx < 0 || sy < 0 || sx >= i64::from(rgb.width()) || sy >= i64::from(rgb.height()) {
-            image::Rgb([0, 0, 0])
-        } else {
-            *rgb.get_pixel(sx as u32, sy as u32)
-        }
-    })
-}
-
 pub(crate) struct Page<'a> {
     pub rgb: &'a RgbImage,
     pub gray: &'a Gray,
@@ -327,7 +304,7 @@ pub(crate) struct Page<'a> {
 
 impl Page<'_> {
     pub(crate) fn crop(&self, b: [i64; 4]) -> DynamicImage {
-        DynamicImage::ImageRgb8(crop(self.rgb, b))
+        DynamicImage::ImageRgb8(crate::pil::crop_clamped(self.rgb, b[0], b[1], b[2], b[3]))
     }
 }
 

@@ -13,3 +13,11 @@ Imágenes procedentes de los fondos de la Biblioteca Nacional de España
 Model calls (`recorded/<pid>.<pass>.model_calls.json`, `.pieces.json`, and the per-part dumps in `oracle/`) are recorded by
 `oracle/record_fixtures.py --models` through `oracle/record_proxy.py`, which logs each request to the model server
 (images reduced to size, pixel hash and a 16x16 thumbnail) and its response verbatim.
+
+JPEG decode versus Pillow (`oracle/decode.json`, `oracle/pilvec.py`, `tests/decode_probe.rs`): the `image` crate's decoder
+(zune-jpeg 0.5.15) is not bit-exact with Pillow 11.1.0's libjpeg-turbo on these 4:2:0 pages. None of the 12 decoded RGB
+hashes match. Measured: at most 4 levels per RGB channel on 2.4% to 4.6% of pixels (mean 0.02 to 0.04), at most 1 level on
+luma (about 0.4% of pixels), at most 1 on the 16x16 thumbnails. zune-jpeg, jpeg-decoder 0.3.2 (image 0.24) and `ImageReader`
+give the same or larger differences, and the crate has no upsampling or IDCT option. Image comparisons therefore use
+`PixelTol::Thumb(2.0)` plus equal size; everything else, including the PIL primitives on shared inputs, stays exact.
+The probe test pins these bounds. `oracle/pil_vectors.json` holds the Pillow outputs of the primitives in `pil`.
