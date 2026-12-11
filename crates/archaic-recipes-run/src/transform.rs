@@ -4,7 +4,7 @@ use crate::value::Value;
 use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest};
 use archaic_recipes_transforms::{
-    LayoutFixParams, Provenance, alto_merge, alto_to_v4, finalise, layout_fix,
+    LayoutFixParams, Provenance, alto_merge, alto_to_v4, finalise, layout_fix, watermark,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -152,6 +152,14 @@ fn apply_sync(
             )
             .map_err(|e| e.to_string())?
             .0
+        }
+        "watermark" => {
+            if params.as_object().is_some_and(|o| !o.is_empty()) {
+                return Err("watermark takes no params".into());
+            }
+            watermark(alto(ins, "alto")?, &deps.page_id)
+                .map_err(|e| e.to_string())?
+                .0
         }
         "finalise" => {
             let Some(Value::Json(extra)) = ins.get("pero_lines") else {

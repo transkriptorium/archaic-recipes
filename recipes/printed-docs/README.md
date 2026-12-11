@@ -16,7 +16,7 @@ Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one reco
 1. `layout` and `pero`: the layout service and the PERO service, both on the page image.
 2. `merge` (`alto.merge`) and `v4` (`alto.to_v4`): PERO lines plus layout regions, re-namespaced to ALTO 4.4.
 3. `layout_fix` (a Rust transform): relabels, splits gutter-crossing lines and gives orphan lines a block. Its second tier calls the layout service: the `layout` entry of the services file, or `LAYOUT_URL` in the CLI's environment when set (it overrides); with neither, one warning and tier 1 only. The node's `params` override the Python `layout_fix.params` keys (unknown keys are rejected).
-4. Passes served by `services/pass_service.py`, in the shipped driver's order: `read_lines`, `watermark`, then `finalise`, then `abbr`, `tables`, `describe`.
+4. Passes served by `services/pass_service.py`, in the shipped driver's order: `read_lines`; then `watermark` (a Rust transform); then `finalise`; then `abbr`, `tables`, `describe`.
 5. `finalise` (after `watermark`): names the text engine in the ALTO header and marks the lines whose text fell back to PERO (`PROCESSINGREFS="proc_pero"`). Its date is the run time in UTC unless the node has `params: {date: ...}`.
 
 `table_pass.py` imports `gipu/sauvola` in a branch the BNE recipe never takes (`TABLE_SAUVOLA`, off by default); that module is not shipped.

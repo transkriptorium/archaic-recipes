@@ -51,7 +51,7 @@ async fn serve_body(
 
 fn services_yaml(layout: &str, pero: &str, pass: &str) -> String {
     format!(
-        "layout: {layout}\npero: {pero}\nread_lines: &p {pass}\nwatermark: *p\nabbr: *p\ntables: *p\ndescribe: *p\n"
+        "layout: {layout}\npero: {pero}\nread_lines: &p {pass}\nabbr: *p\ntables: *p\ndescribe: *p\n"
     )
 }
 

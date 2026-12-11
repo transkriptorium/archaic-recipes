@@ -51,7 +51,7 @@ First release.
 
 ### Known limits
 
-- Still Python passes: `read_lines`, `watermark`, `abbr`, `tables`, `describe`.
+- Still Python passes: `read_lines`, `abbr`, `tables`, `describe`. `watermark` is a Rust transform (exact parity on the 12 fixture pages).
 - The Rust tier-2 layout call sends its crops as 4:4:4 JPEG, where the Python pass (PIL) sends 4:2:0; on the 50-page live check this changed no block or line.
 - The error types of `quadruple-run` are `String` for now; typed errors are a planned API change.
 - The gutter clip in `layout_fix` is a shortcut: ring start and winding may differ from shapely, and invalid polygons are not repaired as buffer(0) does. None of the 12 fixture pages splits a line.
