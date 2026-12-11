@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Text primitives (difflib `ratio` and opcodes, Unicode category and name) and the Qwen tokenizer in `archaic-recipes-transforms`. The tokenizer uses the `tokenizers` crate with its fancy-regex backend, so the build stays pure Rust (no onig).
+
 ## 0.2.0
 
 Renamed from quadruple to archaic-recipes. Behaviour, recipes and output are unchanged. The licence changes.

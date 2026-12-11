@@ -4,6 +4,8 @@ pub mod chat;
 pub mod finalise;
 pub mod layout_fix;
 pub mod pil;
+pub mod text;
+pub mod tokenizer;
 
 pub use alto_merge::{LayoutRegion, MergeStats, alto_merge};
 pub use alto_v4::alto_to_v4;

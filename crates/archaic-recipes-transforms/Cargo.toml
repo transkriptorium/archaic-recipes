@@ -13,9 +13,13 @@ regex = "1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokenizers = { version = "0.21", default-features = false, features = ["unstable_wasm"] }
+unicode-general-category = "1.1.0"
 unicode-normalization.workspace = true
+unicode_names2 = "4.0.0"
 
 
 [dev-dependencies]
 sha2 = "0.10"
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 archaic-recipes-testkit = { path = "../archaic-recipes-testkit" }
