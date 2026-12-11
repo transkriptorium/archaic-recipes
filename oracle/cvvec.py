@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["opencv-python-headless==4.13.0.92", "numpy==2.4.4"]
+# dependencies = ["opencv-python-headless==4.13.0.92", "numpy==2.4.4", "pillow==12.3.0"]
 # ///
 """OpenCV oracle for tables::cv of archaic-recipes-transforms (CPU only, run locally).
 
@@ -15,6 +15,7 @@ The table pass ran in a vLLM venv whose OpenCV pin is not in this repository; 4.
 import hashlib, json, pathlib, struct
 import cv2
 import numpy as np
+from PIL import Image
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "fixtures/bne/oracle"
 rng = np.random.default_rng(20261211)
@@ -66,6 +67,23 @@ def main():
         g = page(h, w, kind)
         v["adaptive"].append({"w": w, "h": h, "block": block, "c": c, "src": hexs(g),
                               "out": dig(cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block, c))})
+    # real cuts of a fixture page (decoded by Pillow): a table crop and a margin strip, with the block sizes and kernels the pass derives from
+    # a median line height of 31 and 33 px, and the 0/1 ink they give
+    pid = "agricultura_y_ganaderia__feeae2ed-7be4-47e1-b985-35f42f87cce4__p0016"
+    page_im = Image.open(OUT.parent / f"pages/{pid}.jpg").convert("L")
+    v["real"] = []
+    for name, (x0, y0, x1, y1), mh in [("table", (366, 546, 366 + 746, 546 + 276), 31.0), ("margin", (0, 400, 200, 1000), 33.0)]:
+        g = np.ascontiguousarray(np.asarray(page_im.crop((x0, y0, x1, y1))))
+        h, w = g.shape
+        block = max(15, int(1.5 * mh) | 1)
+        ink = (cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block, 12) > 0).astype(np.uint8)
+        kernels = [(1, max(int(2.5 * mh), int(0.05 * h))), (max(3, int(0.06 * w)), 1), (3, 1), (1, 3), (3, 3), (7, 1), (1, 7)]
+        morph = []
+        for kw, kh in kernels:
+            k = np.ones((kh, kw), np.uint8)
+            morph.append({"kw": kw, "kh": kh, "open": dig(cv2.morphologyEx(ink, cv2.MORPH_OPEN, k)), "close": dig(cv2.morphologyEx(ink, cv2.MORPH_CLOSE, k)),
+                          "dilate": dig(cv2.dilate(ink, k)), "erode": dig(cv2.erode(ink, k))})
+        v["real"].append({"name": name, "w": w, "h": h, "block": block, "c": 12, "src": hexs(g), "adaptive": dig(cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block, 12)), "morph": morph})
     # the float blur under adaptiveThreshold, bit for bit: every output of the vector body and of each scalar tail
     v["blur"] = []
     for h, w, n in [(24, 203, 15), (24, 206, 13), (24, 207, 17), (24, 211, 21), (24, 64, 31), (16, 200, 25), (16, 205, 29), (16, 215, 11),

@@ -194,7 +194,7 @@ fn tightened_word_boxes_match() {
         for t in o["tables"].as_array().unwrap() {
             let g = gray(t);
             let mut ls = lines(t, "boxes_before");
-            let ink = prep::text_ink(&g, &ls);
+            let ink = prep::text_ink(&g, &ls).unwrap();
             assert_eq!(
                 sha(&ink.d),
                 t["text_ink"]["sha256"].as_str().unwrap(),
@@ -263,7 +263,10 @@ fn own_decode_stays_close() {
             // the ink of our decode against the Python's, as a fraction of equal pixels
             let mine = Img::from_raw(theirs.w, theirs.h, c.into_raw());
             let ls = lines(t, "boxes_before");
-            let (a, b2) = (prep::text_ink(&mine, &ls), prep::text_ink(&theirs, &ls));
+            let (a, b2) = (
+                prep::text_ink(&mine, &ls).unwrap(),
+                prep::text_ink(&theirs, &ls).unwrap(),
+            );
             same_ink += usize::from(a == b2);
             ink_diff += a.d.iter().zip(&b2.d).filter(|(p, q)| p != q).count();
             ink_all += a.d.len();
@@ -294,7 +297,7 @@ fn own_decode_stays_close() {
     assert!(worst <= 1, "grey bytes may differ by 1, not {worst}");
     assert!(
         ink_diff * 1000 < ink_all,
-        "ink differs on more than 0.1% of pixels: {ink_diff}/{ink_all}"
+        "ink differs on more than 0.01% of pixels: {ink_diff}/{ink_all}"
     );
     assert!(
         boxes_eq * 100 >= boxes_all * 99,
@@ -472,14 +475,14 @@ fn geometry_matches_the_oracle() {
             same(mh, f(&g["mh"]), &format!("{what} mh"));
             // the ink, its slant, and the rotated rules the lattice test reads (_build_dw)
             let blk = (((p().bin_block_frac * mh) as i64 | 1).max(15)) as usize;
-            let mut ink = cv::adaptive_threshold_gaussian_inv(&gr, blk, p().bin_c);
+            let mut ink = cv::adaptive_threshold_gaussian_inv(&gr, blk, p().bin_c).unwrap();
             ink.d.iter_mut().for_each(|v| *v = u8::from(*v > 0));
             assert_eq!(
                 sha(&ink.d),
                 g["ink"]["sha256"].as_str().unwrap(),
                 "{what} ink"
             );
-            let sl = geom::slant(&ink, &p());
+            let sl = geom::slant(&ink, &p()).unwrap();
             same(sl, f(&g["slant_ink"]), &format!("{what} slant"));
             let m = cv::rotation_matrix_2d((w as f64 / 2.0, h as f64 / 2.0), sl, 1.0);
             let ink0 = cv::warp_affine_nearest(&ink, &m, w, h);
@@ -524,7 +527,7 @@ fn geometry_matches_the_oracle() {
                     }
                 }
             };
-            match (&g["drift"], geom::drift_field(&gr, &ls, mh, &p())) {
+            match (&g["drift"], geom::drift_field(&gr, &ls, mh, &p()).unwrap()) {
                 (Value::Null, None) => {}
                 (want, Some(got)) => {
                     same(got.range, f(&want["range"]), &format!("{what} drift range"));
@@ -535,7 +538,7 @@ fn geometry_matches_the_oracle() {
                 }
                 (w, got) => panic!("{what} drift: {w:?} vs {}", got.is_some()),
             }
-            match (&g["chain"], geom::chain_field(&gr, &ls, mh, &p())) {
+            match (&g["chain"], geom::chain_field(&gr, &ls, mh, &p()).unwrap()) {
                 (Value::Null, None) => *seen.entry("chain_none").or_default() += 1,
                 (want, Some(got)) => {
                     same(got.range, f(&want["range"]), &format!("{what} chain range"));
@@ -662,7 +665,11 @@ fn synthetic_geometry_matches_the_oracle() {
             c["w"].as_u64().unwrap() as usize,
             c["h"].as_u64().unwrap() as usize,
         );
-        same(geom::slant(&ink, &p()), f(&c["result"]), "synthetic slant");
+        same(
+            geom::slant(&ink, &p()).unwrap(),
+            f(&c["result"]),
+            "synthetic slant",
+        );
     }
     for c in s["lines"].as_array().unwrap() {
         let ls: Vec<Line> = c["lines"]
@@ -696,5 +703,23 @@ fn synthetic_geometry_matches_the_oracle() {
         let mut c = c.clone();
         c["h"] = 480.into();
         check_lines_fns(&c, &ls, 600, "synthetic lines");
+    }
+}
+
+#[test]
+fn book_template_params_are_rejected() {
+    use archaic_recipes_transforms::tables::reject_book_template;
+    assert!(reject_book_template(["T_MIN_LINES", "TM_MAX_SKEW"]).is_ok());
+    for k in [
+        "TABLE_BOOK_K",
+        "book_k",
+        "BOOK_GRID",
+        "book_pad",
+        "TABLE_SAUVOLA",
+    ] {
+        let e = reject_book_template(["T_MIN_LINES", k])
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains(k) && e.contains("not ported"), "{k}: {e}");
     }
 }

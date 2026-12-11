@@ -167,9 +167,9 @@ pub fn table_crop(im: &RgbImage, b: &TableBlock) -> Result<RgbImage, TransformEr
 }
 
 /// `_text_ink`: the 0/1 ink with the long rules (and a 3x3 halo) taken out.
-pub fn text_ink(g: &Plane, lines: &[Line]) -> Plane {
+pub fn text_ink(g: &Plane, lines: &[Line]) -> Result<Plane, TransformError> {
     let mut hs: Vec<f64> = lines.iter().map(|l| l.bx[3] - l.bx[1]).collect();
-    hs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    hs.sort_by(|a, b| a.total_cmp(b));
     let mh = if hs.is_empty() {
         10.0
     } else {
@@ -177,7 +177,7 @@ pub fn text_ink(g: &Plane, lines: &[Line]) -> Plane {
     }
     .max(6.0);
     let blk = (((1.5 * mh) as i64 | 1).max(15)) as usize;
-    let mut ink = cv::adaptive_threshold_gaussian_inv(g, blk, 12.0);
+    let mut ink = cv::adaptive_threshold_gaussian_inv(g, blk, 12.0)?;
     ink.d.iter_mut().for_each(|v| *v = u8::from(*v > 0));
     let vr = cv::morph_open(
         &ink,
@@ -193,7 +193,7 @@ pub fn text_ink(g: &Plane, lines: &[Line]) -> Plane {
         .for_each(|(a, b)| *a = (*a).max(*b));
     let halo = cv::dilate(&rules, 3, 3);
     ink.d.iter_mut().zip(&halo.d).for_each(|(i, r)| *i *= 1 - r);
-    ink
+    Ok(ink)
 }
 
 /// `_ink_box`: the word box shrunk to the ink inside it (never grown); `None` when it holds no ink or would shrink to a sliver.

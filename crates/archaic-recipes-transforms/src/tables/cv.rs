@@ -1,6 +1,7 @@
 //! The OpenCV primitives the table pass uses, in pure Rust, matching OpenCV 4.13 (x86-64 wheel, AVX2 and FMA3 dispatch).
 //! Each function names the OpenCV function it mirrors; the arithmetic follows the C++ (modules/imgproc) step for step,
 //! because the pass thresholds on the results and a one-bit difference moves a rule or a word box.
+use crate::TransformError;
 
 /// A row-major single-channel plane.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,8 +128,12 @@ fn cv_exp(x: f64) -> f64 {
 }
 
 /// `getGaussianKernelBitExact(n, sigma = 0)`: the kernel `GaussianBlur(ksize = n, sigma = 0)` convolves with, as doubles.
-pub fn gaussian_kernel(n: usize) -> Vec<f64> {
-    assert!(n % 2 == 1, "odd kernels only");
+pub fn gaussian_kernel(n: usize) -> Result<Vec<f64>, TransformError> {
+    if n.is_multiple_of(2) {
+        return Err(TransformError::Input(format!(
+            "Gaussian kernel size {n} must be odd"
+        )));
+    }
     let fixed: Option<&[f64]> = match n {
         1 => Some(&[1.0]),
         3 => Some(&[0.25, 0.5, 0.25]),
@@ -150,7 +155,7 @@ pub fn gaussian_kernel(n: usize) -> Vec<f64> {
         _ => None,
     };
     if let Some(f) = fixed {
-        return f.to_vec();
+        return Ok(f.to_vec());
     }
     let sigma = (n as f64).mul_add(
         f64::from_bits(0x3fc3333333333333),
@@ -174,11 +179,11 @@ pub fn gaussian_kernel(n: usize) -> Vec<f64> {
         r[n - 1 - i] = r[i];
     }
     r[n2] = mul1;
-    r
+    Ok(r)
 }
 
-pub fn gaussian_kernel_f32(n: usize) -> Vec<f32> {
-    gaussian_kernel(n).into_iter().map(|v| v as f32).collect()
+pub fn gaussian_kernel_f32(n: usize) -> Result<Vec<f32>, TransformError> {
+    Ok(gaussian_kernel(n)?.into_iter().map(|v| v as f32).collect())
 }
 
 // ---- GaussianBlur on float32 (the separable filter of filter.simd.hpp) ----
@@ -242,9 +247,13 @@ fn col_pass(src: &[f32], w: usize, h: usize, k: &[f32], dst: &mut [f32]) {
 }
 
 /// `cv::GaussianBlur(float32 plane, (n, n), 0, 0, BORDER_REPLICATE | BORDER_ISOLATED)` for odd `n >= 7` (the small kernels use another row filter).
-pub fn gaussian_blur_f32(src: &Img<f32>, n: usize) -> Img<f32> {
-    assert!(n >= 7 && n % 2 == 1, "block size {n} not supported");
-    let k = gaussian_kernel_f32(n);
+pub fn gaussian_blur_f32(src: &Img<f32>, n: usize) -> Result<Img<f32>, TransformError> {
+    if n < 7 || n.is_multiple_of(2) {
+        return Err(TransformError::Input(format!(
+            "adaptive threshold block size {n} is not supported: it must be odd and at least 7"
+        )));
+    }
+    let k = gaussian_kernel_f32(n)?;
     let (w, h) = (src.w, src.h);
     let mut tmp = src.d.clone();
     // GaussianBlur shrinks the kernel along an axis of size 1
@@ -255,16 +264,20 @@ pub fn gaussian_blur_f32(src: &Img<f32>, n: usize) -> Img<f32> {
     if h > 1 {
         col_pass(&tmp, w, h, &k, &mut out);
     }
-    Img::from_raw(w, h, out)
+    Ok(Img::from_raw(w, h, out))
 }
 
 /// `cv2.adaptiveThreshold(g, 255, ADAPTIVE_THRESH_GAUSSIAN_C, THRESH_BINARY_INV, block, c)`: 255 where `g <= mean - floor(c)`,
 /// the mean being the float Gaussian blur rounded to uint8.
-pub fn adaptive_threshold_gaussian_inv(g: &Plane, block: usize, c: f64) -> Plane {
+pub fn adaptive_threshold_gaussian_inv(
+    g: &Plane,
+    block: usize,
+    c: f64,
+) -> Result<Plane, TransformError> {
     let f = Img::from_raw(g.w, g.h, g.d.iter().map(|&v| f32::from(v)).collect());
-    let mean = gaussian_blur_f32(&f, block);
+    let mean = gaussian_blur_f32(&f, block)?;
     let idelta = c.floor() as i32;
-    Img::from_raw(
+    Ok(Img::from_raw(
         g.w,
         g.h,
         g.d.iter()
@@ -274,7 +287,7 @@ pub fn adaptive_threshold_gaussian_inv(g: &Plane, block: usize, c: f64) -> Plane
                 if i32::from(s) - m <= -idelta { 255 } else { 0 }
             })
             .collect(),
-    )
+    ))
 }
 
 // ---- erode / dilate / morphologyEx with a rectangular all-ones kernel ----
@@ -417,11 +430,16 @@ pub fn warp_affine_nearest<T: Copy + Default>(
 
 /// `cv2.resize(p, (dw, dh), interpolation=INTER_AREA)` for a plane that shrinks along both axes (`ResizeArea_` with float weights;
 /// whole-number factors take `resizeAreaFast`).
-pub fn resize_area(p: &Plane, dw: usize, dh: usize) -> Plane {
+pub fn resize_area(p: &Plane, dw: usize, dh: usize) -> Result<Plane, TransformError> {
     if (dw, dh) == (p.w, p.h) {
-        return p.clone();
+        return Ok(p.clone());
     }
-    assert!(dw <= p.w && dh <= p.h, "resize_area only shrinks");
+    if dw == 0 || dh == 0 || dw > p.w || dh > p.h {
+        return Err(TransformError::Input(format!(
+            "resize_area only shrinks: {}x{} to {dw}x{dh}",
+            p.w, p.h
+        )));
+    }
     let (sx, sy) = (
         1.0 / (dw as f64 / p.w as f64),
         1.0 / (dh as f64 / p.h as f64),
@@ -446,7 +464,7 @@ pub fn resize_area(p: &Plane, dw: usize, dh: usize) -> Plane {
                 };
             }
         }
-        return out;
+        return Ok(out);
     }
     let tab = |ssize: usize, dsize: usize, scale: f64| -> Vec<(usize, usize, f32)> {
         let mut t = vec![];
@@ -503,7 +521,7 @@ pub fn resize_area(p: &Plane, dw: usize, dh: usize) -> Plane {
         }
     }
     flush(&sum, prev_dy, &mut out);
-    out
+    Ok(out)
 }
 
 // ---- remap, INTER_LINEAR on float32 ----

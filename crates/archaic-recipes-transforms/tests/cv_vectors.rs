@@ -54,7 +54,7 @@ fn gaussian_kernel_matches_opencv() {
     for c in vectors()["gauss_kernel"].as_array().unwrap() {
         let n = u(c, "n");
         let want: Vec<f64> = c["k"].as_array().unwrap().iter().map(f64_bits).collect();
-        let got = gaussian_kernel(n);
+        let got = gaussian_kernel(n).unwrap();
         assert_eq!(
             got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
             want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
@@ -67,6 +67,7 @@ fn gaussian_kernel_matches_opencv() {
             .collect();
         assert_eq!(
             gaussian_kernel_f32(n)
+                .unwrap()
                 .iter()
                 .map(|v| v.to_bits())
                 .collect::<Vec<_>>(),
@@ -84,7 +85,7 @@ fn float_gaussian_blur_matches_opencv_bit_for_bit() {
             .chunks(4)
             .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
             .collect();
-        let got = gaussian_blur_f32(&Img::from_raw(u(c, "w"), u(c, "h"), f), u(c, "n"));
+        let got = gaussian_blur_f32(&Img::from_raw(u(c, "w"), u(c, "h"), f), u(c, "n")).unwrap();
         let bytes: Vec<u8> = got.d.iter().flat_map(|v| v.to_le_bytes()).collect();
         same(
             &bytes,
@@ -101,7 +102,7 @@ fn adaptive_threshold_matches_opencv() {
         if b < 7 {
             continue;
         }
-        let got = adaptive_threshold_gaussian_inv(&plane(c), b, c["c"].as_f64().unwrap());
+        let got = adaptive_threshold_gaussian_inv(&plane(c), b, c["c"].as_f64().unwrap()).unwrap();
         same(
             &got.d,
             &c["out"],
@@ -180,7 +181,7 @@ fn warp_affine_nearest_matches_opencv() {
 #[test]
 fn resize_area_matches_opencv() {
     for c in vectors()["area"].as_array().unwrap() {
-        let got = resize_area(&plane(c), u(c, "dw"), u(c, "dh"));
+        let got = resize_area(&plane(c), u(c, "dw"), u(c, "dh")).unwrap();
         same(
             &got.d,
             &c["out"],
@@ -209,4 +210,55 @@ fn remap_linear_matches_opencv() {
         let bytes: Vec<u8> = got.d.iter().flat_map(|v| v.to_le_bytes()).collect();
         same(&bytes, &c["out"], &format!("remap {w}x{h}"));
     }
+}
+
+/// Real cuts of a fixture page: a table crop and a margin strip, with the block sizes and kernels the pass derives for them.
+#[test]
+fn real_page_cuts_match_opencv() {
+    for c in vectors()["real"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let g = plane(c);
+        let ink = adaptive_threshold_gaussian_inv(&g, u(c, "block"), 12.0).unwrap();
+        same(&ink.d, &c["adaptive"], &format!("{name} adaptiveThreshold"));
+        let ink = Plane::from_raw(
+            ink.w,
+            ink.h,
+            ink.d.iter().map(|&v| u8::from(v > 0)).collect(),
+        );
+        for m in c["morph"].as_array().unwrap() {
+            let (kw, kh) = (u(m, "kw"), u(m, "kh"));
+            let tag = format!("{name} kernel {kh}x{kw}");
+            same(
+                &morph_open(&ink, kw, kh).d,
+                &m["open"],
+                &format!("open {tag}"),
+            );
+            same(
+                &morph_close(&ink, kw, kh).d,
+                &m["close"],
+                &format!("close {tag}"),
+            );
+            same(
+                &dilate(&ink, kw, kh).d,
+                &m["dilate"],
+                &format!("dilate {tag}"),
+            );
+            same(&erode(&ink, kw, kh).d, &m["erode"], &format!("erode {tag}"));
+        }
+    }
+}
+
+#[test]
+fn unsupported_sizes_are_errors_not_panics() {
+    let g = Plane::from_raw(20, 20, vec![0; 400]);
+    for block in [5usize, 3, 1, 0, 16] {
+        let e = adaptive_threshold_gaussian_inv(&g, block, 12.0)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("block size"), "block {block}: {e}");
+    }
+    assert!(gaussian_kernel(10).is_err());
+    assert!(gaussian_blur_f32(&Img::from_raw(2, 2, vec![0f32; 4]), 5).is_err());
+    assert!(resize_area(&g, 30, 10).is_err());
+    assert!(resize_area(&g, 0, 10).is_err());
 }

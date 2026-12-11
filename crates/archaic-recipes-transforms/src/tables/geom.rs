@@ -3,6 +3,7 @@
 //! summation order where a float sum can move a decision; fits (`np.polyfit`) are a column-scaled Jacobi SVD, equal to LAPACK to ~1e-12.
 //! shortcut: `_rule_slant` (cv2.HoughLinesP, only with a Gipuzkoa book template) is not ported: the recipe never sets a book template.
 use super::cv::{self, Img, Plane};
+use crate::TransformError;
 use crate::text::category;
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -183,7 +184,7 @@ fn np_std(a: &[f64]) -> f64 {
 
 pub fn np_median(a: &[f64]) -> f64 {
     let mut s = a.to_vec();
-    s.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    s.sort_by(|x, y| x.total_cmp(y));
     let n = s.len();
     if n % 2 == 1 {
         s[n / 2]
@@ -195,7 +196,7 @@ pub fn np_median(a: &[f64]) -> f64 {
 /// `np.percentile(a, q)` (linear).
 fn np_percentile(a: &[f64], q: f64) -> f64 {
     let mut s = a.to_vec();
-    s.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    s.sort_by(|x, y| x.total_cmp(y));
     let virt = q / 100.0 * (s.len() - 1) as f64;
     let prev = virt.floor();
     let t = virt - prev;
@@ -342,14 +343,16 @@ fn arange_angles(m: f64, step: f64) -> Vec<f64> {
 }
 
 /// `_slant`: the angle (degrees) whose rotation of the downscaled ink gives the sharpest row profile.
-pub fn slant(ink: &Plane, p: &TmParams) -> f64 {
+/// There is no `_rule_slant` here: the Python reads the slant of printed rules with cv2.HoughLinesP only for a Gipuzkoa book template
+/// (`TM.BOOK`), which this port does not carry; `tables::reject_book_template` refuses the params that would select it.
+pub fn slant(ink: &Plane, p: &TmParams) -> Result<f64, TransformError> {
     let (w, h) = (ink.w, ink.h);
     let sc = (800.0 / w.max(h) as f64).min(1.0);
     let (dw, dh) = (
         ((w as f64 * sc) as usize).max(1),
         ((h as f64 * sc) as usize).max(1),
     );
-    let small = cv::resize_area(ink, dw, dh);
+    let small = cv::resize_area(ink, dw, dh)?;
     let small = Img::from_raw(dw, dh, small.d.iter().map(|&v| f32::from(v)).collect());
     let mut best = (0.0, -1.0f64);
     for a in arange_angles(p.max_skew, p.skew_step) {
@@ -364,12 +367,12 @@ pub fn slant(ink: &Plane, p: &TmParams) -> f64 {
             best = (a, v);
         }
     }
-    best.0
+    Ok(best.0)
 }
 
 fn median_line_height(lines: &[Line]) -> f64 {
     let mut hs: Vec<f64> = lines.iter().map(|l| l.bx[3] - l.bx[1]).collect();
-    hs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    hs.sort_by(|a, b| a.total_cmp(b));
     if hs.is_empty() {
         10.0
     } else {
@@ -417,7 +420,7 @@ pub fn slant_words(lines: &[Line], w: usize, h: usize, p: &TmParams) -> Option<f
             best = Some((cand, res));
         }
     }
-    Some(best.unwrap().0.min(p.max_skew).max(-p.max_skew))
+    best.map(|b| b.0.min(p.max_skew).max(-p.max_skew))
 }
 
 /// `_lattice`: rule positions `(ys, xs)` when the long-line profiles of `hr` and `vr` form a regular grid.
@@ -481,6 +484,9 @@ pub fn lattice_cells(
     h: usize,
 ) -> (Vec<f64>, Vec<f64>, BTreeMap<(usize, usize), Vec<usize>>) {
     let (mut ys, mut xs) = (ys.to_vec(), xs.to_vec());
+    if ys.is_empty() || xs.is_empty() {
+        return (ys, xs, BTreeMap::new());
+    }
     let ent: Vec<&[f64; 4]> = words.iter().filter(|(t, _)| *t).map(|(_, b)| b).collect();
     let cy = |b: &[f64; 4]| (b[1] + b[3]) / 2.0;
     let cx = |b: &[f64; 4]| (b[0] + b[2]) / 2.0;
@@ -513,11 +519,7 @@ pub fn lattice_cells(
 /// `_row_points`: baseline points per printed row (lines clustered by their centres).
 pub fn row_points(lines: &[Line], mh: f64, p: &TmParams) -> Vec<Vec<(f64, f64)>> {
     let mut ls: Vec<&Line> = lines.iter().collect();
-    ls.sort_by(|a, b| {
-        ((a.bx[1] + a.bx[3]) / 2.0)
-            .partial_cmp(&((b.bx[1] + b.bx[3]) / 2.0))
-            .unwrap()
-    });
+    ls.sort_by(|a, b| ((a.bx[1] + a.bx[3]) / 2.0).total_cmp(&((b.bx[1] + b.bx[3]) / 2.0)));
     let cen: Vec<f64> = ls.iter().map(|l| (l.bx[1] + l.bx[3]) / 2.0).collect();
     let dif: Vec<f64> = cen
         .windows(2)
@@ -549,7 +551,7 @@ pub fn row_points(lines: &[Line], mh: f64, p: &TmParams) -> Vec<Vec<(f64, f64)>>
             }
         }
         if pts.len() >= 3 {
-            pts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            pts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
             out.push(pts);
         }
     }
@@ -623,11 +625,11 @@ pub fn pitch(lines: &[Line], mh: f64) -> f64 {
 }
 
 /// The ink of `_slant`'s kin (`drift_field`, `chain_field`): adaptive threshold, 0/1.
-fn ink_of(g: &Plane, mh: f64, p: &TmParams) -> Plane {
+fn ink_of(g: &Plane, mh: f64, p: &TmParams) -> Result<Plane, TransformError> {
     let blk = (((p.bin_block_frac * mh) as i64 | 1).max(15)) as usize;
-    let mut ink = cv::adaptive_threshold_gaussian_inv(g, blk, p.bin_c);
+    let mut ink = cv::adaptive_threshold_gaussian_inv(g, blk, p.bin_c)?;
     ink.d.iter_mut().for_each(|v| *v = u8::from(*v > 0));
-    ink
+    Ok(ink)
 }
 
 /// What `drift_field` returns: the displacement samples, `dy(x, y)`, the range, the sharpness gain and the pitch.
@@ -645,7 +647,7 @@ impl Drift {
         if self.yc.len() == 1 {
             return interp(x, &self.xc, &self.d[0]);
         }
-        let yy = y.clamp(self.yc[0], *self.yc.last().unwrap());
+        let yy = y.max(self.yc[0]).min(self.yc[self.yc.len() - 1]);
         let j1 = searchsorted(&self.yc, yy, false).clamp(1, self.yc.len() - 1);
         let j0 = j1 - 1;
         let t = (yy - self.yc[j0]) / (self.yc[j1] - self.yc[j0]).max(1e-6);
@@ -681,9 +683,14 @@ fn ncc(a: &[f64], b: &[f64]) -> f64 {
 }
 
 /// `drift_field`: the vertical drift of the printed rows from left to right, measured on the image. `g` is the grey crop.
-pub fn drift_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<Drift> {
+pub fn drift_field(
+    g: &Plane,
+    lines: &[Line],
+    mh: f64,
+    p: &TmParams,
+) -> Result<Option<Drift>, TransformError> {
     let (w, h) = (g.w, g.h);
-    let ink = ink_of(g, mh, p);
+    let ink = ink_of(g, mh, p)?;
     let vr = cv::morph_open(
         &ink,
         1,
@@ -707,7 +714,7 @@ pub fn drift_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<D
     let sw = ((p.drift_strip_lh * mh) as usize).max(4);
     let ns = w / sw;
     if ns < 4 {
-        return None;
+        return Ok(None);
     }
     let wh = (p.drift_win_rows * pitch_) as usize;
     let wins: Vec<usize> = if wh < h {
@@ -838,7 +845,7 @@ pub fn drift_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<D
         .collect();
     let st = cv::remap_linear_f32(&Img::from_raw(w, h, txt.clone()), &mapx, &mapy, w, h);
     dr.gain = sharp(&st.d) / sharp(&txt).max(1e-6);
-    Some(dr)
+    Ok(Some(dr))
 }
 
 /// What `chain_field` returns: the displacement field `dy(x, y)`, its range, the links between column bands and the pitch.
@@ -853,7 +860,7 @@ pub struct Chain {
 
 impl Chain {
     pub fn dy(&self, x: f64, y: f64) -> f64 {
-        let yy = y.clamp(self.ys[0], *self.ys.last().unwrap());
+        let yy = y.max(self.ys[0]).min(self.ys[self.ys.len() - 1]);
         let j1 = searchsorted(&self.ys, yy, false).clamp(1, self.ys.len() - 1);
         let j0 = j1 - 1;
         let t = (yy - self.ys[j0]) / (self.ys[j1] - self.ys[j0]).max(1e-6);
@@ -888,10 +895,15 @@ fn add(a: &[f64], b: &[f64]) -> Vec<f64> {
 
 /// `chain_field`: rows follow the curved lines across the width; the offset of each column band is chained to its neighbour's from the
 /// entries that face each other across the boundary. `g` is the grey crop.
-pub fn chain_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<Chain> {
+pub fn chain_field(
+    g: &Plane,
+    lines: &[Line],
+    mh: f64,
+    p: &TmParams,
+) -> Result<Option<Chain>, TransformError> {
     let (w, h) = (g.w, g.h);
     let pitch_ = pitch(lines, mh);
-    let ink = ink_of(g, mh, p);
+    let ink = ink_of(g, mh, p)?;
     let vr = cv::morph_open(
         &cv::morph_close(&ink, 1, 3),
         1,
@@ -944,13 +956,13 @@ pub fn chain_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<C
             .map(|(s, e)| (s + e) as f64 / 2.0)
             .collect();
     }
-    seps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    seps.sort_by(|a, b| a.total_cmp(b));
     let mut xs = vec![0.0];
     xs.extend(seps);
     xs.push(w as f64);
     let nb = xs.len() - 1;
     if nb < 2 {
-        return None;
+        return Ok(None);
     }
     let mut ent: Vec<Vec<Entry>> = (0..nb).map(|_| vec![]).collect();
     for l in lines {
@@ -996,7 +1008,7 @@ pub fn chain_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<C
                     .collect::<Vec<_>>(),
             );
             let mut pts: Vec<(f64, f64)> = xc.iter().cloned().zip(yb.iter().cloned()).collect();
-            pts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            pts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
             ent[b_].push(Entry {
                 yl: yc + k_ * (xs[b_] - xm),
                 yr: yc + k_ * (xs[b_ + 1] - xm),
@@ -1005,8 +1017,8 @@ pub fn chain_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<C
             });
         }
     }
-    if ent.iter().map(Vec::len).max().unwrap() < 5 {
-        return None;
+    if ent.iter().map(Vec::len).max().unwrap_or(0) < 5 {
+        return Ok(None);
     }
     let lens: Vec<usize> = ent.iter().map(Vec::len).collect();
     let anc = lens
@@ -1062,7 +1074,7 @@ pub fn chain_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<C
             }
             if ii.len() >= 2 {
                 let mut o: Vec<usize> = (0..yy.len()).collect();
-                o.sort_by(|&a, &b| yy[a].partial_cmp(&yy[b]).unwrap());
+                o.sort_by(|&a, &b| yy[a].total_cmp(&yy[b]));
                 let (yy, ii): (Vec<f64>, Vec<f64>) = o.iter().map(|&i| (yy[i], ii[i])).unzip();
                 let sm: Vec<f64> = yy
                     .iter()
@@ -1195,12 +1207,12 @@ pub fn chain_field(g: &Plane, lines: &[Line], mh: f64, p: &TmParams) -> Option<C
     let flat: Vec<f64> = vpv.iter().flatten().cloned().collect();
     let range = flat.iter().cloned().fold(f64::MIN, f64::max)
         - flat.iter().cloned().fold(f64::MAX, f64::min);
-    Some(Chain {
+    Ok(Some(Chain {
         xp,
         vp: vpv,
         ys,
         range,
         links,
         pitch: pitch_,
-    })
+    }))
 }
