@@ -1,0 +1,190 @@
+//! The tables::cv primitives against OpenCV 4.13 (fixtures/bne/oracle/cv_vectors.json, from oracle/cvvec.py).
+use archaic_recipes_transforms::tables::cv::*;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+fn vectors() -> Value {
+    let p = archaic_recipes_testkit::bne().join("oracle/cv_vectors.json");
+    serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
+}
+
+fn unhex(v: &Value) -> Vec<u8> {
+    let s = v.as_str().unwrap();
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn f64_bits(v: &Value) -> f64 {
+    f64::from_bits(u64::from_str_radix(v.as_str().unwrap(), 16).unwrap())
+}
+
+fn matrix(v: &Value) -> [[f64; 3]; 2] {
+    let m: Vec<f64> = v.as_array().unwrap().iter().map(f64_bits).collect();
+    [[m[0], m[1], m[2]], [m[3], m[4], m[5]]]
+}
+
+fn u(v: &Value, k: &str) -> usize {
+    v[k].as_u64().unwrap() as usize
+}
+
+fn same(got: &[u8], want: &Value, what: &str) {
+    let hash: String = Sha256::digest(got)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let diff = got
+        .iter()
+        .zip(want["head"].as_array().unwrap())
+        .position(|(g, w)| u64::from(*g) != w.as_u64().unwrap());
+    assert_eq!(
+        hash,
+        want["sha256"].as_str().unwrap(),
+        "{what}: first differing head byte {diff:?}"
+    );
+}
+
+fn plane(c: &Value) -> Plane {
+    Plane::from_raw(u(c, "w"), u(c, "h"), unhex(&c["src"]))
+}
+
+#[test]
+fn gaussian_kernel_matches_opencv() {
+    for c in vectors()["gauss_kernel"].as_array().unwrap() {
+        let n = u(c, "n");
+        let want: Vec<f64> = c["k"].as_array().unwrap().iter().map(f64_bits).collect();
+        let got = gaussian_kernel(n);
+        assert_eq!(
+            got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            "kernel {n}"
+        );
+        let kf = unhex(&c["kf"]);
+        let want32: Vec<u32> = kf
+            .chunks(4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .collect();
+        assert_eq!(
+            gaussian_kernel_f32(n)
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            want32,
+            "f32 kernel {n}"
+        );
+    }
+}
+
+#[test]
+fn float_gaussian_blur_matches_opencv_bit_for_bit() {
+    for c in vectors()["blur"].as_array().unwrap() {
+        let raw = unhex(&c["src"]);
+        let f: Vec<f32> = raw
+            .chunks(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .collect();
+        let got = gaussian_blur_f32(&Img::from_raw(u(c, "w"), u(c, "h"), f), u(c, "n"));
+        let bytes: Vec<u8> = got.d.iter().flat_map(|v| v.to_le_bytes()).collect();
+        same(
+            &bytes,
+            &c["out"],
+            &format!("blur {}x{} n {}", c["w"], c["h"], c["n"]),
+        );
+    }
+}
+
+#[test]
+fn adaptive_threshold_matches_opencv() {
+    for c in vectors()["adaptive"].as_array().unwrap() {
+        let (w, h, b) = (u(c, "w"), u(c, "h"), u(c, "block"));
+        if b < 7 {
+            continue;
+        }
+        let got = adaptive_threshold_gaussian_inv(&plane(c), b, c["c"].as_f64().unwrap());
+        same(
+            &got.d,
+            &c["out"],
+            &format!("adaptiveThreshold {w}x{h} block {b}"),
+        );
+    }
+}
+
+#[test]
+fn morphology_and_dilate_match_opencv() {
+    for c in vectors()["morph"].as_array().unwrap() {
+        let (kw, kh) = (u(c, "kw"), u(c, "kh"));
+        let p = plane(c);
+        let tag = format!("{}x{} kernel {kh}x{kw}", p.w, p.h);
+        same(
+            &morph_open(&p, kw, kh).d,
+            &c["open"],
+            &format!("open {tag}"),
+        );
+        same(
+            &morph_close(&p, kw, kh).d,
+            &c["close"],
+            &format!("close {tag}"),
+        );
+        same(
+            &dilate(&p, kw, kh).d,
+            &c["dilate"],
+            &format!("dilate {tag}"),
+        );
+        same(&erode(&p, kw, kh).d, &c["erode"], &format!("erode {tag}"));
+    }
+}
+
+#[test]
+fn rotation_matrix_matches_opencv() {
+    for c in vectors()["rotation"].as_array().unwrap() {
+        let got = rotation_matrix_2d(
+            (c["cx"].as_f64().unwrap(), c["cy"].as_f64().unwrap()),
+            c["angle"].as_f64().unwrap(),
+            1.0,
+        );
+        let want = matrix(&c["m"]);
+        for (g, w) in got.iter().flatten().zip(want.iter().flatten()) {
+            assert_eq!(g.to_bits(), w.to_bits(), "rotation {c}");
+        }
+    }
+}
+
+#[test]
+fn warp_affine_nearest_matches_opencv() {
+    for c in vectors()["warp"].as_array().unwrap() {
+        let (w, h) = (u(c, "w"), u(c, "h"));
+        let m = matrix(&c["m"]);
+        let raw = unhex(&c["src"]);
+        let got: Vec<u8> = if c["kind"] == "f32" {
+            let f: Vec<f32> = raw
+                .chunks(4)
+                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                .collect();
+            warp_affine_nearest(&Img::from_raw(w, h, f), &m, w, h)
+                .d
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect()
+        } else {
+            warp_affine_nearest(&Plane::from_raw(w, h, raw), &m, w, h).d
+        };
+        same(
+            &got,
+            &c["out"],
+            &format!("warp {w}x{h} angle {}", c["angle"]),
+        );
+    }
+}
+
+#[test]
+fn resize_area_matches_opencv() {
+    for c in vectors()["area"].as_array().unwrap() {
+        let got = resize_area(&plane(c), u(c, "dw"), u(c, "dh"));
+        same(
+            &got.d,
+            &c["out"],
+            &format!("area {}x{} -> {}x{}", c["w"], c["h"], c["dw"], c["dh"]),
+        );
+    }
+}

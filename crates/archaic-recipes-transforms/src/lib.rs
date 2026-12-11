@@ -6,6 +6,7 @@ pub mod finalise;
 pub mod layout_fix;
 pub mod pil;
 pub mod read_lines;
+pub mod tables;
 pub mod text;
 pub mod tokenizer;
 pub mod watermark;
