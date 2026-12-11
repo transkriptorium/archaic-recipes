@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/loop_guard.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/loop_guard.py, copied verbatim
 """Qwen repetition-loop guard (a remote host LMDB key incident, 16 Nov). A line's Qwen text is a loop when ANY of:
   - a token (whitespace-separated word) is longer than 60 characters;
   - repeat_loop(): a 1-20 char unit x5 covering >= 30 chars with >= 2 distinct non-space chars, or one char x60; short punctuation units exempt;

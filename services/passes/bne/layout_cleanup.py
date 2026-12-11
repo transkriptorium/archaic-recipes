@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/layout_cleanup.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/layout_cleanup.py, copied verbatim
 """23 Nov (Vicent): two clean-ups of the layout fix's SYNTHETIC blocks (layout_fix.fix_orphans, ID "block_syn*"). PP-DocLayout's own blocks are
 never touched. ALTO in place; counters returned. Library: cleanup(root, W, H, image=None, P=None). Run after layout_fix (production) or on a
 shipped shard (re-emit, no OCR).

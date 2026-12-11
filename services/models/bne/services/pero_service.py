@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/services/pero_service.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/services/pero_service.py, copied verbatim
 # edited: private default paths replaced by env
 """Persistent PERO service (venv: pero). One process = one PERO model, loaded once. Usage: pero_service.py <port>
 POST /page  body = the page image bytes as stored in the parquet; header X-Page-Id. Per request, exactly as run_bne3.py: PIL -> RGB -> BGR array,

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Step 6: run archaic-recipes on the first 50 pages of one pre-1900 shard and compare with the shipped pipeline's ALTO for the same pages.
 # Starts nothing: layout, PERO, vLLM, TATR and pass_service must be up, and SERVICES must map them (see recipes/printed-docs/services.example.yaml).
+# Model servers: services/models/ (supervise.sh starts layout, PERO and TATR).
 #
 #   SHARD=<shard>.parquet SERVICES=<services.yaml> [SHIPPED=<dir|tar>] [BNE_OUT=<dir>] [OUT=/tmp/q-e2e] [PAGES=50] oracle/run_e2e_gpu_host.sh
 #

@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/services/tatr_service.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/services/tatr_service.py, copied verbatim
 """Persistent Table Transformer (TATR v1.1-all, zero-shot) structure service (venv: tables). Loaded once. Usage: tatr_service.py <port> [model]
 POST /table body = table crop image bytes; header X-Page-Id. TATR repo resize MaxResize(1000), threshold 0.5. Returns {W, H, seconds, dets:[{label, score, box}]}.
 GET /health. Every 500 is logged with its exception (stderr)."""

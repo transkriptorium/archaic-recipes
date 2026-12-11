@@ -1,7 +1,7 @@
-# source: archAIc printed-docs pipeline, runners/bne/qwen_lines_svc.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/qwen_lines_svc.py, copied verbatim
 """qwen_lines.py, streamed (run_bne5.py). Same CLI, same prompts/sampling/logprobs/guards/ALTO rewrite/sidecar/stats: this file runs the
 CURRENT qwen_lines.py source with two mechanical substitutions applied at load time (each anchor must match exactly once, else it exits 2):
-  1) jobs = a list whose append() also submits the request to the persistent vLLM server (services/vllm_client.ServiceLLM._one, the call
+  1) jobs = a list whose append() also submits the request to the persistent vLLM server (models/bne/services/vllm_client.ServiceLLM._one, the call
      ServiceLLM.chat makes per line), so lines are being read while later pages are still decoded and cropped;
   2) the results are consumed in job order as they arrive (generator over the futures) instead of after the whole batch, so the per-line
      post-processing overlaps the generation of later lines. Order of processing (and so every stat/sidecar/ALTO) is unchanged.
@@ -31,7 +31,7 @@ class _SJobs(list):
         super().append(j)
         if self.ex is None:
             import concurrent.futures as cf
-            sys.path.insert(0, os.path.join(HERE, 'services')); from vllm_client import ServiceLLM
+            sys.path.insert(0, os.path.join(os.path.join(HERE, '..', '..', 'models', 'bne'), 'services')); from vllm_client import ServiceLLM
             self.cli = ServiceLLM(os.environ['SERVICE_URL'], 'Qwen/Qwen3-VL-8B-Instruct'); self.ex = cf.ThreadPoolExecutor(self.cli.conc); self.t0 = time.time()
         self.futs.append(self.ex.submit(self.cli._one, j[2], j[3]))
 

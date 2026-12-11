@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/layout_fix.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/layout_fix.py, copied verbatim
 """Page-layout fixes as worker capabilities (17 Nov, Vicent). Python prototype; each capability is an explicit function with parameters that edits
 an ALTO tree in place and returns counters (to be ported to Rust in the archAIc server).
 

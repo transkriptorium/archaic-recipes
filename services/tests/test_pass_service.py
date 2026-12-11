@@ -124,13 +124,13 @@ SVC = os.path.join(HERE, '..')
 
 def test_supervise_and_stack_files():
     import subprocess
-    sup = f'{SVC}/supervise.sh'
+    sup = f'{SVC}/models/supervise.sh'
     assert subprocess.run(['bash', '-n', sup]).returncode == 0
     text = open(sup).read()
     for f in ('layout_service.py', 'tatr_service.py', 'pero_service.py'):
-        assert os.path.exists(f'{SVC}/passes/bne/services/{f}') and f'$D/{f}' in text
-    for f in ('alto_poly.py', 'bne/pero_state.py'):
-        assert os.path.exists(f'{SVC}/passes/{f}')
+        assert os.path.exists(f'{SVC}/models/bne/services/{f}') and f'$D/{f}' in text
+    for f in ('alto_poly.py', 'bne/pero_state.py', 'bne/img_safe.py'):
+        assert os.path.exists(f'{SVC}/models/{f}')
     r = subprocess.run(['bash', sup], env={'PATH': os.environ['PATH'], 'SERVICES_DIR': '/x'}, capture_output=True, text=True)
     assert r.returncode != 0 and 'R: the printaic data root' in r.stderr   # no private default
 

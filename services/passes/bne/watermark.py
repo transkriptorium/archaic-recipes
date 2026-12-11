@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/watermark.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/watermark.py, copied verbatim
 """BNE watermark rule (Vicent, 15 Nov). Runs on the FINAL ALTO text (after qwen_lines.py). ALTO-only change, no re-OCR.
 A line is the library watermark if, after NFKD accent stripping (for the match only) and case-insensitively:
   A) ^\\s*(©|\\(c\\))?\\s*Biblioteca\\s+Nacional(\\s+de\\s+Espa\\w*)?\\.?\\s*$   (Nacional required), or

@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/illus/prompts.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/illus/prompts.py, copied verbatim
 """Illustration-description prompts. illus-desc-v1 = the exact text used in the pilot (describe.py) and approved for BNE production."""
 PROMPT_VERSION = 'illus-desc-v1'
 PROMPT = ('Esta es una ilustración de una página de «{titulo}», {fecha}.\n'

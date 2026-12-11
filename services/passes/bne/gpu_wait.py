@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/gpu_wait.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/gpu_wait.py, copied verbatim
 """Wait until the GPU has room for a vLLM engine of gpu_memory_utilization `frac` (+ margin) before starting it (parallel redo drivers)."""
 import subprocess, time
 

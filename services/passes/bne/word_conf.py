@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/word_conf.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/word_conf.py, copied verbatim
 """Per-word confidence for generated / rescored text (18 Nov, descriptions for gd-main search spots).
 word = a maximal run of non-whitespace with leading/trailing punctuation (Unicode category P*) stripped; words that are only punctuation are
 dropped. Offsets are Unicode code-point offsets into the text, end exclusive. wc = min over the tokens overlapping the word of exp(logprob),

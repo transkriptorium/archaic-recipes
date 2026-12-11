@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/table_grid.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/table_grid.py, copied verbatim
 """Vicent's table grid (20 Nov): a proper grid from baselines + TATR columns, nothing else. venv: any (pure python).
   row rulers      : our text lines grouped into rows (centres within ROW_TOL x median line height); a row's ruler is the polyline through the
                     BASELINES of its lines, sorted by x, extended flat to the left/right border. Row r = the band between ruler r-1 (or the top

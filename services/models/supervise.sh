@@ -1,5 +1,5 @@
 #!/bin/bash
-# source: archAIc printed-docs pipeline, runners/bne/services/supervise.sh (rev 10e62efad8d085015b6aedbd1046fae564d40895); parameterised: R, SERVICES_DIR, ENV_SH come from env (no private default paths)
+# source: archAIc printed-docs pipeline, runners/bne/services/supervise.sh; parameterised: R, SERVICES_DIR, ENV_SH come from env (no private default paths)
 # edited: private default paths replaced by env
 # Watchdog for the persistent BNE services: start each, health-check every 15 s, restart on failure; logs in $R/logs/svc_*.log
 # Usage: supervise.sh            (runs forever; start it with nohup)

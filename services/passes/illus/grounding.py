@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/illus/grounding.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/illus/grounding.py, copied verbatim
 """Post-generation grounding filter (from describe_v2.py, unchanged): capitalised names and dates in a description, fold-matched
 (case + accents) against the source text given to the model; returns (ungrounded, impossible_dates). Flags only."""
 import re, unicodedata

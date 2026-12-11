@@ -21,7 +21,7 @@ Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one reco
 
 `table_pass.py` imports `gipu/sauvola` in a branch the BNE recipe never takes (`TABLE_SAUVOLA`, off by default); that module is not shipped.
 
-`services.example.yaml` maps each service node to a base URL. The six passes share one URL.
+`services.example.yaml` maps each service node to a base URL. The six passes share one URL. The model servers (layout, PERO, TATR) and `supervise.sh` are in `services/models/`.
 
 ## Behaviour on odd pages
 

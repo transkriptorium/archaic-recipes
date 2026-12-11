@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/alto_poly.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/alto_poly.py, copied verbatim
 """Add PERO's real line polygons to an ALTO file written by pero-ocr's PageLayout.to_altoxml.
 pero writes one <TextLine> per line with non-empty transcription, in region/line order, without IDs or <Shape>.
 We walk the same order, insert <Shape><Polygon POINTS="x,y x,y ..."/></Shape> as the first child of each TextLine,

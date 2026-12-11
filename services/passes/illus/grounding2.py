@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/illus/grounding2.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/illus/grounding2.py, copied verbatim
 """Grounding filter v2 (Vicent, 15 Nov). Flags only; the description text is never changed. Records carry "grounding_version": 2.
 Source = the FULL page text (all ALTO lines) + caption + issue title + date + region_text (lettering Qwen read inside the region).
 Names: the same capitalised-name extraction as v1 (grounding.py); a name is grounded when EACH of its capitalised words fold-matches

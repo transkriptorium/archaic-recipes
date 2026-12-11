@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/book_grid.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/book_grid.py, copied verbatim
 """30 Nov (Vicent, cell-IoU acceptance test): the grid of a Gipuzkoa index page, built from the page's own ruling -- columns on the printed
 vertical rules (the book's template fills a rule the page does not show), rows = one per index entry, from the rule under the printed column
 heads to where the printed rules end (or the last handwriting), entry boundaries on the clerk's drawn rules or in the gap before an entry's

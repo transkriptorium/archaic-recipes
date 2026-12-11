@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/services/vllm_client.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/services/vllm_client.py, copied verbatim
 """Client for the persistent vLLM OpenAI server that mimics vllm.LLM.chat()'s return shape, so qwen_lines.py / describe_shard.py keep their
 post-processing unchanged. Same prompts; sampling from the vllm.SamplingParams objects (temperature, max_tokens, logprobs, structured_outputs regex);
 images sent as lossless PNG data URLs (pixel-identical); token ids via return_tokens_as_token_ids, sampled-token logprobs via logprobs=true.

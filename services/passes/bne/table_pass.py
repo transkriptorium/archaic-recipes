@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/table_pass.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/table_pass.py, copied verbatim
 """21 Nov (Vicent, approved plan; TEST ONLY until signed off): table blocks of a shard -> cells, read by Qwen per cell. venv: qwen_vllm.
 Run by run_bne4 (TABLES=1) after the layout fix and BEFORE qwen_lines; qwen_lines skips lines inside TextBlock TYPE="table_cell".
 Per page, per TextBlock TYPE="table" with >= T_MIN_LINES lines:
@@ -19,7 +19,7 @@ TABLE_TEXT=cell = the per-cell Qwen read below (kept, not called in production).
 Fallback to the per-line path (block left untouched) when TATR gives < 2 columns, the grid has no body rows, or > CELL_FAIL_MAX of the cell reads fail.
 Writes <od>/table_stats.json and <od>/table_cells.jsonl. Usage: table_pass.py <shard_dir> --parquet <p> --theme <t>"""
 import sys, os, re, io, json, math, time, glob, argparse, collections, urllib.request
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, 'services')]
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.join(HERE, '..', '..', 'models', 'bne'), os.path.join(os.path.join(HERE, '..', '..', 'models', 'bne'), 'services')]
 from lxml import etree as ET
 from vllm import SamplingParams
 from vllm.sampling_params import StructuredOutputsParams

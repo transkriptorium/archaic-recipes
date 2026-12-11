@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/zones.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/zones.py, copied verbatim
 """21 Nov TEST (Vicent): separator zones on a page. venv: pero (cv2). Long printed rules (horizontal / vertical) partition the page into zones;
 every TextBlock / Illustration gets the zone holding most of its box. All thresholds are the PARAMS below (hand-set, none tuned on the test pages).
 Writes <out>/zones.json {page: {rules, zones, block_zone, ill_zone}}, renders, and a zoned ALTO copy per page: rules as GraphicalElement

@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/table_matrix.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/table_matrix.py, copied verbatim
 """22 Nov (Vicent): table grid as a straight-line MATRIX FIT (replaces the baseline-polyline grid). venv: qwen_vllm (cv2, numpy).
 Frame = the PP-DocLayout table block (the crop). In the frame:
  1. ink   : adaptive binarisation; one global slant (projection-profile search, +-MAX_SKEW deg); everything below works in the deskewed frame.

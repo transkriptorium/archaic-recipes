@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/table_comillas.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/table_comillas.py, copied verbatim
 """21 Nov (gd-main convention; TEST with TABLES=1): ditto tags on table cells, run after abbr_pass. venv: any (lxml).
 OtherTag TYPE="ditto" LABEL="$COMILLAS" DESCRIPTION="confidence=x.xx" (ID COMILLAS_c<100*conf>), TAGREFS on the ditto String and its cell TextBlock.
 conf 1.0: id./idem/ídem anywhere, a leading dash followed by text ("— de China"), or a quotation mark in a quote-only cell whose marks' centre lies in the central QUOTE_MIDDLE_FRAC of the cell width;

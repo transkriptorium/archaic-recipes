@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/abbr_pass.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/abbr_pass.py, copied verbatim
 # edited: the private training path replaced by the ABBR_LORA_DIR env var
 """Production abbreviation pass (approved 17 Nov; = pilots5.py, round 5: recall 96.1% on the unseen third draw at WC >= 0.5). venv: qwen_vllm.
 Usage: abbr_pass.py <shard_dir> --parquet <shard.parquet> --theme <theme>     (or --images <dir> with <page_key>.* files)
@@ -11,8 +11,8 @@ All model calls finish before the first ALTO file is written: on any error no fi
 Writes <shard_dir>/abbr_stats.json (ok, pages, abbr_lines_called, expansions, abbr_words, abbr_failures, s_per_page, ...) and
 <shard_dir>/abbr_expansions.jsonl (one record per expanded word). Exit code 0 on success, 1 on failure (stats still written)."""
 import sys, os, re, io, json, glob, math, time, unicodedata, argparse, traceback
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, 'services'))
-sys.path.insert(0, HERE); from img_safe import open_rgb   # 21 Nov: tolerant image decode (IMAGE_TRUNCATED_OK)
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(os.path.join(HERE, '..', '..', 'models', 'bne'), 'services'))
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'models', 'bne')); from img_safe import open_rgb   # 21 Nov: tolerant image decode (IMAGE_TRUNCATED_OK)
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from types import SimpleNamespace
@@ -421,8 +421,8 @@ def main():
         YIELD = [p for p in os.environ.get('ABBR_YIELD_TO', '').split('|') if p]   # backfill: wait while the new-shard client uses vLLM
         OFF = [int(x) for x in os.environ.get('ABBR_YIELD_OFF_HOURS', '0-7').split('-')] if os.environ.get('ABBR_YIELD_OFF_HOURS', '0-7') else None
         LORA = os.environ.get('ABBR_LORA_DIR', '')
-        def casalla():   # 19 Nov (Vicent): yield only while a casalla (brush) training is running
-            if not LORA: raise SystemExit('abbr_pass: YIELD_ONLY_WITH_CASALLA=1 needs ABBR_LORA_DIR (the training directory whose processes the pass yields to); set it or YIELD_ONLY_WITH_CASALLA=0')
+        def training_running():   # 19 Nov (Vicent): yield only while a training process from ABBR_LORA_DIR is running (GPU shared with it)
+            if not LORA: raise SystemExit('abbr_pass: YIELD_ONLY_WHILE_TRAINING=1 needs ABBR_LORA_DIR (the training directory whose processes the pass yields to); set it or YIELD_ONLY_WHILE_TRAINING=0')
             for d in os.listdir('/proc'):
                 if d.isdigit():
                     try:
@@ -431,7 +431,7 @@ def main():
             return False
         def busy():   # 18 Nov (Vicent): night slot -- no yielding between OFF[0]:00 and OFF[1]:00 local time
             if OFF and OFF[0] <= time.localtime().tm_hour < OFF[1]: return False
-            if os.environ.get('YIELD_ONLY_WITH_CASALLA', '1') == '1' and not casalla(): return False
+            if os.environ.get('YIELD_ONLY_WHILE_TRAINING', '1') == '1' and not training_running(): return False
             for d in os.listdir('/proc'):
                 if not d.isdigit() or int(d) == os.getpid(): continue
                 try: c = open(f'/proc/{d}/cmdline', 'rb').read().replace(b'\0', b' ').decode(errors='ignore')

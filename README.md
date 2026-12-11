@@ -15,7 +15,7 @@ cargo install --git https://github.com/transkriptorium/archaic-recipes archaic-r
 cd services && uv sync
 ```
 
-`services/pass_service.py` is the HTTP wrapper around the Python passes that are not yet ported to Rust. `recipes/printed-docs/README.md` lists the environment it needs.
+`services/pass_service.py` is the HTTP wrapper around the Python passes that are not yet ported to Rust. `recipes/printed-docs/README.md` lists the environment it needs. The model servers (layout, PERO, TATR) and `supervise.sh` live in `services/models/`.
 
 ## Quick start
 

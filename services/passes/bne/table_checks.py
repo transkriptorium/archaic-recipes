@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/table_checks.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/table_checks.py, copied verbatim
 """23 Nov (Vicent): 'every cell must contain its text' -- count, per shard dir, the text words (Strings with a letter or digit) of table cells
 whose box is not inside their cell polygon (TOL_PX tolerance), split into 'interlocking' (the word box overlaps a word box of another cell:
 two rows whose print interlocks, no single border can hold both; the border is at the upper row's bottom) and the rest. Dots / rule

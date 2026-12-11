@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/book_closing.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/book_closing.py, copied verbatim
 """30 Nov (Vicent, cell-IoU test): where the closing formula starts inside a Gipuzkoa table block. The clerk closes the month's index with
 'No habiendo en el protocolo otras escrituras que las contenidas en el presente estado, lo firmo en ... a ... de mil novecientos ...' written
 across the printed columns; the reader reads it piece by piece per column, often badly, so the test is a window over physical lines (the

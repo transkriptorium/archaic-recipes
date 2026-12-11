@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/qwen_lines.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/qwen_lines.py, copied verbatim
 # edited: private default paths replaced by env
 """BNE production: Qwen3-VL-8B supplies the TEXT of every line (venv: qwen_vllm). PERO = line detection, polygons, order; PP-DocLayout = labels.
 Usage: qwen_lines.py <shard_out_dir> (--parquet <file> --theme <theme> | --images <dir>)
@@ -23,7 +23,7 @@ ALTO rewrite of the line (Shape kept): one <String> per Qwen word, CONTENT = Qwe
 Sidecar <dir>/pero_lines.jsonl {line_id, page_key, text (PERO raw line text), qwen_text, source, guard}; stats <dir>/qwen_lines_stats.json (incl. bleed)."""
 import sys, os, io, json, time, math, re, glob, difflib, unicodedata, argparse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(HERE))
-sys.path.insert(0, HERE); from img_safe import open_rgb   # 21 Nov: tolerant image decode (IMAGE_TRUNCATED_OK)
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'models', 'bne')); from img_safe import open_rgb   # 21 Nov: tolerant image decode (IMAGE_TRUNCATED_OK)
 from common import GpuPeak, ROOT
 import numpy as np
 from lxml import etree as ET
@@ -222,8 +222,8 @@ st = dict(line_prompt=LINE_PROMPT, json_salvaged=0, lines=len(jobs), dash_normal
           words_1to1_geometry=0, words_proportional_geometry=0, wc_from_tokens=0, wc_fallback_line_mean=0)
 peak = 0; wall = 0.0
 if jobs:
-    if os.environ.get('SERVICE_URL'):   # persistent vLLM server (services/vllm_client.py): same prompts, sampling, logprobs
-        sys.path.insert(0, os.path.join(HERE, 'services')); from vllm_client import ServiceLLM; llm = ServiceLLM(os.environ['SERVICE_URL'], MODEL)
+    if os.environ.get('SERVICE_URL'):   # persistent vLLM server (models/bne/services/vllm_client.py): same prompts, sampling, logprobs
+        sys.path.insert(0, os.path.join(os.path.join(HERE, '..', '..', 'models', 'bne'), 'services')); from vllm_client import ServiceLLM; llm = ServiceLLM(os.environ['SERVICE_URL'], MODEL)
     else:
       import fcntl as _fc   # parallel drivers: serialise vLLM engine start-up (concurrent memory profiling made one start fail)
       _lk = open(f'{ROOT}/bne/vllm_init.lock', 'w'); _fc.flock(_lk, _fc.LOCK_EX)

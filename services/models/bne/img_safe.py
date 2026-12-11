@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/img_safe.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/img_safe.py, copied verbatim
 """Image decode that tolerates slightly corrupt JPEGs (21 Nov, Vicent): decode normally; on a PIL OSError ("broken data stream", truncated
 file) decode again with ImageFile.LOAD_TRUNCATED_IMAGES = True and log IMAGE_TRUNCATED_OK <page id> to stderr. Returns (rgb_image, format, truncated)."""
 import io, sys, time, threading

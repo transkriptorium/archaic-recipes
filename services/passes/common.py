@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/common.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/common.py, copied verbatim
 # edited: private default paths replaced by env
 """Shared helpers for the Printaic print-OCR shootout (stdlib + PIL + numpy only)."""
 import sys, json, os, glob, time, threading, subprocess, re

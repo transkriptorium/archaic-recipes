@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/vlm_entries.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/vlm_entries.py, copied verbatim
 """30 Nov (Vicent, cell-IoU test): a second opinion on how many index entries START on a Gipuzkoa page -- Qwen3-VL-8B (BNE's vLLM, VLM_URL)
 reads the page and lists the order numbers in the first column. book_grid uses the count only to settle weakly evidenced row boundaries.
 Answers are cached per page key (VLM_CACHE jsonl), so re-runs never ask twice. counts(images: {key: PIL image or a function returning one}) -> {key: [numbers] or None}."""

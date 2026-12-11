@@ -1,4 +1,4 @@
-# source: archAIc printed-docs pipeline, runners/bne/describe_shard.py (rev 10e62efad8d085015b6aedbd1046fae564d40895), copied verbatim
+# source: archAIc printed-docs pipeline, runners/bne/describe_shard.py, copied verbatim
 # edited: private default paths replaced by env
 """BNE production: illustration descriptions for one shard (venv: qwen_vllm). Usage: describe_shard.py <shard_out_dir> <shard.parquet> <theme>
 For every <Illustration> in every page ALTO (v4.4) of the shard: one Qwen/Qwen3-VL-8B-Instruct call with prompt illus-desc-v1 exactly as in the pilot
@@ -10,7 +10,7 @@ descriptions.jsonl (region_text + grounding v2 + fresh generated_at; description
 Writes <shard_out_dir>/descriptions.jsonl and <shard_out_dir>/descriptions_stats.json"""
 import sys, os, io, json, time, glob, datetime, re
 HERE = os.path.dirname(os.path.abspath(__file__)); RUN = os.path.dirname(HERE)
-sys.path.insert(0, HERE); from img_safe import open_rgb   # 21 Nov: tolerant image decode (IMAGE_TRUNCATED_OK)
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'models', 'bne')); from img_safe import open_rgb   # 21 Nov: tolerant image decode (IMAGE_TRUNCATED_OK)
 sys.path.insert(0, RUN); sys.path.insert(0, os.path.join(RUN, 'illus')); sys.path.insert(0, HERE)
 from common import GpuPeak, ROOT
 from prompts import PROMPT, PIE, PROMPT_VERSION
@@ -167,7 +167,7 @@ def clean_lt(t):
 
 if jobs and RESCORE:   # same prompt + crop, the stored text as the assistant turn; text must decode byte-identically, else the shard is held
     from word_conf import words_wc
-    sys.path.insert(0, os.path.join(HERE, 'services')); from vllm_client import ServiceLLM
+    sys.path.insert(0, os.path.join(os.path.join(HERE, '..', '..', 'models', 'bne'), 'services')); from vllm_client import ServiceLLM
     llm = ServiceLLM(os.environ.get('SERVICE_URL', 'http://127.0.0.1:8300'), MODEL); tok = llm.get_tokenizer()
     old = {}
     for l in open(f'{od}/descriptions.jsonl'): d_ = json.loads(l); old[(d_['page_key'], d_['region_id'])] = d_
@@ -215,8 +215,8 @@ if jobs:
             d_ = json.loads(l)
             if 'region_text' in d_: old_rt[(d_['page_key'], d_['region_id'])] = d_['region_text']
     reuse = REFLAG and len(old_rt) == len(jobs)
-    if os.environ.get('SERVICE_URL') and not reuse:   # persistent vLLM server (services/vllm_client.py)
-        sys.path.insert(0, os.path.join(HERE, 'services')); from vllm_client import ServiceLLM; llm = ServiceLLM(os.environ['SERVICE_URL'], MODEL); _lk = None
+    if os.environ.get('SERVICE_URL') and not reuse:   # persistent vLLM server (models/bne/services/vllm_client.py)
+        sys.path.insert(0, os.path.join(os.path.join(HERE, '..', '..', 'models', 'bne'), 'services')); from vllm_client import ServiceLLM; llm = ServiceLLM(os.environ['SERVICE_URL'], MODEL); _lk = None
     else:
       import fcntl as _fc   # parallel drivers: serialise vLLM engine start-up (concurrent memory profiling made one start fail)
       _lk = open(f'{ROOT}/bne/vllm_init.lock', 'w'); _fc.flock(_lk, _fc.LOCK_EX)
