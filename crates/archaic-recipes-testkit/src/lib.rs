@@ -69,7 +69,8 @@ pub enum PixelTol {
     Thumb(f64),
 }
 
-fn thumb(im: &image::RgbImage) -> Vec<u8> {
+/// The 16x16 grey thumbnail the recorder stores for an image (PIL `L`, rounded block means).
+pub fn thumb(im: &image::RgbImage) -> Vec<u8> {
     let (w, h) = im.dimensions();
     let gray = |x, y| {
         let [r, g, b] = im.get_pixel(x, y).0.map(u64::from);

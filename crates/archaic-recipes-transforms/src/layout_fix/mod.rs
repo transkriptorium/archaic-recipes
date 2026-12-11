@@ -304,7 +304,11 @@ pub(crate) struct Page<'a> {
 
 impl Page<'_> {
     pub(crate) fn crop(&self, b: [i64; 4]) -> DynamicImage {
-        DynamicImage::ImageRgb8(crate::pil::crop_clamped(self.rgb, b[0], b[1], b[2], b[3]))
+        // layout_fix has always cropped at least 1x1 (pil::crop_clamped returns an empty image for a zero-sized box)
+        let (x1, y1) = (b[2].max(b[0] + 1), b[3].max(b[1] + 1));
+        DynamicImage::ImageRgb8(
+            crate::pil::crop_clamped(self.rgb, b[0], b[1], x1, y1).expect("ordered box"),
+        )
     }
 }
 

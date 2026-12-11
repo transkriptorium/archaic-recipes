@@ -122,7 +122,14 @@ fn pass(src: &[u8], w: usize, h: usize, c: &Coeffs, out_n: usize, horizontal: bo
 }
 
 /// `Image.resize((w, h), filter)` of an RGB image (Pillow's default `reducing_gap=None`).
-pub fn resize(im: &RgbImage, w: u32, h: u32, f: Filter) -> RgbImage {
+/// `None` where Pillow raises: a zero-sized target.
+pub fn resize(im: &RgbImage, w: u32, h: u32, f: Filter) -> Option<RgbImage> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    if im.width() == 0 || im.height() == 0 {
+        return Some(RgbImage::new(w, h)); // Pillow fills an empty source with black
+    }
     let (iw, ih) = (im.width() as usize, im.height() as usize);
     let (w, h) = (w as usize, h as usize);
     let (need_h, need_v) = (w != iw, h != ih);
@@ -146,5 +153,5 @@ pub fn resize(im: &RgbImage, w: u32, h: u32, f: Filter) -> RgbImage {
         cur = pass(&cur, cw, chh, &cv, h, false);
         chh = h;
     }
-    RgbImage::from_raw(cw as u32, chh as u32, cur).expect("size")
+    Some(RgbImage::from_raw(cw as u32, chh as u32, cur).expect("size"))
 }

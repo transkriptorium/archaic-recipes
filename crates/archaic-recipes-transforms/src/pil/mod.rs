@@ -6,17 +6,24 @@ pub use resample::{Filter, resize};
 
 use image::{GrayImage, Rgb, RgbImage};
 
-/// `Image.crop((x0, y0, x1, y1))`: black where the box overhangs the image; callers clamp as the Python does.
-pub fn crop_clamped(im: &RgbImage, x0: i64, y0: i64, x1: i64, y1: i64) -> RgbImage {
-    let (w, h) = ((x1 - x0).max(1) as u32, (y1 - y0).max(1) as u32);
-    RgbImage::from_fn(w, h, |x, y| {
-        let (sx, sy) = (x0 + i64::from(x), y0 + i64::from(y));
-        if sx < 0 || sy < 0 || sx >= i64::from(im.width()) || sy >= i64::from(im.height()) {
-            Rgb([0, 0, 0])
-        } else {
-            *im.get_pixel(sx as u32, sy as u32)
-        }
-    })
+/// `Image.crop((x0, y0, x1, y1))`: black where the box overhangs the image, a 0-size image for a zero-sized box,
+/// `None` where Pillow raises (right < left or lower < upper). Callers clamp as the Python does.
+pub fn crop_clamped(im: &RgbImage, x0: i64, y0: i64, x1: i64, y1: i64) -> Option<RgbImage> {
+    if x1 < x0 || y1 < y0 {
+        return None;
+    }
+    Some(RgbImage::from_fn(
+        (x1 - x0) as u32,
+        (y1 - y0) as u32,
+        |x, y| {
+            let (sx, sy) = (x0 + i64::from(x), y0 + i64::from(y));
+            if sx < 0 || sy < 0 || sx >= i64::from(im.width()) || sy >= i64::from(im.height()) {
+                Rgb([0, 0, 0])
+            } else {
+                *im.get_pixel(sx as u32, sy as u32)
+            }
+        },
+    ))
 }
 
 /// `Image.convert('L')` of an RGB image: `L24` in Convert.c, (19595 R + 38470 G + 7471 B + 0x8000) >> 16.
@@ -179,8 +186,12 @@ pub fn composite(a: &RgbImage, b: &RgbImage, mask: &GrayImage) -> RgbImage {
 }
 
 /// `tuple(int(v) for v in np.percentile(arr.reshape(-1, 3), q, axis=0))`: numpy 'linear' method, then truncation.
-pub fn percentile_per_channel(im: &RgbImage, q: f64) -> [u8; 3] {
-    std::array::from_fn(|c| {
+/// `None` for an empty image, where numpy has no percentile.
+pub fn percentile_per_channel(im: &RgbImage, q: f64) -> Option<[u8; 3]> {
+    if im.width() == 0 || im.height() == 0 {
+        return None;
+    }
+    Some(std::array::from_fn(|c| {
         let mut v: Vec<u8> = im.pixels().map(|p| p[c]).collect();
         v.sort_unstable();
         let q = q / 100.0;
@@ -198,7 +209,7 @@ pub fn percentile_per_channel(im: &RgbImage, q: f64) -> [u8; 3] {
             a + (b - a) * t
         };
         r as u8
-    })
+    }))
 }
 
 /// `ImageDraw.rectangle(b, outline=rgb, width=width)`: `ImagingDrawRectangle` outline branch (Draw.c).

@@ -10,11 +10,18 @@ fn vectors() -> Value {
 }
 
 fn bytes(v: &Value) -> Vec<u8> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x.as_u64().unwrap() as u8)
-        .collect()
+    match v.as_str() {
+        Some(s) => (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect(),
+        None => v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap() as u8)
+            .collect(),
+    }
 }
 
 fn rgb(v: &Value, k: &str) -> RgbImage {
@@ -40,6 +47,29 @@ fn same(got: &[u8], want: &Value, what: &str) {
     );
 }
 
+/// Pillow's image result: `null` means Pillow raised and we must refuse too.
+fn same_img(got: Option<RgbImage>, want: &Value, what: &str) {
+    match (got, want.is_null()) {
+        (None, true) => {}
+        (Some(g), false) => {
+            assert_eq!(
+                [u64::from(g.width()), u64::from(g.height())],
+                [
+                    want["size"][0].as_u64().unwrap(),
+                    want["size"][1].as_u64().unwrap()
+                ],
+                "{what}: size"
+            );
+            same(g.as_raw(), want, what);
+        }
+        (g, _) => panic!(
+            "{what}: ours is_some={} but Pillow raised={}",
+            g.is_some(),
+            want.is_null()
+        ),
+    }
+}
+
 fn each(k: &str) -> Vec<Value> {
     vectors()[k].as_array().unwrap().clone()
 }
@@ -53,10 +83,10 @@ fn crop_matches_pil() {
             .iter()
             .map(|x| x.as_i64().unwrap())
             .collect();
-        same(
-            pil::crop_clamped(&rgb(&v, "rgb"), b[0], b[1], b[2], b[3]).as_raw(),
+        same_img(
+            pil::crop_clamped(&rgb(&v, "rgb"), b[0], b[1], b[2], b[3]),
             &v["out"],
-            "crop",
+            &format!("crop {b:?}"),
         );
     }
 }
@@ -91,11 +121,9 @@ fn composite_matches_pil() {
 #[test]
 fn percentile_truncates_like_int() {
     for v in each("percentile") {
-        let want: Vec<u8> = bytes(&v["out"]);
-        assert_eq!(
-            pil::percentile_per_channel(&rgb(&v, "rgb"), v["q"].as_f64().unwrap()).to_vec(),
-            want
-        );
+        let got = pil::percentile_per_channel(&rgb(&v, "rgb"), v["q"].as_f64().unwrap());
+        let want = (!v["out"].is_null()).then(|| <[u8; 3]>::try_from(bytes(&v["out"])).unwrap());
+        assert_eq!(got, want, "q {} on {}x{}", v["q"], v["w"], v["h"]);
     }
 }
 
@@ -138,8 +166,8 @@ fn resize_case(name: &str, f: Filter) {
             v["nw"].as_u64().unwrap() as u32,
             v["nh"].as_u64().unwrap() as u32,
         );
-        same(
-            pil::resize(&rgb(&v, "rgb"), nw, nh, f).as_raw(),
+        same_img(
+            pil::resize(&rgb(&v, "rgb"), nw, nh, f),
             &v["out"],
             &format!("{name} {}x{} -> {nw}x{nh}", v["w"], v["h"]),
         );
