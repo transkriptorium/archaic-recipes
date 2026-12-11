@@ -155,6 +155,16 @@ def main():
         mx = gx if kind == "y" else (gx + rng.uniform(-sc, sc, (h, w))).astype(np.float32)
         v["remap_u8"].append({"w": w, "h": h, "src": hexs(src), "mx": hexs(mx), "my": hexs(my),
                               "out": dig(cv2.remap(src, mx, my, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))})
+    # connectedComponentsWithStats (8-connectivity) bounding boxes in OpenCV's label order, incl. equal components on one block row
+    v["cc"] = []
+    def cc_case(img):
+        n, _, st, _ = cv2.connectedComponentsWithStats(img, connectivity=8)
+        v["cc"].append({"w": img.shape[1], "h": img.shape[0], "src": hexs(img), "boxes": [[int(x) for x in r[:4]] for r in st[1:]]})
+    a = np.zeros((6, 12), np.uint8); a[0, 8:11] = 1; a[1, 1:4] = 1; cc_case(a)           # right one starts a row earlier, left one in the same block row
+    a = np.zeros((6, 12), np.uint8); a[1, 1:4] = 1; a[0, 8:11] = 1; a[4, 2] = 1; a[3, 9] = 1; cc_case(a)
+    a = np.zeros((8, 10), np.uint8); a[0:2, 0:2] = 1; a[0:2, 6:8] = 1; a[3, 3] = 1; a[2, 4] = 1; cc_case(a)
+    for h, w, pr in [(40, 60, 0.15), (33, 47, 0.3), (1, 20, 0.5), (20, 1, 0.5)]:
+        cc_case(binary(h, w, pr))
     v["gauss_kernel"] = [{"n": n, "k": [bits(x) for x in cv2.getGaussianKernel(n, 0, cv2.CV_64F).ravel()],
                           "kf": hexs(cv2.getGaussianKernel(n, 0, cv2.CV_32F))} for n in range(1, 70, 2)]
     (OUT / "cv_vectors.json").write_text(json.dumps(v))

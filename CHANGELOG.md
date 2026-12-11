@@ -12,6 +12,8 @@ The grid stage of the table pass (`tables::{cv, prep, geom}` in `archaic-recipes
 
 The matrix stage of the table pass (`tables::{fit, dewarp}`): the straight-line matrix fit of a table frame (ruled lattice, rule and whitespace columns with Qwen's count as a prior, rows and groups, key columns, header phrases and spans, minimum-ink seams and rule snapping), the panel split (facing pages, two-column indexes) and the chain or drift dewarp with the grid mapped back. Cells and every key of the `info` dict equal the Python's on the nine tables of the fixture page and on synthetic crops that reach the other branches. Adds the uint8 bilinear `warpAffine` and `remap` (bit-identical to OpenCV 4.13 on the vectors). Not ported: the Gipuzkoa book-template branches (`ENTRY_NUMBERS`, `BOOK`, `WBOX_INK` are errors) and the polynomial dewarp (`DW_MODE` other than `chain` or `drift`).
 
+Known limits of the matrix stage: parity was established against the OpenCV 4.13 wheels (AVX2 and FMA3) and numpy on OpenBLAS's Haswell-class dgemm kernel. The Rust is deterministic on any CPU; the Python reference may differ on other hosts. Connected-component label order is pinned against `cv2.connectedComponentsWithStats` by vectors. New large fixtures should store a hash plus a small sample, or a generator, rather than the full data.
+
 ## 0.2.0
 
 Renamed from quadruple to archaic-recipes. Behaviour, recipes and output are unchanged. The licence changes.

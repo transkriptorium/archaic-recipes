@@ -348,7 +348,10 @@ fn prof(lines: &[Line], x0: f64, x1: f64) -> (Vec<f64>, f64) {
 }
 
 /// `np.corrcoef(a, b)[0, 1]`: centred sums, scaled by `1 / (n - 1)`, divided by both standard deviations.
-fn corrcoef(a: &[f64], b: &[f64]) -> f64 {
+fn corrcoef(a: &[f64], b: &[f64]) -> Result<f64, TransformError> {
+    if a.len() < 2 || a.len() != b.len() {
+        return Err(err("corrcoef needs two profiles of at least 2 bins"));
+    }
     let (ma, mb) = (np_mean(a), np_mean(b));
     let (a, b): (Vec<f64>, Vec<f64>) = (
         a.iter().map(|v| v - ma).collect(),
@@ -357,7 +360,7 @@ fn corrcoef(a: &[f64], b: &[f64]) -> f64 {
     let dot = |x: &[f64], y: &[f64]| x.iter().zip(y).fold(0.0, |s, (p, q)| s + p * q);
     let f = 1.0 / (a.len() - 1) as f64;
     let (c00, c01, c11) = (dot(&a, &a) * f, dot(&a, &b) * f, dot(&b, &b) * f);
-    (c01 / c00.sqrt() / c11.sqrt()).clamp(-1.0, 1.0)
+    Ok((c01 / c00.sqrt() / c11.sqrt()).clamp(-1.0, 1.0))
 }
 
 /// A panel's fit: its frame, lines, the way back and the result.
@@ -503,7 +506,7 @@ pub fn build(
         let (pl, al_l) = prof(&l_, 0.0, xf);
         let (pr, al_r) = prof(&r_, xf, wf);
         let sim = if np_std(&pl) > 0.0 && np_std(&pr) > 0.0 {
-            corrcoef(&pl, &pr)
+            corrcoef(&pl, &pr)?
         } else {
             0.0
         };

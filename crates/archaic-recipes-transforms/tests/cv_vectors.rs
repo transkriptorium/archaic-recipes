@@ -26,7 +26,11 @@ fn matrix(v: &Value) -> [[f64; 3]; 2] {
 }
 
 fn u(v: &Value, k: &str) -> usize {
-    v[k].as_u64().unwrap() as usize
+    if k.is_empty() {
+        v.as_u64().unwrap() as usize
+    } else {
+        v[k].as_u64().unwrap() as usize
+    }
 }
 
 fn same(got: &[u8], want: &Value, what: &str) {
@@ -295,5 +299,19 @@ fn uint8_bilinear_warp_and_remap_match_opencv() {
             .map(|(k, i)| chans[k].d[i])
             .collect();
         same(&got, &c["out"], &format!("remap_u8 {w}x{h}"));
+    }
+}
+
+#[test]
+fn component_label_order_matches_opencv() {
+    for c in vectors()["cc"].as_array().unwrap() {
+        let got = archaic_recipes_transforms::tables::fit::components(&plane(c));
+        let want: Vec<(usize, usize, usize, usize)> = c["boxes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| (u(&b[0], ""), u(&b[1], ""), u(&b[2], ""), u(&b[3], "")))
+            .collect();
+        assert_eq!(got, want, "{}x{}", c["w"], c["h"]);
     }
 }

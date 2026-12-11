@@ -198,9 +198,10 @@ fn mean_u8(it: impl Iterator<Item = u8>) -> f64 {
 }
 
 /// The components of a 0/1 plane (8-connectivity) as `(x, y, w, h)` in OpenCV's label order: the block-raster order of BBDT.
-type Bbox = (usize, usize, usize, usize);
+pub type Bbox = (usize, usize, usize, usize);
 
-fn components(p: &Plane) -> Vec<Bbox> {
+#[doc(hidden)]
+pub fn components(p: &Plane) -> Vec<Bbox> {
     let mut seen = vec![false; p.w * p.h];
     let mut out: Vec<((usize, usize), Bbox)> = vec![];
     for y0 in 0..p.h {
