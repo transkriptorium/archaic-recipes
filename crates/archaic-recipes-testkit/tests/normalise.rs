@@ -244,16 +244,14 @@ fn to_body_matches_the_recorded_python_requests() {
         }
     }
     if files == 0 {
-        // phase B: switch to `skip(..)` (panics under CI) once the model calls are recorded
-        eprintln!("SKIPPED to_body vs recorded Python requests: no model_calls.json yet");
-    } else {
-        assert_eq!(
-            files,
-            12 * 4,
-            "12 pages x the four passes that call the model"
-        );
-        assert!(n > 0);
+        return skip("to_body vs recorded Python requests");
     }
+    assert_eq!(
+        files,
+        12 * 4,
+        "12 pages x the four passes that call the model"
+    );
+    assert!(n > 0);
 }
 
 #[test]
