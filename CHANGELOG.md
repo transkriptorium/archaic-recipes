@@ -10,6 +10,8 @@ Text primitives (difflib `ratio` and opcodes, Unicode category and name) and the
 
 The grid stage of the table pass (`tables::{cv, prep, geom}` in `archaic-recipes-transforms`; the pass itself is swapped in later): OpenCV's adaptiveThreshold, erode, dilate, open, close, getRotationMatrix2D, warpAffine (nearest), resize (area) and remap (linear, float32) in pure Rust, bit-identical to OpenCV 4.13 on the vectors of `oracle/cvvec.py` (the same vectors come out of 4.11). The float Gaussian blur under adaptiveThreshold follows the x86-64 wheel's AVX2 and FMA3 code, including the contraction pattern of its scalar tails. The table pass's own OpenCV pin is not in this repository; 4.13.0.92 reproduces the recorded `tables.after_pass.alto.xml` word boxes exactly. Not ported: `_rule_slant` (HoughLinesP, only with a Gipuzkoa book template).
 
+The matrix stage of the table pass (`tables::{fit, dewarp}`): the straight-line matrix fit of a table frame (ruled lattice, rule and whitespace columns with Qwen's count as a prior, rows and groups, key columns, header phrases and spans, minimum-ink seams and rule snapping), the panel split (facing pages, two-column indexes) and the chain or drift dewarp with the grid mapped back. Cells and every key of the `info` dict equal the Python's on the nine tables of the fixture page and on synthetic crops that reach the other branches. Adds the uint8 bilinear `warpAffine` and `remap` (bit-identical to OpenCV 4.13 on the vectors). Not ported: the Gipuzkoa book-template branches (`ENTRY_NUMBERS`, `BOOK`, `WBOX_INK` are errors) and the polynomial dewarp (`DW_MODE` other than `chain` or `drift`).
+
 ## 0.2.0
 
 Renamed from quadruple to archaic-recipes. Behaviour, recipes and output are unchanged. The licence changes.
