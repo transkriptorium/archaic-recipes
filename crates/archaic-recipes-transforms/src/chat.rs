@@ -1,0 +1,80 @@
+//! The chat seam of the model-using transforms: a request the OpenAI-compatible server understands, built as the Python `ServiceLLM._one` does.
+use base64::{Engine, engine::general_purpose::STANDARD};
+use image::{ImageEncoder, RgbImage, codecs::png};
+use serde_json::{Value, json};
+
+pub enum Part {
+    Text(String),
+    Image(RgbImage),
+}
+
+pub struct Msg {
+    pub system: bool,
+    pub parts: Vec<Part>,
+}
+
+pub struct ChatRequest {
+    pub messages: Vec<Msg>,
+    pub max_tokens: u32,
+    pub regex: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct ChatReply {
+    pub text: String,
+    pub token_ids: Vec<u32>,
+    pub logprobs: Vec<f64>,
+    pub finish_reason: Option<String>,
+    pub prompt_tokens: u64,
+}
+
+pub trait ChatClient: Send + Sync {
+    fn chat_many(&self, reqs: &[ChatRequest]) -> Vec<Result<ChatReply, String>>;
+
+    fn chat(&self, r: &ChatRequest) -> Result<ChatReply, String> {
+        self.chat_many(std::slice::from_ref(r)).remove(0)
+    }
+}
+
+impl Part {
+    fn to_json(&self) -> Value {
+        match self {
+            Part::Text(t) => json!({"type": "text", "text": t}),
+            Part::Image(im) => {
+                let mut png = vec![];
+                // Lossless, so the compression level only costs size; fast keeps the encode cheap.
+                png::PngEncoder::new_with_quality(
+                    &mut png,
+                    png::CompressionType::Fast,
+                    png::FilterType::Adaptive,
+                )
+                .write_image(im, im.width(), im.height(), image::ExtendedColorType::Rgb8)
+                .expect("encoding into a Vec cannot fail");
+                let url = format!("data:image/png;base64,{}", STANDARD.encode(png));
+                json!({"type": "image_url", "image_url": {"url": url}})
+            }
+        }
+    }
+}
+
+impl ChatRequest {
+    /// The body `ServiceLLM._one` posts.
+    pub fn to_body(&self, model: &str) -> Value {
+        let messages = self
+            .messages
+            .iter()
+            .map(|m| {
+                let parts: Vec<_> = m.parts.iter().map(Part::to_json).collect();
+                json!({"role": if m.system { "system" } else { "user" }, "content": parts})
+            })
+            .collect::<Vec<_>>();
+        let mut body = json!({
+            "model": model, "messages": messages, "temperature": 0.0, "max_tokens": self.max_tokens,
+            "n": 1, "logprobs": true, "top_logprobs": 0, "return_tokens_as_token_ids": true,
+        });
+        if let Some(r) = &self.regex {
+            body["structured_outputs"] = json!({"regex": r});
+        }
+        body
+    }
+}

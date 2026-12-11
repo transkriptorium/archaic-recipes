@@ -4,6 +4,7 @@ pub mod service;
 pub mod transform;
 pub mod usage;
 pub mod value;
+pub mod vllm_http;
 
 pub use exec::{DirWriter, OutputWriter, PageInput, RunSummary, run, run_with_timeout};
 pub use service::ServiceMap;

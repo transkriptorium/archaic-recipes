@@ -6,7 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-image = { workspace = true, features = ["jpeg"] }
+base64.workspace = true
+image = { workspace = true, features = ["jpeg", "png"] }
 quick-xml.workspace = true
 regex = "1"
 serde.workspace = true

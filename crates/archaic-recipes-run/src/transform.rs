@@ -1,11 +1,15 @@
 use crate::layout_http::HttpLayout;
 use crate::service::ServiceMap;
 use crate::value::Value;
+use crate::vllm_http::{Conc, HttpChat};
+use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest};
 use archaic_recipes_transforms::{
     LayoutFixParams, Provenance, alto_merge, alto_to_v4, finalise, layout_fix,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 type Ports = BTreeMap<String, Value>;
 
@@ -31,14 +35,63 @@ pub fn tier2(services: &ServiceMap, client: &reqwest::Client) -> Option<HttpLayo
     url.map(|u| HttpLayout::new(&u, client.clone()))
 }
 
+/// What a transform may call besides its inputs, built per page.
+pub struct Deps {
+    pub layout: Option<HttpLayout>,
+    pub chat: Option<Arc<HttpChat>>,
+    pub page_id: String,
+}
+
+/// The transforms that need the model server.
+pub const MODEL_TRANSFORMS: [&str; 4] = ["read_lines", "abbr", "tables", "describe"];
+
+/// The model server: `VLLM_URL` if set, else the `vllm` entry of the services map.
+pub fn vllm_url(services: &ServiceMap) -> Option<String> {
+    std::env::var("VLLM_URL")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .or_else(|| services.0.get("vllm").map(|u| u.to_string()))
+}
+
+/// One chat client per run. Must be called inside the runtime.
+pub fn chat(
+    services: &ServiceMap,
+    client: &reqwest::Client,
+    timeout: Duration,
+) -> Option<Arc<HttpChat>> {
+    vllm_url(services)
+        .map(|u| Arc::new(HttpChat::new(&u, client.clone(), timeout, Conc::default())))
+}
+
+/// Sums the tokens of every call a transform makes.
+struct Counting<'a> {
+    inner: &'a dyn ChatClient,
+    tokens_in: AtomicU64,
+    tokens_out: AtomicU64,
+    calls: AtomicU64,
+}
+
+impl ChatClient for Counting<'_> {
+    fn chat_many(&self, reqs: &[ChatRequest]) -> Vec<Result<ChatReply, String>> {
+        let out = self.inner.chat_many(reqs);
+        for r in out.iter().flatten() {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            self.tokens_in.fetch_add(r.prompt_tokens, Ordering::Relaxed);
+            self.tokens_out
+                .fetch_add(r.token_ids.len() as u64, Ordering::Relaxed);
+        }
+        out
+    }
+}
+
 /// Registry by name, run on the blocking pool so XML work does not stall the executor and a panic fails only its page.
 pub async fn apply(
     name: String,
     ins: Ports,
     params: serde_json::Value,
-    layout: Option<HttpLayout>,
-) -> Result<Ports, String> {
-    tokio::task::spawn_blocking(move || apply_sync(&name, &ins, &params, layout.as_ref()))
+    deps: Deps,
+) -> Result<(Ports, Option<(u64, u64)>), String> {
+    tokio::task::spawn_blocking(move || apply_sync(&name, &ins, &params, &deps))
         .await
         .map_err(|e| format!("transform panicked: {e}"))?
 }
@@ -47,9 +100,19 @@ fn apply_sync(
     name: &str,
     ins: &Ports,
     params: &serde_json::Value,
-    layout: Option<&HttpLayout>,
-) -> Result<Ports, String> {
+    deps: &Deps,
+) -> Result<(Ports, Option<(u64, u64)>), String> {
+    let layout = deps.layout.as_ref();
+    let counting = deps.chat.as_deref().map(|c| Counting {
+        inner: c,
+        tokens_in: 0.into(),
+        tokens_out: 0.into(),
+        calls: 0.into(),
+    });
     let out = match name {
+        n if MODEL_TRANSFORMS.contains(&n) && counting.is_none() => {
+            return Err("no `vllm` service".into());
+        }
         "alto.to_v4" => alto_to_v4(alto(ins, "alto")?).map_err(|e| e.to_string())?,
         "alto.merge" => {
             let Some(Value::Layout(regions)) = ins.get("layout") else {
@@ -116,17 +179,30 @@ fn apply_sync(
                 return Err("no text".into());
             };
             assert!(**t != "boom", "boom");
-            return Ok(BTreeMap::from([(
-                "text".to_string(),
-                Value::Text(t.clone()),
-            )]));
+            return Ok((
+                BTreeMap::from([("text".to_string(), Value::Text(t.clone()))]),
+                None,
+            ));
+        }
+        #[cfg(test)]
+        "test.chat" => {
+            let c = counting.as_ref().ok_or("no `vllm` service")?;
+            c.chat(&ChatRequest {
+                messages: vec![],
+                max_tokens: 1,
+                regex: None,
+            })?;
+            String::new()
         }
         _ => return Err(format!("unknown transform `{name}`")),
     };
-    Ok(BTreeMap::from([(
-        "alto".to_string(),
-        Value::Alto(Arc::new(out)),
-    )]))
+    let tokens = counting
+        .filter(|c| c.calls.load(Ordering::Relaxed) > 0)
+        .map(|c| (c.tokens_in.into_inner(), c.tokens_out.into_inner()));
+    Ok((
+        BTreeMap::from([("alto".to_string(), Value::Alto(Arc::new(out)))]),
+        tokens,
+    ))
 }
 
 /// `%Y-%m-%dT%H:%M:%S` in UTC (Hinnant's civil-from-days).

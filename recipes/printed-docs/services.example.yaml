@@ -2,6 +2,8 @@
 # The five pass nodes are one HTTP wrapper (services/pass_service.py), hence the anchor.
 layout: http://127.0.0.1:8501
 pero: http://127.0.0.1:8401
+# The OpenAI-compatible vLLM server, for the transforms that read lines, expand abbreviations, tables and describe figures.
+vllm: http://127.0.0.1:8300
 read_lines: &pass http://127.0.0.1:8700
 watermark: *pass
 abbr: *pass

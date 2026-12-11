@@ -1,5 +1,6 @@
 pub mod alto_merge;
 pub mod alto_v4;
+pub mod chat;
 pub mod finalise;
 pub mod layout_fix;
 

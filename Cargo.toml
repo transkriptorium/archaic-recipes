@@ -9,8 +9,10 @@ license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/transkriptorium/archaic-recipes"
 
 [workspace.dependencies]
+base64 = "0.22"
 clap = { version = "4.6", features = ["derive"] }
 image = { version = "0.25", default-features = false }
+nutype = "0.8"
 quick-xml = "0.42"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 serde = { version = "1.0", features = ["derive"] }

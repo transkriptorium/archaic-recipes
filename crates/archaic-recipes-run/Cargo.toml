@@ -9,6 +9,7 @@ repository.workspace = true
 bytes = "1.12.2"
 image = { workspace = true, features = ["jpeg"] }
 futures = "0.3.34"
+nutype.workspace = true
 archaic-recipes-core = { version = "0.2.0", path = "../archaic-recipes-core" }
 archaic-recipes-transforms = { version = "0.2.0", path = "../archaic-recipes-transforms" }
 reqwest.workspace = true
@@ -18,4 +19,5 @@ serde_yaml.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 axum = "0.8.9"

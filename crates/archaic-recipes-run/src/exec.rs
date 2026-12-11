@@ -62,6 +62,7 @@ struct Ctx<'a> {
     sems: BTreeMap<String, Arc<Semaphore>>,
     sink: Arc<dyn UsageSink>,
     run_id: String,
+    chat: Option<Arc<crate::vllm_http::HttpChat>>,
 }
 
 struct PageDone {
@@ -101,12 +102,15 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                         name.clone(),
                         ins.clone(),
                         n.params.clone(),
-                        (name == "layout_fix")
-                            .then(|| transform::tier2(cx.services, &cx.client))
-                            .flatten(),
+                        transform::Deps {
+                            layout: (name == "layout_fix")
+                                .then(|| transform::tier2(cx.services, &cx.client))
+                                .flatten(),
+                            chat: cx.chat.clone(),
+                            page_id: page.id.clone(),
+                        },
                     )
                     .await
-                    .map(|o| (o, None))
                 }),
                 NodeKind::Service { service, path } => (Kind::Service, {
                     let url = cx.services.0.get(service).ok_or(format!(
@@ -232,10 +236,12 @@ pub async fn run_with_timeout(
             .filter_map(|o| o.wire.as_ref().map(|w| w.from.clone()))
             .collect()
     };
+    let client = reqwest::Client::new();
     let cx = Ctx {
         plan,
         services,
-        client: reqwest::Client::new(),
+        chat: transform::chat(services, &client, timeout),
+        client,
         timeout,
         sems: plan
             .nodes
@@ -296,6 +302,7 @@ pub async fn run_with_timeout(
 mod tests {
     use super::*;
     use archaic_recipes_core::{Catalogue, PortType, Recipe, ServiceSig, check};
+    use std::sync::Mutex;
 
     struct Ids(std::sync::Mutex<Vec<String>>);
     impl OutputWriter for Ids {
@@ -356,6 +363,56 @@ mod tests {
             s.pages_failed
         );
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tokens_reach_the_usage_sink() {
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(|| async {
+                axum::Json(serde_json::json!({"choices": [{"message": {"content": "x"},
+                    "logprobs": {"content": [{"token": "token_id:1", "logprob": -1.0}, {"token": "token_id:2", "logprob": -1.0}]}}],
+                    "usage": {"prompt_tokens": 11}}))
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let r = Recipe::from_yaml(
+            "name: t\nversion: 1\nmeter: page\ninputs: [{name: text, type: text}]\n\
+             nodes:\n- {id: x, name: test.chat, inputs: {text: input.text}, outputs: {alto: alto}}\n",
+        )
+        .unwrap();
+        let sig = ServiceSig {
+            inputs: [("text".to_string(), PortType::Text)].into(),
+            outputs: [("alto".to_string(), PortType::Alto)].into(),
+        };
+        let mut cat = Catalogue::default();
+        cat.transforms.insert("test.chat".into(), sig);
+        let plan = check(&r, &cat).unwrap();
+        struct Keep(Mutex<Vec<UsageEvent>>);
+        impl UsageSink for Keep {
+            fn record(&self, e: UsageEvent) {
+                self.0.lock().unwrap().push(e);
+            }
+        }
+        let keep = Arc::new(Keep(Mutex::default()));
+        let page = PageInput {
+            id: "p1".into(),
+            inputs: [("text".to_string(), Value::Text(Arc::new("a".into())))].into(),
+        };
+        let w = Ids(Default::default());
+        let s = run(
+            &plan,
+            futures::stream::iter([page]),
+            &ServiceMap::from_yaml(&format!("vllm: {url}\n")).unwrap(),
+            keep.clone(),
+            &w,
+        )
+        .await;
+        assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+        let ev = keep.0.lock().unwrap();
+        assert_eq!((ev[0].tokens_in, ev[0].tokens_out), (Some(11), Some(2)));
     }
 
     #[tokio::test]

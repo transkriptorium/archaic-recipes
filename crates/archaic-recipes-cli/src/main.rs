@@ -283,6 +283,12 @@ async fn run_cmd(
     let [input_decl] = r.inputs.as_slice() else {
         return Err("the recipe must have exactly one input".into());
     };
+    if let Some(n) = r.nodes.iter().find(|n| {
+        matches!(&n.kind, NodeKind::Transform { name } if archaic_recipes_run::transform::MODEL_TRANSFORMS.contains(&name.as_str()))
+    }) && archaic_recipes_run::transform::vllm_url(&map).is_none()
+    {
+        return Err(format!("{}: no `vllm` service and no VLLM_URL", n.id));
+    }
     let input_name = input_decl.name.clone();
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let w = Arc::new(Writer {
