@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["huggingface_hub", "pyarrow", "pillow", "lxml", "numpy", "shapely", "rapidfuzz"]
+# dependencies = ["huggingface_hub", "transformers", "tokenizers", "pyarrow", "pillow", "lxml", "numpy", "shapely", "rapidfuzz"]
 # ///
 """Record the BNE fixtures that archaic-recipes's parity tests replay. Runs on the GPU host (live layout :8501 and PERO :8401..).
 
@@ -24,7 +24,7 @@ Per page, calls services/pass_service.py (running on the GPU host: needs VLLM_UR
   recorded/<pid>.pass.<name>.json   the pass response verbatim ({alto, extra, stats})
   oracle/<pid>.final.alto.xml       the describe pass's ALTO (it already went through alto_engine.fix_file after watermark, fixed date)
   uv run oracle/record_fixtures.py --src <bne runner dir> --out fixtures/bne --models --proxy-listen 127.0.0.1:8310 --vllm http://127.0.0.1:8300 --passes http://127.0.0.1:8700
-chain recording (Task 2): the pass service must run with VLLM_URL=<the proxy>. Starts at the committed oracle/<pid>.layoutfix.alto.xml (layout_fix is not re-run), then
+chain recording (Task 2): start the pass service with VLLM_URL=http://127.0.0.1:8310 (the proxy), TATR_URL=http://127.0.0.1:8601/table, PRINTAIC_ROOT=<data root>, LAYOUT_URL=http://127.0.0.1:8501 and PASS_PYTHON=<python of the vLLM venv, with transformers>, and no pass knob set; the recorder reads GET /_env and refuses to run on a wrong VLLM_URL or a non-default knob (--allow-env overrides). Starts at the committed oracle/<pid>.layoutfix.alto.xml (layout_fix is not re-run), then
 read_lines, watermark, finalise, abbr, tables, describe through the proxy (oracle/record_proxy.py, started in-process), so every pass's input is the previous pass's recorded output. Per page it writes
   recorded/<pid>.<pass>.model_calls.json  for the five passes (watermark's is empty); recorded/<pid>.pass.<pass>.json; oracle/<pid>.final.alto.xml
   recorded/<pid>.<pass>.pieces.json       read_lines/abbr/tables: per response, the pieces cur[len(prev):] of the Python passes' loop, from transformers.AutoTokenizer (independent of the Rust tokenizer)
@@ -123,23 +123,35 @@ KNOBS = dict(
     BG_PEN_CC='1', BOOK_GATE_FREE='0.5', BOOK_GATE_LPR='8', BOOK_GATE_MULTI='0.5', BOOK_GRID='1', BOOK_GRID_PAD='0.12', BOOK_HRULE='0.5', BOOK_PAD='1.1',
     BOOK_ROW_RULES='1', BOOK_SPLIT='1', BOOK_VLM='1', CELL_FAIL_MAX='0.02', COMP_TITLE=None, CONT_DEBUG=None, CROP='polygon', DESC_LANGS=None,
     DESC_MAX_LEN='49152', DESC_MAX_SEQS='32', DESC_WC=None, EDGE_QUOTE_CONF='0.5', LINE_PROMPT='current', MIN_ZONE_CHARS='150', PAGES_ONLY=None,
-    QUOTE_MIDDLE_FRAC='0.5', QWEN_MAX_SEQS='64', REFLAG=None, RESCORE=None, REUSE_RT=None, SERVICE_CONC='64', TABLE_BOOK_FRAME='1', TABLE_BOOK_K=None,
+    QUOTE_MIDDLE_FRAC='0.5', QWEN_MAX_SEQS='64', REFLAG=None, RESCORE=None, REUSE_RT=None, TABLE_BOOK_FRAME='1', TABLE_BOOK_K=None,
     TABLE_DEBUG=None, TABLE_GRID='matrix', TABLE_IMAGES_ARE_SAUVOLA=None, TABLE_INFO_OUT=None, TABLE_PER_LINE=None, TABLE_QWEN_PRIOR='1', TABLE_SAUVOLA=None,
     TABLE_TEXT='line', TABLE_TIGHT='1', TALL_LINE='2.0', TALL_WIDEN='1.0', T_MIN_LINES='20', TM_DEBUG_ROWS=None, TM_TPL_BTOL='0.06', TM_TPL_WIN='0.03',
     VLM_CACHE='', VLM_MODEL='Qwen/Qwen3-VL-8B-Instruct', VLM_SIDE='1280', VLM_WORKERS='4', YIELD_ONLY_WHILE_TRAINING='1', ZONES=None, ZONES_ONLY=None,
 )
 
 
-def env_state():
-    """(effective values of the knobs, the ones that differ from the default)."""
-    eff = {k: os.environ.get(k, d) for k, d in KNOBS.items()}
-    eff.update({k: v for k, v in os.environ.items() if k.startswith(('TG_', 'TM_')) and k not in KNOBS})
+RECORD = ('VLLM_URL', 'TATR_URL', 'PAGES', 'SETS', 'PASS_CONCURRENCY', 'SERVICE_CONC')   # written to the manifest, not guarded (they do not change what the passes compute)
+
+
+def env_state(env):
+    """(effective values of the knobs in `env`, the ones that differ from the default). Any TG_*, TM_*, BG_* var outside KNOBS counts as differing."""
+    eff = {k: env.get(k, d) for k, d in KNOBS.items()}
+    eff.update({k: v for k, v in env.items() if k.startswith(('TG_', 'TM_', 'BG_')) and k not in KNOBS})
     return eff, {k: v for k, v in eff.items() if v != KNOBS.get(k)}
 
 
-def manifest(a):
+def pass_env(a):
+    """The pass service's own environment (GET /_env), which is what the passes run with."""
+    try:
+        return json.load(urllib.request.urlopen(a.passes.rstrip('/') + '/_env', timeout=30))
+    except Exception as e:
+        sys.exit(f'cannot read {a.passes}/_env ({e!r}): is the pass service up and current?')
+
+
+def manifest(a, penv):
     import subprocess
-    eff, _ = env_state()
+    eff, _ = env_state(penv)
+    eff.update({k: penv.get(k) for k in RECORD})
     try:
         vllm = json.load(urllib.request.urlopen(a.vllm.rstrip('/') + '/version', timeout=30)).get('version')
     except Exception:
@@ -155,12 +167,18 @@ def manifest(a):
 
 def record_models(a, pages):
     import record_proxy
-    _, odd = env_state()
+    penv = pass_env(a)
+    for k in ('PRINTAIC_ROOT', 'TATR_URL', 'VLLM_URL'):
+        if not penv.get(k):
+            sys.exit(f'the pass service has no {k} set')
+    if penv['VLLM_URL'].rstrip('/').split('//')[-1] != a.proxy_listen:
+        sys.exit(f"the pass service's VLLM_URL is {penv['VLLM_URL']}, not the proxy {a.proxy_listen}")
+    odd = {**env_state(os.environ)[1], **env_state(penv)[1]}   # the recorder's and the pass service's env
     if odd and not a.allow_env:
         sys.exit(f'refusing to record: these pass env vars differ from the defaults (use --allow-env to record anyway): {odd}')
     dest = a.dest or a.out; rec, orc = f'{dest}/recorded', f'{dest}/oracle'
     os.makedirs(rec, exist_ok=True); os.makedirs(orc, exist_ok=True)
-    json.dump(manifest(a), open(f'{rec}/manifest.json', 'w'), indent=1)
+    json.dump(manifest(a, penv), open(f'{rec}/manifest.json', 'w'), indent=1)
     proxy = record_proxy.Proxy(a.vllm, rec, a.keep_images)
     srv = record_proxy.make_server(a.proxy_listen, proxy); threading.Thread(target=srv.serve_forever, daemon=True).start()
     from transformers import AutoTokenizer

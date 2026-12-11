@@ -238,11 +238,13 @@ impl ModelCalls {
     pub fn answer(&self, req: &Value, tol: PixelTol) -> Result<Value, String> {
         let mut best: Option<(usize, String)> = None;
         let mut hit: Option<usize> = None;
+        // one lock for the pick and the mark, so concurrent identical requests take different calls
+        let mut used = self.used.lock().unwrap();
         for (i, (r, _)) in self.calls.iter().enumerate() {
             match diff(req, r, "", tol) {
                 None => {
                     // identical requests recorded twice: hand out the unused one first so done() can pass
-                    if hit.is_none_or(|h| self.used.lock().unwrap()[h]) {
+                    if hit.is_none_or(|h| used[h]) {
                         hit = Some(i);
                     }
                 }
@@ -254,7 +256,7 @@ impl ModelCalls {
             }
         }
         if let Some(i) = hit {
-            self.used.lock().unwrap()[i] = true;
+            used[i] = true;
             return Ok(self.calls[i].1.clone());
         }
         Err(match best {

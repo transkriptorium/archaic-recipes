@@ -182,6 +182,26 @@ fn python_bodies() -> Vec<Value> {
             ],
             json!({}),
         ),
+        // abbr block layout: one stacked-crops image after the text, with a regex
+        base(
+            vec![json!({"role": "user", "content": [t("[1]\nx\n\n[2]\ny"), im()]})],
+            json!({"structured_outputs": {"regex": "b+"}}),
+        ),
+        // sysrepeat: system string, user text then crop; systail: text, crop, then the short task
+        base(
+            vec![
+                json!({"role": "system", "content": "instr"}),
+                json!({"role": "user", "content": [t("var\n\nshort"), im()]}),
+            ],
+            json!({}),
+        ),
+        base(
+            vec![
+                json!({"role": "system", "content": "instr"}),
+                json!({"role": "user", "content": [t("var"), im(), t("short")]}),
+            ],
+            json!({}),
+        ),
         // rulesuser: several text parts around the crop
         base(
             vec![json!({"role": "user", "content": [t("rules"), im(), t("var")]})],
@@ -250,6 +270,28 @@ fn identical_requests_each_get_their_recorded_call() {
     assert_eq!(chat.chat(&r).unwrap().text, "two");
     assert_eq!(chat.chat(&r).unwrap().text, "two"); // a repeat past the recorded count falls back to a used call
     chat.done();
+}
+
+#[test]
+fn concurrent_identical_requests_take_different_calls() {
+    let r = req(pic(false), "a");
+    let resp =
+        |t: &str| json!({"choices": [{"message": {"content": t}, "logprobs": {"content": []}}]});
+    for _ in 0..50 {
+        let c = ModelCalls::from_values(vec![
+            json!({"request": norm(&r), "response": resp("one")}),
+            json!({"request": norm(&r), "response": resp("two")}),
+        ]);
+        let n = norm(&r);
+        let got: Vec<Value> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..2)
+                .map(|_| s.spawn(|| c.answer(&n, PixelTol::Exact).unwrap()))
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_ne!(got[0], got[1]);
+        assert!(c.unused().is_empty());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
