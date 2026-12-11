@@ -1,7 +1,9 @@
 //! Shared test support: the fixture paths, the request normaliser, `ReplayChat` and a mock vLLM.
 //! The normaliser is the Rust twin of `oracle/record_proxy.py`; the two must agree (tests/data holds a vector made by the Python).
 use archaic_recipes_run::vllm_http::parse;
-use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest, Msg, Part};
+use archaic_recipes_transforms::chat::{
+    ChatClient, ChatReply, ChatRequest, Content, Msg, Part, Role,
+};
 use axum::{Json, Router, http::StatusCode, response::IntoResponse, routing::post};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -126,19 +128,25 @@ pub fn request_from_body(body: &Value) -> ChatRequest {
         messages: messages
             .iter()
             .map(|m| Msg {
-                system: m["role"] == "system",
-                parts: m["content"]
-                    .as_array()
-                    .expect("content parts")
-                    .iter()
-                    .map(|p| match p["type"].as_str() {
-                        Some("image_url") => Part::Image(image::RgbImage::new(
-                            p["image_url"]["w"].as_u64().unwrap() as u32,
-                            p["image_url"]["h"].as_u64().unwrap() as u32,
-                        )),
-                        _ => Part::Text(p["text"].as_str().expect("text").into()),
-                    })
-                    .collect(),
+                role: match m["role"].as_str() {
+                    Some("system") => Role::System,
+                    Some("assistant") => Role::Assistant,
+                    _ => Role::User,
+                },
+                content: match m["content"].as_array() {
+                    None => Content::Text(m["content"].as_str().expect("string content").into()),
+                    Some(ps) => Content::Parts(
+                        ps.iter()
+                            .map(|p| match p["type"].as_str() {
+                                Some("image_url") => Part::Image(image::RgbImage::new(
+                                    p["image_url"]["w"].as_u64().unwrap() as u32,
+                                    p["image_url"]["h"].as_u64().unwrap() as u32,
+                                )),
+                                _ => Part::Text(p["text"].as_str().expect("text").into()),
+                            })
+                            .collect(),
+                    ),
+                },
             })
             .collect(),
         max_tokens: body["max_tokens"].as_u64().expect("max_tokens") as u32,
@@ -229,11 +237,14 @@ impl ModelCalls {
     /// The recorded response for a normalised request; marks the call used. The error names the first differing path of the closest call.
     pub fn answer(&self, req: &Value, tol: PixelTol) -> Result<Value, String> {
         let mut best: Option<(usize, String)> = None;
-        for (i, (r, resp)) in self.calls.iter().enumerate() {
+        let mut hit: Option<usize> = None;
+        for (i, (r, _)) in self.calls.iter().enumerate() {
             match diff(req, r, "", tol) {
                 None => {
-                    self.used.lock().unwrap()[i] = true;
-                    return Ok(resp.clone());
+                    // identical requests recorded twice: hand out the unused one first so done() can pass
+                    if hit.is_none_or(|h| self.used.lock().unwrap()[h]) {
+                        hit = Some(i);
+                    }
                 }
                 Some(p) => {
                     if best.as_ref().is_none_or(|(_, q)| p.len() > q.len()) {
@@ -241,6 +252,10 @@ impl ModelCalls {
                     }
                 }
             }
+        }
+        if let Some(i) = hit {
+            self.used.lock().unwrap()[i] = true;
+            return Ok(self.calls[i].1.clone());
         }
         Err(match best {
             Some((i, p)) => format!("no recorded call matches; closest is #{i}, differing at {p}"),

@@ -8,9 +8,22 @@ pub enum Part {
     Image(RgbImage),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    System,
+    User,
+    Assistant,
+}
+
+/// The Python passes send plain strings for system and assistant turns and part lists for the user turn that carries a crop.
+pub enum Content {
+    Text(String),
+    Parts(Vec<Part>),
+}
+
 pub struct Msg {
-    pub system: bool,
-    pub parts: Vec<Part>,
+    pub role: Role,
+    pub content: Content,
 }
 
 pub struct ChatRequest {
@@ -64,8 +77,16 @@ impl ChatRequest {
             .messages
             .iter()
             .map(|m| {
-                let parts: Vec<_> = m.parts.iter().map(Part::to_json).collect();
-                json!({"role": if m.system { "system" } else { "user" }, "content": parts})
+                let role = match m.role {
+                    Role::System => "system",
+                    Role::User => "user",
+                    Role::Assistant => "assistant",
+                };
+                let content = match &m.content {
+                    Content::Text(t) => json!(t),
+                    Content::Parts(ps) => ps.iter().map(Part::to_json).collect(),
+                };
+                json!({"role": role, "content": content})
             })
             .collect::<Vec<_>>();
         let mut body = json!({

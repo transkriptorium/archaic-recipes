@@ -2,3 +2,4 @@
 services/.venv/
 __pycache__/
 .pytest_cache/
+keep-images/

@@ -1,6 +1,6 @@
 use archaic_recipes_run::vllm_http::{Conc, HttpChat};
 use archaic_recipes_testkit::*;
-use archaic_recipes_transforms::chat::{ChatClient, ChatRequest, Msg, Part};
+use archaic_recipes_transforms::chat::{ChatClient, ChatRequest, Content, Msg, Part, Role};
 use image::{ImageEncoder, RgbImage, codecs::png};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -19,8 +19,8 @@ fn pic(tweak: bool) -> RgbImage {
 fn req(im: RgbImage, text: &str) -> ChatRequest {
     ChatRequest {
         messages: vec![Msg {
-            system: false,
-            parts: vec![Part::Image(im), Part::Text(text.into())],
+            role: Role::User,
+            content: Content::Parts(vec![Part::Image(im), Part::Text(text.into())]),
         }],
         max_tokens: 5,
         regex: None,
@@ -69,22 +69,25 @@ fn one_pixel_change_changes_the_hash() {
 }
 
 #[test]
-fn normaliser_agrees_with_the_python_vector() {
-    let png =
-        std::fs::read(repo().join("crates/archaic-recipes-testkit/tests/data/vector.png")).unwrap();
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    let got = normalise_request(&body_with(format!(
-        "data:image/png;base64,{}",
-        STANDARD.encode(png)
-    )));
-    let want: Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            repo().join("crates/archaic-recipes-testkit/tests/data/vector.normalised.json"),
+fn normaliser_agrees_with_the_python_vectors() {
+    // vector: 40x20; small: 5x3, below 16 px, so cells collapse to one pixel
+    for name in ["vector", "small"] {
+        let d = repo().join("crates/archaic-recipes-testkit/tests/data");
+        let png = std::fs::read(d.join(format!("{name}.png"))).unwrap();
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let got = normalise_request(&body_with(format!(
+            "data:image/png;base64,{}",
+            STANDARD.encode(png)
+        )));
+        let want: Value = serde_json::from_str(
+            &std::fs::read_to_string(d.join(format!("{name}.normalised.json"))).unwrap(),
         )
-        .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(got["messages"][0]["content"][0]["image_url"], want);
+        .unwrap();
+        assert_eq!(
+            got["messages"][0]["content"][0]["image_url"], want,
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -142,16 +145,74 @@ fn replay_answers_and_done_passes() {
     chat.done();
 }
 
+/// Bodies shaped as the Python passes build them (qwen_lines.py, abbr_pass.py, table_pass.py): string system and assistant turns, string user turns, mixed parts.
+fn python_bodies() -> Vec<Value> {
+    let img = png_at(&pic(false), png::CompressionType::Fast);
+    let im = || json!({"type": "image_url", "image_url": {"url": img}});
+    let t = |x: &str| json!({"type": "text", "text": x});
+    let base = |messages: Vec<Value>, extra: Value| {
+        let mut b = json!({"model": "Qwen/Qwen3-VL-8B-Instruct", "messages": messages, "temperature": 0.0,
+            "max_tokens": 64, "n": 1, "logprobs": true, "top_logprobs": 0, "return_tokens_as_token_ids": true});
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    vec![
+        // LINE_PROMPT current
+        base(
+            vec![json!({"role": "user", "content": [im(), t("Read")]})],
+            json!({}),
+        ),
+        // json prompts: system string, text then image, regex
+        base(
+            vec![
+                json!({"role": "system", "content": "paleographer"}),
+                json!({"role": "user", "content": [t("instr"), im()]}),
+            ],
+            json!({"structured_outputs": {"regex": "a+"}}),
+        ),
+        // abbr dialog: system string, string user, assistant string, then the user turn with parts
+        base(
+            vec![
+                json!({"role": "system", "content": "rules"}),
+                json!({"role": "user", "content": "This printed line reads: x\nWords: 1:x"}),
+                json!({"role": "assistant", "content": "{\"a\": 1}"}),
+                json!({"role": "user", "content": [t("var"), im()]}),
+            ],
+            json!({}),
+        ),
+        // rulesuser: several text parts around the crop
+        base(
+            vec![json!({"role": "user", "content": [t("rules"), im(), t("var")]})],
+            json!({}),
+        ),
+    ]
+}
+
+#[test]
+fn to_body_round_trips_the_python_shapes() {
+    for (i, body) in python_bodies().iter().enumerate() {
+        let recorded = normalise_request(body);
+        let ours =
+            normalise_request(&request_from_body(&recorded).to_body("Qwen/Qwen3-VL-8B-Instruct"));
+        // the rebuilt crop is blank: only the pixels may differ
+        let ok = ModelCalls::from_values(vec![json!({"request": recorded, "response": {}})])
+            .answer(&ours, PixelTol::Thumb(f64::INFINITY));
+        assert!(ok.is_ok(), "shape {i}: {ok:?}");
+    }
+}
+
 #[test]
 fn to_body_matches_the_recorded_python_requests() {
-    let mut n = 0;
+    let (mut files, mut n) = (0, 0);
     for pid in pids() {
         for pass in ["read_lines", "abbr", "tables", "describe"] {
             let Some(c) = ModelCalls::load(&pid, pass) else {
                 continue;
             };
+            files += 1;
             for (i, call) in c.requests().iter().enumerate() {
-                // blank images of the recorded size: only the data URL differs from the Python body
                 let ours = normalise_request(
                     &request_from_body(call).to_body("Qwen/Qwen3-VL-8B-Instruct"),
                 );
@@ -162,10 +223,33 @@ fn to_body_matches_the_recorded_python_requests() {
             }
         }
     }
-    if n == 0 {
+    if files == 0 {
         // phase B: switch to `skip(..)` (panics under CI) once the model calls are recorded
         eprintln!("SKIPPED to_body vs recorded Python requests: no model_calls.json yet");
+    } else {
+        assert_eq!(
+            files,
+            12 * 4,
+            "12 pages x the four passes that call the model"
+        );
+        assert!(n > 0);
     }
+}
+
+#[test]
+fn identical_requests_each_get_their_recorded_call() {
+    let r = req(pic(false), "a");
+    let resp =
+        |t: &str| json!({"choices": [{"message": {"content": t}, "logprobs": {"content": []}}]});
+    let c = ModelCalls::from_values(vec![
+        json!({"request": norm(&r), "response": resp("one")}),
+        json!({"request": norm(&r), "response": resp("two")}),
+    ]);
+    let chat = ReplayChat::new(c, "Qwen/Qwen3-VL-8B-Instruct", PixelTol::Exact);
+    assert_eq!(chat.chat(&r).unwrap().text, "one");
+    assert_eq!(chat.chat(&r).unwrap().text, "two");
+    assert_eq!(chat.chat(&r).unwrap().text, "two"); // a repeat past the recorded count falls back to a used call
+    chat.done();
 }
 
 #[tokio::test(flavor = "multi_thread")]

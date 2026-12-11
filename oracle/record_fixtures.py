@@ -29,7 +29,7 @@ read_lines, watermark, finalise, abbr, tables, describe through the proxy (oracl
   recorded/<pid>.<pass>.model_calls.json  for the five passes (watermark's is empty); recorded/<pid>.pass.<pass>.json; oracle/<pid>.final.alto.xml
   recorded/<pid>.<pass>.pieces.json       read_lines/abbr/tables: per response, the pieces cur[len(prev):] of the Python passes' loop, from transformers.AutoTokenizer (independent of the Rust tokenizer)
   oracle/<pid>.read_lines.pero_lines.json, oracle/<pid>.tables.after_pass.alto.xml, oracle/<pid>.describe.records.json
---dest <dir> sends the outputs elsewhere (inputs still come from --out) and --limit N records the first N pages: --dest /tmp/est --limit 2 is the size estimate; it prints the extrapolation to 12 pages.
+--dest <dir> sends the outputs elsewhere (inputs still come from --out) and --limit N records the first N pages: --dest <an empty dir> --limit 2 is the size estimate (a page is done when the destination holds its describe.model_calls.json; --force redoes it); it prints the extrapolation to 12 pages.
   uv run oracle/record_fixtures.py --src <bne runner dir> --layoutfix --layout-url http://127.0.0.1:8501/page   (Task 7; needs only the layout service, no PRINTAIC_ROOT)
 runs Python layout_fix (services/passes/bne) with tier 2 against the live layout service behind a recording wrapper and saves, per page,
   recorded/<pid>.layoutfix_calls.json        each layout call in order: {box: crop box in page pixels, size, regions (or error)}
@@ -115,24 +115,67 @@ def pieces(tok, calls):
     return out
 
 
+# every env var the Python passes read, with its default (None = unset); the recording must run on these, or --allow-env. Prefixes: TG_*, TM_* (grid/matrix overrides) must be unset.
+KNOBS = dict(
+    ABBR_BLOCK='10', ABBR_CHUNK_PAGES='25', ABBR_COUNT_TOKENS='0', ABBR_DUMP=None, ABBR_INFLIGHT='3', ABBR_LANGS=None, ABBR_LORA_DIR='', ABBR_MIN_WC='0.5',
+    ABBR_PROMPT_LAYOUT='r5', ABBR_SCHEMA='r5', ABBR_YIELD_OFF_HOURS='0-7', ABBR_YIELD_TO='', BC_BETWEEN_MAX='1', BC_CONT_GAP='1.8', BC_LEFT_FRAC='0.12',
+    BC_MIN_AFTER='4', BC_MIN_GAP='300', BC_NEED='3', BC_RULE_BACK='3', BC_SPAN='0.5', BC_WIN='3', BG_CHAIN_ONLY='1', BG_INK_TOKENS='0', BG_OVERRIDE=None,
+    BG_PEN_CC='1', BOOK_GATE_FREE='0.5', BOOK_GATE_LPR='8', BOOK_GATE_MULTI='0.5', BOOK_GRID='1', BOOK_GRID_PAD='0.12', BOOK_HRULE='0.5', BOOK_PAD='1.1',
+    BOOK_ROW_RULES='1', BOOK_SPLIT='1', BOOK_VLM='1', CELL_FAIL_MAX='0.02', COMP_TITLE=None, CONT_DEBUG=None, CROP='polygon', DESC_LANGS=None,
+    DESC_MAX_LEN='49152', DESC_MAX_SEQS='32', DESC_WC=None, EDGE_QUOTE_CONF='0.5', LINE_PROMPT='current', MIN_ZONE_CHARS='150', PAGES_ONLY=None,
+    QUOTE_MIDDLE_FRAC='0.5', QWEN_MAX_SEQS='64', REFLAG=None, RESCORE=None, REUSE_RT=None, SERVICE_CONC='64', TABLE_BOOK_FRAME='1', TABLE_BOOK_K=None,
+    TABLE_DEBUG=None, TABLE_GRID='matrix', TABLE_IMAGES_ARE_SAUVOLA=None, TABLE_INFO_OUT=None, TABLE_PER_LINE=None, TABLE_QWEN_PRIOR='1', TABLE_SAUVOLA=None,
+    TABLE_TEXT='line', TABLE_TIGHT='1', TALL_LINE='2.0', TALL_WIDEN='1.0', T_MIN_LINES='20', TM_DEBUG_ROWS=None, TM_TPL_BTOL='0.06', TM_TPL_WIN='0.03',
+    VLM_CACHE='', VLM_MODEL='Qwen/Qwen3-VL-8B-Instruct', VLM_SIDE='1280', VLM_WORKERS='4', YIELD_ONLY_WHILE_TRAINING='1', ZONES=None, ZONES_ONLY=None,
+)
+
+
+def env_state():
+    """(effective values of the knobs, the ones that differ from the default)."""
+    eff = {k: os.environ.get(k, d) for k, d in KNOBS.items()}
+    eff.update({k: v for k, v in os.environ.items() if k.startswith(('TG_', 'TM_')) and k not in KNOBS})
+    return eff, {k: v for k, v in eff.items() if v != KNOBS.get(k)}
+
+
+def manifest(a):
+    import subprocess
+    eff, _ = env_state()
+    try:
+        vllm = json.load(urllib.request.urlopen(a.vllm.rstrip('/') + '/version', timeout=30)).get('version')
+    except Exception:
+        vllm = None
+    try:
+        from huggingface_hub import snapshot_download
+        rev = os.path.basename(snapshot_download(TOK_MODEL, local_files_only=True))
+    except Exception:
+        rev = None
+    sha = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip() or None
+    return dict(env=eff, vllm_version=vllm, model=TOK_MODEL, model_snapshot=rev, git_sha=sha)
+
+
 def record_models(a, pages):
     import record_proxy
+    _, odd = env_state()
+    if odd and not a.allow_env:
+        sys.exit(f'refusing to record: these pass env vars differ from the defaults (use --allow-env to record anyway): {odd}')
     dest = a.dest or a.out; rec, orc = f'{dest}/recorded', f'{dest}/oracle'
     os.makedirs(rec, exist_ok=True); os.makedirs(orc, exist_ok=True)
+    json.dump(manifest(a), open(f'{rec}/manifest.json', 'w'), indent=1)
     proxy = record_proxy.Proxy(a.vllm, rec, a.keep_images)
     srv = record_proxy.make_server(a.proxy_listen, proxy); threading.Thread(target=srv.serve_forever, daemon=True).start()
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(TOK_MODEL)
-    for c in pages[:a.limit]:
+    scope = pages[:a.limit]; recorded = 0
+    for c in scope:
         pid = pid_of(c)
-        if os.path.exists(f'{orc}/{pid}.final.alto.xml'):
+        if os.path.exists(f'{rec}/{pid}.describe.model_calls.json') and not a.force:   # written last: it marks the page done
             continue
         image = open(f'{a.out}/pages/{pid}.jpg', 'rb').read(); pero = json.load(open(f'{a.out}/recorded/{pid}.pero.json'))
         alto = open(f'{a.out}/oracle/{pid}.layoutfix.alto.xml', encoding='utf-8', newline='').read(); fallback = []
         for name in MODEL_PASSES:
             proxy.set_scope(pid, name)
             r = post_pass(a.passes, name, pid, alto, image, pero if name == 'read_lines' else None, dump=True)
-            path, _ = proxy.flush(); extra = r['extra']
+            path = proxy.flush()[0] if name != 'describe' else None; extra = r['extra']
             if name == 'read_lines':
                 json.dump(extra.pop('pero_lines'), open(f'{orc}/{pid}.read_lines.pero_lines.json', 'w'), ensure_ascii=False)
                 fallback = extra['pero_fallback_ids']
@@ -146,15 +189,19 @@ def record_models(a, pages):
             alto = r['alto']
             if name == 'watermark':
                 alto = finalise_py(a.src, alto, fallback)
-        open(f'{orc}/{pid}.final.alto.xml', 'wb').write(alto.encode('utf-8'))   # written last: it marks the page done
+        open(f'{orc}/{pid}.final.alto.xml', 'wb').write(alto.encode('utf-8'))
+        proxy.flush(); recorded += 1   # describe's model calls, the done marker
         print('models recorded', pid, flush=True)
-    sizes = {}
-    for d in (rec, orc):
-        for f in os.listdir(d):
-            if f.endswith('.model_calls.json'):
-                b = open(f'{d}/{f}', 'rb').read(); sizes[f] = (len(b), len(gzip.compress(b)))
-    n = len({f.split('.')[0] for f in sizes}) or 1; raw, gz = (sum(v[i] for v in sizes.values()) for i in (0, 1))
-    print(f'model_calls.json: {n} pages, {raw / 1e6:.1f} MB raw, {gz / 1e6:.1f} MB gzipped; for {len(pages)} pages: {raw * len(pages) / n / 1e6:.1f} MB raw, {gz * len(pages) / n / 1e6:.1f} MB gzipped (stop at 15 MB: gzip the files)')
+    files = [f'{rec}/{c_}.{n}.model_calls.json' for c_ in map(pid_of, scope) for n in MODEL_PASSES]
+    missing = [f for f in files if not os.path.exists(f)]
+    if missing:
+        sys.exit(f'FAILED: {len(missing)} of {len(files)} model_calls files missing, e.g. {missing[0]}')
+    for n in ('read_lines', 'abbr', 'tables', 'describe'):   # an empty pass over every page means the pass service does not talk to the proxy
+        if not any(json.load(open(f'{rec}/{pid_of(c_)}.{n}.model_calls.json')) for c_ in scope):
+            sys.exit(f'FAILED: no model call recorded for {n} on any page: is the pass service started with VLLM_URL pointing at the proxy?')
+    sizes = {os.path.basename(f): (os.path.getsize(f), len(gzip.compress(open(f, 'rb').read()))) for f in files}
+    raw, gz = (sum(v[i] for v in sizes.values()) for i in (0, 1)); k = len(scope) or 1
+    print(f'{recorded} pages recorded now; model_calls.json for {len(scope)} pages: {raw / 1e6:.1f} MB raw, {gz / 1e6:.1f} MB gzipped; for {len(pages)} pages: {raw * len(pages) / k / 1e6:.1f} MB raw, {gz * len(pages) / k / 1e6:.1f} MB gzipped (above 15 MB: gzip the files)')
     srv.shutdown()
 
 
@@ -269,6 +316,7 @@ def main():
     ap.add_argument('--models', action='store_true', help='with --passes: chain-record the model calls through the recording proxy (see above)')
     ap.add_argument('--proxy-listen', default='127.0.0.1:8310'); ap.add_argument('--vllm', default='http://127.0.0.1:8300')
     ap.add_argument('--dest', help='--models: write the outputs here instead of --out'); ap.add_argument('--limit', type=int, help='--models: only the first N pages')
+    ap.add_argument('--force', action='store_true', help='--models: re-record pages already recorded in the destination'); ap.add_argument('--allow-env', action='store_true', help='--models: record although pass env knobs differ from the defaults')
     ap.add_argument('--keep-images', help='--models: also write each request PNG here')
     ap.add_argument('--finalise-oracle', action='store_true', help='no services: write oracle/<pid>.finalised.alto.xml from the merged oracle')
     ap.add_argument('--layoutfix', action='store_true', help='record layout_fix tier-2 calls and per-part oracles (needs --layout-url)')

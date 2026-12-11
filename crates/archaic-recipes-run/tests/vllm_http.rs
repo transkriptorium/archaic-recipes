@@ -1,5 +1,5 @@
 use archaic_recipes_run::vllm_http::{Conc, HttpChat};
-use archaic_recipes_transforms::chat::{ChatClient, ChatRequest, Msg, Part};
+use archaic_recipes_transforms::chat::{ChatClient, ChatRequest, Content, Msg, Part, Role};
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use image::RgbImage;
 use serde_json::{Value, json};
@@ -26,8 +26,8 @@ fn reply(token: &str) -> Value {
 fn req() -> ChatRequest {
     ChatRequest {
         messages: vec![Msg {
-            system: false,
-            parts: vec![Part::Text("hi".into())],
+            role: Role::User,
+            content: Content::Parts(vec![Part::Text("hi".into())]),
         }],
         max_tokens: 9,
         regex: None,
@@ -68,12 +68,12 @@ async fn body_matches_the_python_client() {
     let r = ChatRequest {
         messages: vec![
             Msg {
-                system: true,
-                parts: vec![Part::Text("sys".into())],
+                role: Role::System,
+                content: Content::Text("sys".into()),
             },
             Msg {
-                system: false,
-                parts: vec![Part::Image(im), Part::Text("read".into())],
+                role: Role::User,
+                content: Content::Parts(vec![Part::Image(im), Part::Text("read".into())]),
             },
         ],
         max_tokens: 33,
@@ -99,7 +99,7 @@ async fn body_matches_the_python_client() {
         json!({
             "model": "Qwen/Qwen3-VL-8B-Instruct",
             "messages": [
-                {"role": "system", "content": [{"type": "text", "text": "sys"}]},
+                {"role": "system", "content": "sys"},
                 {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "PNG"}}, {"type": "text", "text": "read"}]},
             ],
             "temperature": 0.0, "max_tokens": 33, "n": 1, "logprobs": true, "top_logprobs": 0,
