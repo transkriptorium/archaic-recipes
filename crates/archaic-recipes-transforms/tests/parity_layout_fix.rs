@@ -1,46 +1,11 @@
 //! layout_fix against the Python oracle. Tier 1 (no layout service) runs on the committed `layoutfix_t1` oracle (oracle/record_layoutfix_t1.py).
 //! Tier 2 and the per-part dumps need `oracle/record_fixtures.py --layoutfix` run on the GPU host: they skip with a message until
 //! `oracle/<pid>.layoutfix.stats.json` exists, and fail on a half-recorded set.
+use archaic_recipes_testkit::{bne, image, pids, read, repo};
 use archaic_recipes_transforms::{
     LayoutClient, LayoutFixParams, Part, Region, layout_fix, layout_fix_until,
 };
-use std::path::PathBuf;
 use std::sync::Mutex;
-mod common;
-use common::repo;
-
-fn bne() -> PathBuf {
-    repo().join("fixtures/bne")
-}
-
-fn pids() -> Vec<String> {
-    let sel: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(bne().join("selection.json")).unwrap())
-            .unwrap();
-    let v: Vec<String> = sel
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| {
-            format!(
-                "{}__{}__p{:04}",
-                c["theme"].as_str().unwrap(),
-                c["issue_uuid"].as_str().unwrap(),
-                c["page"].as_u64().unwrap()
-            )
-        })
-        .collect();
-    assert_eq!(v.len(), 12, "fixtures/bne must hold the 12 recorded pages");
-    v
-}
-
-fn read(rel: &str) -> String {
-    std::fs::read_to_string(bne().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
-}
-
-fn image(pid: &str) -> image::DynamicImage {
-    image::open(bne().join(format!("pages/{pid}.jpg"))).unwrap()
-}
 
 /// Returns the recorded layout calls in order; asserts each crop's size and origin against the recorded box.
 struct Replay {

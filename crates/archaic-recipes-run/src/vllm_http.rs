@@ -79,7 +79,7 @@ impl HttpChat {
     }
 }
 
-fn parse(r: &Value) -> Result<ChatReply, String> {
+pub fn parse(r: &Value) -> Result<ChatReply, String> {
     let ch = &r["choices"][0];
     let (mut token_ids, mut logprobs) = (vec![], vec![]);
     for t in ch["logprobs"]["content"].as_array().into_iter().flatten() {

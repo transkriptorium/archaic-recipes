@@ -24,3 +24,4 @@ tokio.workspace = true
 [dev-dependencies]
 axum = "0.8.9"
 image = { workspace = true, features = ["jpeg", "png"] }
+archaic-recipes-testkit = { path = "../archaic-recipes-testkit" }

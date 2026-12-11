@@ -55,11 +55,13 @@ def run_pass(name, alto, image, params):
             _sub('qwen_lines_svc.py', [od, '--images', imgs, '--theme', theme, '--pero-raw-dir', ld], {}, params)
             stats = _json(f'{od}/qwen_lines_stats.json')
             pl = f'{od}/pero_lines.jsonl'   # alto_engine's PROCESSINGREFS input: lines whose text fell back to PERO
+            if params.get('dump'): extra['pero_lines'] = [json.loads(l) for l in open(pl, encoding='utf-8') if l.strip()] if os.path.exists(pl) else []   # recorder only
             extra['pero_fallback_ids'] = [r['line_id'] for r in map(json.loads, open(pl, encoding='utf-8')) if r.get('source') != 'qwen'] if os.path.exists(pl) else []
         elif name == 'abbr':
             _sub('abbr_pass.py', [od, '--images', imgs, '--theme', theme], {}, params); stats = _json(f'{od}/abbr_stats.json')
         elif name == 'tables':
             _sub('table_pass.py', [od, '--images', imgs, '--theme', theme], {'TABLE_TEXT': 'line'}, params)   # run_bne5's TABLES settings
+            if params.get('dump'): extra['after_pass'] = open(ap, encoding='utf-8').read()   # recorder only: the tree between table_pass and table_comillas
             _sub('table_comillas.py', [od], {}, params)
             stats = dict(_json(f'{od}/table_stats.json'), comillas=_json(f'{od}/comillas_stats.json'))
         elif name == 'describe':

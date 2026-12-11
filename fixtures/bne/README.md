@@ -9,3 +9,7 @@ Layout (in `pages/`, `recorded/`, `oracle/`, `shipped/`) is described in `oracle
 against the live layout and PERO services. No client data.
 
 Imágenes procedentes de los fondos de la Biblioteca Nacional de España
+
+Model calls (`recorded/<pid>.<pass>.model_calls.json`, `.pieces.json`, and the per-part dumps in `oracle/`) are recorded by
+`oracle/record_fixtures.py --models` through `oracle/record_proxy.py`, which logs each request to the model server
+(images reduced to size, pixel hash and a 16x16 thumbnail) and its response verbatim.

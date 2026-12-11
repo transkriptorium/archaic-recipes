@@ -23,6 +23,13 @@ Per page, calls services/pass_service.py (running on the GPU host: needs VLLM_UR
 (layout_fix, read_lines, watermark, then the Python finalise, then abbr, tables, describe), each fed the previous step's ALTO, and saves
   recorded/<pid>.pass.<name>.json   the pass response verbatim ({alto, extra, stats})
   oracle/<pid>.final.alto.xml       the describe pass's ALTO (it already went through alto_engine.fix_file after watermark, fixed date)
+  uv run oracle/record_fixtures.py --src <bne runner dir> --out fixtures/bne --models --proxy-listen 127.0.0.1:8310 --vllm http://127.0.0.1:8300 --passes http://127.0.0.1:8700
+chain recording (Task 2): the pass service must run with VLLM_URL=<the proxy>. Starts at the committed oracle/<pid>.layoutfix.alto.xml (layout_fix is not re-run), then
+read_lines, watermark, finalise, abbr, tables, describe through the proxy (oracle/record_proxy.py, started in-process), so every pass's input is the previous pass's recorded output. Per page it writes
+  recorded/<pid>.<pass>.model_calls.json  for the five passes (watermark's is empty); recorded/<pid>.pass.<pass>.json; oracle/<pid>.final.alto.xml
+  recorded/<pid>.<pass>.pieces.json       read_lines/abbr/tables: per response, the pieces cur[len(prev):] of the Python passes' loop, from transformers.AutoTokenizer (independent of the Rust tokenizer)
+  oracle/<pid>.read_lines.pero_lines.json, oracle/<pid>.tables.after_pass.alto.xml, oracle/<pid>.describe.records.json
+--dest <dir> sends the outputs elsewhere (inputs still come from --out) and --limit N records the first N pages: --dest /tmp/est --limit 2 is the size estimate; it prints the extrapolation to 12 pages.
   uv run oracle/record_fixtures.py --src <bne runner dir> --layoutfix --layout-url http://127.0.0.1:8501/page   (Task 7; needs only the layout service, no PRINTAIC_ROOT)
 runs Python layout_fix (services/passes/bne) with tier 2 against the live layout service behind a recording wrapper and saves, per page,
   recorded/<pid>.layoutfix_calls.json        each layout call in order: {box: crop box in page pixels, size, regions (or error)}
@@ -31,7 +38,7 @@ runs Python layout_fix (services/passes/bne) with tier 2 against the live layout
   uv run oracle/record_fixtures.py --src <bne runner dir> --finalise-oracle   (no services) writes oracle/<pid>.finalised.alto.xml:
 the merged oracle through the same finalise, marking every third PERO line id; the transforms parity test replays it.
 """
-import argparse, io, json, os, sys, tempfile, shutil, urllib.request, types
+import argparse, gzip, io, json, os, sys, tempfile, shutil, threading, urllib.request, types
 from collections import Counter
 
 REPO = 'ferjorosa/bne-hemeroteca-ocr-xix'
@@ -63,9 +70,9 @@ def finalise_py(src, alto, pero_ids):
         time.strftime = real; shutil.rmtree(tmp)
 
 
-def post_pass(url, name, pid, alto, image, pero=None):
+def post_pass(url, name, pid, alto, image, pero=None, dump=False):
     b = '----archaic-recipes'; body = b''
-    parts = [('alto', alto.encode('utf-8')), ('image', image), ('params', b'{}')] + ([('pero', json.dumps(pero).encode('utf-8'))] if pero is not None else [])
+    parts = [('alto', alto.encode('utf-8')), ('image', image), ('params', b'{"dump": true}' if dump else b'{}')] + ([('pero', json.dumps(pero).encode('utf-8'))] if pero is not None else [])
     for n, v in parts:
         body += f'--{b}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n'.encode() + v + b'\r\n'
     body += f'--{b}--\r\n'.encode()
@@ -90,6 +97,65 @@ def record_passes(a, pages):
                 alto = finalise_py(a.src, alto, fallback)
         open(f'{orc}/{pid}.final.alto.xml', 'wb').write(alto.encode('utf-8'))
         print('passes recorded', pid, flush=True)
+
+
+MODEL_PASSES = ['read_lines', 'watermark', 'abbr', 'tables', 'describe']  # the chain after layout_fix; each one's model calls are recorded (watermark makes none)
+TOK_MODEL = 'Qwen/Qwen3-VL-8B-Instruct'
+
+
+def pieces(tok, calls):
+    """Per recorded response, the piece list of the passes' loop: cur = decode(ids[:n+1], skip_special_tokens=True); piece = cur[len(prev):]."""
+    out = []
+    for c in calls:
+        ids = [int(t['token'].split(':', 1)[1]) for t in (c['response']['choices'][0].get('logprobs') or {}).get('content') or []]
+        prev, ps = '', []
+        for n in range(len(ids)):
+            cur = tok.decode(ids[:n + 1], skip_special_tokens=True); ps.append(cur[len(prev):]); prev = cur
+        out.append(ps)
+    return out
+
+
+def record_models(a, pages):
+    import record_proxy
+    dest = a.dest or a.out; rec, orc = f'{dest}/recorded', f'{dest}/oracle'
+    os.makedirs(rec, exist_ok=True); os.makedirs(orc, exist_ok=True)
+    proxy = record_proxy.Proxy(a.vllm, rec, a.keep_images)
+    srv = record_proxy.make_server(a.proxy_listen, proxy); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(TOK_MODEL)
+    for c in pages[:a.limit]:
+        pid = pid_of(c)
+        if os.path.exists(f'{orc}/{pid}.final.alto.xml'):
+            continue
+        image = open(f'{a.out}/pages/{pid}.jpg', 'rb').read(); pero = json.load(open(f'{a.out}/recorded/{pid}.pero.json'))
+        alto = open(f'{a.out}/oracle/{pid}.layoutfix.alto.xml', encoding='utf-8', newline='').read(); fallback = []
+        for name in MODEL_PASSES:
+            proxy.set_scope(pid, name)
+            r = post_pass(a.passes, name, pid, alto, image, pero if name == 'read_lines' else None, dump=True)
+            path, _ = proxy.flush(); extra = r['extra']
+            if name == 'read_lines':
+                json.dump(extra.pop('pero_lines'), open(f'{orc}/{pid}.read_lines.pero_lines.json', 'w'), ensure_ascii=False)
+                fallback = extra['pero_fallback_ids']
+            if name == 'tables':
+                open(f'{orc}/{pid}.tables.after_pass.alto.xml', 'wb').write(extra.pop('after_pass').encode('utf-8'))
+            if name == 'describe':
+                json.dump(extra['descriptions'], open(f'{orc}/{pid}.describe.records.json', 'w'), ensure_ascii=False)
+            if name in ('read_lines', 'abbr', 'tables'):
+                json.dump(pieces(tok, json.load(open(path))), open(f'{rec}/{pid}.{name}.pieces.json', 'w'), ensure_ascii=False)
+            json.dump(r, open(f'{rec}/{pid}.pass.{name}.json', 'w'), ensure_ascii=False)
+            alto = r['alto']
+            if name == 'watermark':
+                alto = finalise_py(a.src, alto, fallback)
+        open(f'{orc}/{pid}.final.alto.xml', 'wb').write(alto.encode('utf-8'))   # written last: it marks the page done
+        print('models recorded', pid, flush=True)
+    sizes = {}
+    for d in (rec, orc):
+        for f in os.listdir(d):
+            if f.endswith('.model_calls.json'):
+                b = open(f'{d}/{f}', 'rb').read(); sizes[f] = (len(b), len(gzip.compress(b)))
+    n = len({f.split('.')[0] for f in sizes}) or 1; raw, gz = (sum(v[i] for v in sizes.values()) for i in (0, 1))
+    print(f'model_calls.json: {n} pages, {raw / 1e6:.1f} MB raw, {gz / 1e6:.1f} MB gzipped; for {len(pages)} pages: {raw * len(pages) / n / 1e6:.1f} MB raw, {gz * len(pages) / n / 1e6:.1f} MB gzipped (stop at 15 MB: gzip the files)')
+    srv.shutdown()
 
 
 def finalise_oracle(a, pages):
@@ -200,6 +266,10 @@ def main():
     ap.add_argument('--pero-url', default='http://127.0.0.1:8401/page')
     ap.add_argument('--shipped', help='driver output dir with <pid>.alto.xml (run_bne5.py DRY_PAGES=12 on the pages in selection.json)')
     ap.add_argument('--passes', metavar='URL', help='pass_service base URL: record every pass response and the final oracle (needs layout/PERO fixtures)')
+    ap.add_argument('--models', action='store_true', help='with --passes: chain-record the model calls through the recording proxy (see above)')
+    ap.add_argument('--proxy-listen', default='127.0.0.1:8310'); ap.add_argument('--vllm', default='http://127.0.0.1:8300')
+    ap.add_argument('--dest', help='--models: write the outputs here instead of --out'); ap.add_argument('--limit', type=int, help='--models: only the first N pages')
+    ap.add_argument('--keep-images', help='--models: also write each request PNG here')
     ap.add_argument('--finalise-oracle', action='store_true', help='no services: write oracle/<pid>.finalised.alto.xml from the merged oracle')
     ap.add_argument('--layoutfix', action='store_true', help='record layout_fix tier-2 calls and per-part oracles (needs --layout-url)')
     ap.add_argument('--src-passes', default='services/passes/bne', help='dir holding layout_fix.py / layout_cleanup.py (the copies in this repo)')
@@ -212,6 +282,8 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         if a.layoutfix:
             return record_layoutfix(a, pages)
+        if a.models:
+            return record_models(a, pages)
         return record_passes(a, pages) if a.passes else finalise_oracle(a, pages)
     from alto_layout import merge, to_v4
     for d in ('pages', 'recorded', 'oracle', 'shipped'):

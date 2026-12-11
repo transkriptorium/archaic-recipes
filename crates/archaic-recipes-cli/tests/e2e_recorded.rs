@@ -452,11 +452,22 @@ async fn recorded_pages_match_the_final_oracle() {
         })
         .await
     };
+    // the `vllm` service is the mock; no pass is ported yet, so it must only be configured and reachable
+    let vllm = {
+        let app = archaic_recipes_testkit::mock_vllm(
+            Arc::new(archaic_recipes_testkit::ModelCalls::from_values(vec![])),
+            archaic_recipes_testkit::PixelTol::Exact,
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        url
+    };
     let services = services_yaml(
         &serve(replay("layout")).await,
         &serve(replay("pero")).await,
         &pass,
-    );
+    ) + &format!("vllm: {vllm}\n");
     let d = tmp("recorded");
     let out = d.join("out");
     let (lu, served, misses) = tier2_layout(&rec, &pids).await;

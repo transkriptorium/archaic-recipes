@@ -1,0 +1,20 @@
+[package]
+name = "archaic-recipes-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+archaic-recipes-run = { version = "0.2.0", path = "../archaic-recipes-run" }
+archaic-recipes-transforms = { version = "0.2.0", path = "../archaic-recipes-transforms" }
+axum = "0.8.9"
+base64.workspace = true
+image = { workspace = true, features = ["png"] }
+serde_json.workspace = true
+sha2 = "0.10"
+
+[dev-dependencies]
+reqwest.workspace = true
+tokio.workspace = true

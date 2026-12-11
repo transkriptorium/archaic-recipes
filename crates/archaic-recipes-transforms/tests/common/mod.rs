@@ -1,11 +1,8 @@
 #![allow(dead_code)]
-use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+pub use archaic_recipes_testkit::repo;
 
 /// Raw xmllint error lines; None when xmllint is missing.
 /// The xlink import is rewritten to the vendored xsd/xlink.xsd so validation is offline.
