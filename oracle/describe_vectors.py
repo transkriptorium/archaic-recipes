@@ -32,6 +32,7 @@ DESCS = [
     "Ilustración de Ca-sa Pérez; calle de Atocha, núm. 7.",
     "",
     "sin mayúsculas ni fechas",
+    "El １５ de mayo de 1850 y el ３２ de mayo; ٣ de enero.",
     "X Y; AB; Ñu; ÑANDÚ y el Ñandú.",
 ]
 SRCS = [
@@ -43,7 +44,7 @@ SRCS = [
     "Europa 1 de enero de 1850 Estados Unidos United States Great Britain England Rome",
     "La Plaza de la Cruz; Atocha, num. 7. Casa Perez.",
     "Juana Pedro Smith St. Louis.",
-    "5 de septiembre de 1840 y 7 de septiembre, 3 de enero",
+    "15 de mayo; 5 de septiembre de 1840 y 7 de septiembre, 3 de enero",
 ]
 cases = [{"desc": d, "src": s, "ground": list(map(list, G.ground(d, s))), "ground2": list(map(list, G2.ground2(d, s)))}
          for d, s in itertools.product(DESCS, SRCS)]

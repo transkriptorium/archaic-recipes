@@ -35,9 +35,11 @@ Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one reco
 
 ## Recorded fixtures
 
-`oracle/record_fixtures.py --passes <pass service URL>` records each pass response per fixture page and the Python final ALTO. `crates/archaic-recipes-cli/tests/e2e_recorded.rs` replays them and compares byte for byte. It skips with a message until those files exist.
+`oracle/record_fixtures.py --passes <pass service URL>` records each pass response per fixture page and the Python final ALTO. `crates/archaic-recipes-cli/tests/e2e_recorded.rs` replays the layout and PERO responses and the model server's recorded calls, runs every transform for real, and compares the final ALTO with the Python's: exactly equal outside table cells, within pinned ceilings (45 cells, 12 px) inside them, and the descriptions with `seconds` and `generated_at` masked. It skips with a message until those files exist.
 
-## Environment of the pass service
+## Environment of the pass service (legacy, removed in 0.3.0)
+
+No recipe node uses the pass service any more; this section stays until the Python passes are deleted.
 
 `services/pass_service.py` needs `PRINTAIC_ROOT` (data root; `models/hf` and `bne/` under it; the service exits without it). It passes its environment on to the pass scripts and defaults `HOME` to `$PRINTAIC_ROOT/home` and `HF_HOME` to `$PRINTAIC_ROOT/models/hf`.
 

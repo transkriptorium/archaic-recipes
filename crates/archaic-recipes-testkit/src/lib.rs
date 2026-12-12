@@ -330,7 +330,7 @@ pub fn mock_vllm(calls: Arc<ModelCalls>, tol: PixelTol) -> Router {
             }),
         )
         // a crop is a PNG of several MB
-        .layer(axum::extract::DefaultBodyLimit::disable())
+        .layer(axum::extract::DefaultBodyLimit::max(64 << 20))
 }
 
 // ---- two table-pass ALTO compared the way the tolerance gate allows (see tests/parity_tables.rs)
@@ -381,15 +381,29 @@ pub fn compare_table_cells(got: &str, want: &str) -> (usize, i64, usize) {
     let (a, b) = (tokens(got), tokens(want));
     assert_eq!(a.len(), b.len(), "the two ALTO have different structure");
     let (mut cells, mut worst) = (std::collections::BTreeSet::new(), 0);
-    let mut cell = String::new();
     let mut far = 0usize;
+    // the open TextBlocks, each with the id of the table_cell it is (None for any other block)
+    let mut open: Vec<Option<String>> = vec![];
     for (x, y) in a.iter().zip(&b) {
-        if x.starts_with("TextBlock") && attr(x, "TYPE") == Some("table_cell") {
-            cell = attr(x, "ID").unwrap().to_string();
+        if x.starts_with("TextBlock") {
+            let is_cell = attr(x, "TYPE") == Some("table_cell");
+            let cell = is_cell.then(|| attr(x, "ID").unwrap().to_string());
+            if !x.split('>').next().unwrap().ends_with('/') {
+                open.push(cell);
+            } else if is_cell {
+                open.push(cell);
+                open.pop();
+            }
+        }
+        // the table_cell the element belongs to: a cell's own start tag is inside it, its end tag is not yet popped
+        let cell = open.iter().rev().find_map(|c| c.clone());
+        if x.starts_with("/TextBlock") {
+            open.pop();
         }
         if x == y {
             continue;
         }
+        let cell = cell.unwrap_or_else(|| panic!("differs outside a table cell: {x:?} vs {y:?}"));
         if x.starts_with("Polygon POINTS") {
             let (p, q) = (points(x), points(y));
             let d = if p.len() == q.len() {
@@ -430,7 +444,7 @@ pub fn compare_table_cells(got: &str, want: &str) -> (usize, i64, usize) {
                 }
             }
         }
-        cells.insert(cell.clone());
+        cells.insert(cell);
     }
     (cells.len(), worst, far)
 }

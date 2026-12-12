@@ -1,7 +1,6 @@
 //! Port of `grounding.py` and `grounding2.py` (the post-generation grounding filter of the describe pass): capitalised names and dates of a
 //! description, fold-matched against the text the model was given. Flags only; the description is never changed.
-//! shortcut: `\d` and `\w` follow the regex crate's Unicode classes, and `int()` of a non-ASCII digit is not accepted (the match is skipped);
-//! revisit if a description ever carries such digits.
+//! shortcut: `\d` and `\w` follow the regex crate's Unicode classes, which may differ from Python's on exotic characters.
 use crate::read_lines::{fold, split_ws};
 use regex::Regex;
 use std::collections::{BTreeSet, HashSet};
@@ -135,11 +134,31 @@ pub fn date_es(iso: &str) -> String {
     }
 }
 
+/// The value of a non-ASCII Unicode decimal digit (category Nd): the digits come in runs of ten starting at a zero.
+fn digit(c: char) -> Option<u32> {
+    use unicode_general_category::{GeneralCategory::DecimalNumber, get_general_category};
+    let nd = |u: u32| char::from_u32(u).is_some_and(|c| get_general_category(c) == DecimalNumber);
+    let mut start = c as u32;
+    nd(start).then(|| {
+        while start > 0 && nd(start - 1) {
+            start -= 1;
+        }
+        (c as u32 - start) % 10
+    })
+}
+
 /// The date half shared by both versions: (ungrounded, impossible) additions for the dates of `desc`.
 fn dates(desc: &str, f: &str, ung: &mut Vec<String>, imp: &mut Vec<String>) {
     for m in DATE.captures_iter(desc) {
         if let Some(day) = m.get(1) {
-            let (Ok(d), mes) = (day.as_str().parse::<u32>(), m[2].to_lowercase()) else {
+            // `int()` reads any Unicode decimal digit
+            let ascii: String = day
+                .as_str()
+                .chars()
+                .filter_map(|c| c.to_digit(10).or_else(|| digit(c)))
+                .map(|d| char::from(b'0' + d as u8))
+                .collect();
+            let (Ok(d), mes) = (ascii.parse::<u32>(), m[2].to_lowercase()) else {
                 continue;
             };
             let all = m[0].to_string();

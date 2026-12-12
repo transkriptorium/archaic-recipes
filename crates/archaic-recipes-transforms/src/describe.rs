@@ -96,7 +96,8 @@ fn bbox(e: &El) -> Result<[i64; 4], TransformError> {
     let n = |k: &str| {
         e.get(k)
             .and_then(|v| v.trim().parse::<f64>().ok())
-            .filter(|f| f.is_finite())
+            // 2^29 keeps every sum and square of the box arithmetic in i64
+            .filter(|f| f.abs() < f64::from(1 << 29))
             .map(|f| f as i64)
             .ok_or_else(|| TransformError::Input(format!("{} lacks a numeric {k}", e.name)))
     };
@@ -276,7 +277,7 @@ pub fn describe(
     chat: &dyn ChatClient,
     p: &DescribeParams,
 ) -> Result<(String, Vec<Value>, Value), TransformError> {
-    let max_px = (p.max_len as u64 - 4096) * 1024;
+    let max_px = (p.max_len as u64).saturating_sub(4096) * 1024;
     let mut pg = Page::default();
     walk(&parse(alto)?, &mut pg)?;
     // the service's key: a file name, so anything but [A-Za-z0-9._-] becomes `_`
