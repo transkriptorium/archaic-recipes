@@ -1,15 +1,15 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["opencv-python-headless==4.13.0.92", "numpy==2.4.4", "pillow==12.3.0", "lxml"]
+# dependencies = ["opencv-python-headless==5.0.0.93", "numpy==2.3.5", "pillow==13.0.0", "lxml"]
 # ///
 """Reproducible Python oracle for the whole tables pass (table_pass.py then table_comillas.py), CPU only, run locally.
 
   uv run oracle/tables_cases.py     # writes fixtures/bne/oracle/<pid>.tables.reproducible.{alto.xml,stats.json}, tables_cases.json, tables_page.png
 
-Run with Python 3.13, opencv-python-headless 4.13.0.92, numpy 2.4.4, pillow 12.3.0. The recording in recorded/<pid>.pass.tables.json comes from a
-host whose numpy/BLAS differs: on p0016 its seams sit up to 2 px from this run (nothing in the local stack moves it), so it is kept as evidence and
-this run is the oracle the Rust output must equal byte for byte on Pillow's pixels.
+Run with Python 3.12, opencv-python-headless 5.0.0.93, numpy 2.3.5, pillow 13.0.0: the stack the production table pass runs on. On it the
+run reproduces the recording in recorded/<pid>.pass.tables.json byte for byte (OpenCV 5.0 rounds exact ties to even in uint8 bilinear and
+nearest interpolation; 4.x did not). The Rust output must equal both byte for byte on Pillow's pixels.
 
 table_pass.py runs as it is with vLLM, its client and pyarrow stubbed: the "model" answers the Qwen column-prior calls from the recorded replies
 (or from a table, for the hand-made pages). Also: the table_comillas.py cases (small hand-made cell pages) and the hand-made page whose block

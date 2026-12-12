@@ -27,3 +27,6 @@ team, licensed under Apache-2.0, https://huggingface.co/Qwen/Qwen3-VL-8B-Instruc
 makes it: the BPE vocabulary is cut to the 2,449 token ids the recorded answers use, the merges and added tokens are dropped (the end-of-turn
 token becomes an empty vocabulary entry), the byte-level decoder is kept. It decodes those ids to the same pieces as the full tokenizer
 (`tests/tokenizer.rs`); encoding with it is meaningless and any other id is an error in `QwenPieces`. The full 11 MB file is not committed.
+
+`live/`: one more page of the same kind (`medicina__abb86aa1-4d64-4c5a-a256-f1c5f380ea27__p0019`, a table page of the same dataset and filter) from a live run of the table pass on the production stack: its JPEG, the tables input ALTO, the ALTO the pass shipped, the recorded column-prior reply
+(`.prior.json`) and `.tables.png` (Pillow's decode with everything outside the table frames blacked out). `oracle/live_fixture.py` builds them.

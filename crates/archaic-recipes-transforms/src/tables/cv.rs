@@ -1,4 +1,4 @@
-//! The OpenCV primitives the table pass uses, in pure Rust, matching OpenCV 4.13 (x86-64 wheel, AVX2 and FMA3 dispatch).
+//! The OpenCV primitives the table pass uses, in pure Rust, matching OpenCV 5.0.0.93 (x86-64 wheel, AVX2 and FMA3 dispatch).
 //! Each function names the OpenCV function it mirrors; the arithmetic follows the C++ (modules/imgproc) step for step,
 //! because the pass thresholds on the results and a one-bit difference moves a rule or a word box.
 use crate::TransformError;
@@ -387,39 +387,56 @@ pub fn invert_affine(m: &[[f64; 3]; 2]) -> [[f64; 3]; 2] {
     [[a11, a12, b1], [a21, a22, b2]]
 }
 
-/// `saturate_cast<int>(double)`: round half to even.
-fn sat_i32(v: f64) -> i32 {
-    v.round_ties_even().clamp(i32::MIN as f64, i32::MAX as f64) as i32
+/// The inverse of the forward matrix as OpenCV 5.0's float warp kernels read it: inverted in double, then narrowed to f32.
+fn inverse_f32(m: &[[f64; 3]; 2]) -> [f32; 6] {
+    let im = invert_affine(m);
+    [
+        im[0][0] as f32,
+        im[0][1] as f32,
+        im[0][2] as f32,
+        im[1][0] as f32,
+        im[1][1] as f32,
+        im[1][2] as f32,
+    ]
 }
 
-/// `cv2.warpAffine(src, m, (w, h), flags=INTER_NEAREST)` (forward matrix, border value 0): the fixed-point `AB` form with 10 bits.
+/// Source position of destination pixel `(x, y)` in OpenCV 5.0's affine kernels (float, matrix narrowed to f32): the first `body` pixels
+/// of a row run the vector path (`fma(M0, x, y*M1 + M2)`), the rest the scalar tail (`fma(x, M0, y*M1) + M2`, as the AVX2 build contracts it).
+fn affine_pos(im: &[f32; 6], x: usize, y: usize, body: usize) -> (f32, f32) {
+    let (xf, yf) = (x as f32, y as f32);
+    if x < body {
+        (
+            im[0].mul_add(xf, yf * im[1] + im[2]),
+            im[3].mul_add(xf, yf * im[4] + im[5]),
+        )
+    } else {
+        (
+            xf.mul_add(im[0], yf * im[1]) + im[2],
+            xf.mul_add(im[3], yf * im[4]) + im[5],
+        )
+    }
+}
+
+/// Pixels per vector step in OpenCV 5.0's warp kernels (two AVX2 float registers); a row's last `w % UF` pixels take the scalar tail.
+const UF: usize = 16;
+
+/// `cv2.warpAffine(src, m, (w, h), flags=INTER_NEAREST)` (forward matrix, border value 0), OpenCV 5.0: float positions, rounded to
+/// even (`v_round`), no fixed point.
 pub fn warp_affine_nearest<T: Copy + Default>(
     src: &Img<T>,
     m: &[[f64; 3]; 2],
     w: usize,
     h: usize,
 ) -> Img<T> {
-    const AB_BITS: i32 = 10;
-    const AB_SCALE: f64 = (1 << AB_BITS) as f64;
-    let im = invert_affine(m);
-    let round_delta = (1 << AB_BITS) / 2;
-    let adelta: Vec<i32> = (0..w)
-        .map(|x| sat_i32(im[0][0] * x as f64 * AB_SCALE))
-        .collect();
-    let bdelta: Vec<i32> = (0..w)
-        .map(|x| sat_i32(im[1][0] * x as f64 * AB_SCALE))
-        .collect();
+    let im = inverse_f32(m);
+    let body = w / UF * UF;
     let mut out = Img::new(w, h);
     for y in 0..h {
-        let x0 = sat_i32((im[0][1] * y as f64 + im[0][2]) * AB_SCALE).wrapping_add(round_delta);
-        let y0 = sat_i32((im[1][1] * y as f64 + im[1][2]) * AB_SCALE).wrapping_add(round_delta);
         for x in 0..w {
-            let sx =
-                i32::from(((x0.wrapping_add(adelta[x])) >> AB_BITS).clamp(-32768, 32767) as i16);
-            let sy =
-                i32::from(((y0.wrapping_add(bdelta[x])) >> AB_BITS).clamp(-32768, 32767) as i16);
-            if sx >= 0 && (sx as usize) < src.w && sy >= 0 && (sy as usize) < src.h {
-                out.d[y * w + x] = src.d[sy as usize * src.w + sx as usize];
+            let (sx, sy) = affine_pos(&im, x, y, body);
+            let (ix, iy) = (sx.round_ties_even(), sy.round_ties_even());
+            if ix >= 0.0 && iy >= 0.0 && ix < src.w as f32 && iy < src.h as f32 {
+                out.d[y * w + x] = src.d[iy as usize * src.w + ix as usize];
             }
         }
     }
@@ -526,8 +543,8 @@ pub fn resize_area(p: &Plane, dw: usize, dh: usize) -> Result<Plane, TransformEr
 
 // ---- remap, INTER_LINEAR on float32 ----
 
-/// `cv2.remap(src, map_x, map_y, INTER_LINEAR)` on a float32 plane with float maps and the default constant border 0: the maps are
-/// quantised to 1/32 pixel, the weights come from OpenCV's float table.
+/// `cv2.remap(src, map_x, map_y, INTER_LINEAR)` on a float32 plane with float maps and the default constant border 0, OpenCV 5.0: the
+/// float bilinear step with fused multiply-adds (`fma(fx, p01 - p00, p00)`, then along y), no rounding.
 pub fn remap_linear_f32(
     src: &Img<f32>,
     map_x: &[f32],
@@ -535,22 +552,13 @@ pub fn remap_linear_f32(
     w: usize,
     h: usize,
 ) -> Img<f32> {
-    let tab1: Vec<[f32; 2]> = (0..32)
-        .map(|i| {
-            let x = i as f32 * (1f32 / 32f32);
-            [1f32 - x, x]
-        })
-        .collect();
     let mut out = Img::new(w, h);
     let (sw, sh) = (src.w as i64, src.h as i64);
     for i in 0..w * h {
-        let sx = (map_x[i] * 32f32).round_ties_even() as i32;
-        let sy = (map_y[i] * 32f32).round_ties_even() as i32;
-        let (fx, fy) = ((sx & 31) as usize, (sy & 31) as usize);
-        let (x0, y0) = (i64::from((sx >> 5) as i16), i64::from((sy >> 5) as i16));
-        if x0 >= sw || x0 + 1 < 0 || y0 >= sh || y0 + 1 < 0 {
-            continue;
-        }
+        let (sx, sy) = (map_x[i], map_y[i]);
+        let (fx0, fy0) = (sx.floor(), sy.floor());
+        let (fx, fy) = (sx - fx0, sy - fy0);
+        let (x0, y0) = (fx0.clamp(-1e9, 1e9) as i64, fy0.clamp(-1e9, 1e9) as i64);
         let px = |x: i64, y: i64| {
             if x >= 0 && y >= 0 && x < sw && y < sh {
                 src.d[(y * sw + x) as usize]
@@ -558,83 +566,56 @@ pub fn remap_linear_f32(
                 0.0
             }
         };
-        let wt = [
-            tab1[fy][0] * tab1[fx][0],
-            tab1[fy][0] * tab1[fx][1],
-            tab1[fy][1] * tab1[fx][0],
-            tab1[fy][1] * tab1[fx][1],
-        ];
-        out.d[i] = px(x0, y0) * wt[0]
-            + px(x0 + 1, y0) * wt[1]
-            + px(x0, y0 + 1) * wt[2]
-            + px(x0 + 1, y0 + 1) * wt[3];
+        let v0 = fx.mul_add(px(x0 + 1, y0) - px(x0, y0), px(x0, y0));
+        let v1 = fx.mul_add(px(x0 + 1, y0 + 1) - px(x0, y0 + 1), px(x0, y0 + 1));
+        out.d[i] = fy.mul_add(v1 - v0, v0);
     }
     out
 }
 
 // ---- uint8 bilinear: warpAffine and remap, INTER_LINEAR, BORDER_REPLICATE ----
 
-/// OpenCV's 8-bit bilinear step for one sample: `fx`, `fy` are the 5-bit fractions of the position. The weight table is
-/// `(32 - fx) * (32 - fy) * 32` and its three kin (OpenCV corrects the one-off at fx = fy = 0 back to a sum of 32768), and the sum is
-/// rounded back with `(v + 2^14) >> 15`.
-fn bilinear_u8(s: [[u8; 2]; 2], fx: i32, fy: i32) -> u8 {
-    let (gx, gy) = (32 - fx, 32 - fy);
-    let v = (i32::from(s[0][0]) * gx * gy
-        + i32::from(s[0][1]) * fx * gy
-        + i32::from(s[1][0]) * gx * fy
-        + i32::from(s[1][1]) * fx * fy)
-        * 32;
-    ((v + (1 << 14)) >> 15) as u8
-}
-
-/// The four neighbours of `(x0, y0)` with the border replicated.
-fn replicate4(src: &Plane, x0: i32, y0: i32) -> [[u8; 2]; 2] {
-    let at = |x: i32, y: i32| {
-        let x = x.clamp(0, src.w as i32 - 1) as usize;
-        let y = y.clamp(0, src.h as i32 - 1) as usize;
-        src.d[y * src.w + x]
+/// OpenCV 5.0's bilinear step for one sample in float: `v0 = fma(fx, p01 - p00, p00)`, likewise `v1`, then `fma(fy, v1 - v0, v0)`,
+/// rounded to even and saturated (`saturate_cast<uchar>`); replaces the 4.x 1/32-pixel fixed-point table.
+fn bilinear_u8(src: &Plane, sx: f32, sy: f32) -> u8 {
+    let (fx0, fy0) = (sx.floor(), sy.floor());
+    let (fx, fy) = (sx - fx0, sy - fy0);
+    let (x0, y0) = (fx0.clamp(-1e9, 1e9) as i64, fy0.clamp(-1e9, 1e9) as i64);
+    let at = |x: i64, y: i64| {
+        let x = x.clamp(0, src.w as i64 - 1) as usize;
+        let y = y.clamp(0, src.h as i64 - 1) as usize;
+        f32::from(src.d[y * src.w + x])
     };
-    [
-        [at(x0, y0), at(x0 + 1, y0)],
-        [at(x0, y0 + 1), at(x0 + 1, y0 + 1)],
-    ]
+    let (p00, p01, p10, p11) = (
+        at(x0, y0),
+        at(x0 + 1, y0),
+        at(x0, y0 + 1),
+        at(x0 + 1, y0 + 1),
+    );
+    let v0 = fx.mul_add(p01 - p00, p00);
+    let v1 = fx.mul_add(p11 - p10, p10);
+    fy.mul_add(v1 - v0, v0).round_ties_even().clamp(0.0, 255.0) as u8
 }
 
-/// `cv2.warpAffine(src, m, (w, h), flags=INTER_LINEAR, borderMode=BORDER_REPLICATE)` on a uint8 plane (forward matrix): the fixed-point `AB`
-/// form with 10 bits, positions kept to 1/32 pixel.
+/// `cv2.warpAffine(src, m, (w, h), flags=INTER_LINEAR, borderMode=BORDER_REPLICATE)` on a uint8 plane (forward matrix), OpenCV 5.0.
 pub fn warp_affine_linear_replicate(src: &Plane, m: &[[f64; 3]; 2], w: usize, h: usize) -> Plane {
-    const AB_BITS: i32 = 10;
-    const INTER_BITS: i32 = 5;
-    const AB_SCALE: f64 = (1 << AB_BITS) as f64;
-    let im = invert_affine(m);
-    let round_delta = (1 << AB_BITS) / (1 << INTER_BITS) / 2;
-    let adelta: Vec<i32> = (0..w)
-        .map(|x| sat_i32(im[0][0] * x as f64 * AB_SCALE))
-        .collect();
-    let bdelta: Vec<i32> = (0..w)
-        .map(|x| sat_i32(im[1][0] * x as f64 * AB_SCALE))
-        .collect();
+    let im = inverse_f32(m);
+    let body = w / UF * UF;
     let mut out = Img::new(w, h);
     if src.w == 0 || src.h == 0 {
         return out;
     }
     for y in 0..h {
-        let x0 = sat_i32((im[0][1] * y as f64 + im[0][2]) * AB_SCALE).wrapping_add(round_delta);
-        let y0 = sat_i32((im[1][1] * y as f64 + im[1][2]) * AB_SCALE).wrapping_add(round_delta);
         for x in 0..w {
-            let sx = x0.wrapping_add(adelta[x]) >> (AB_BITS - INTER_BITS);
-            let sy = y0.wrapping_add(bdelta[x]) >> (AB_BITS - INTER_BITS);
-            let (ix, iy) = (
-                i32::from((sx >> INTER_BITS).clamp(-32768, 32767) as i16),
-                i32::from((sy >> INTER_BITS).clamp(-32768, 32767) as i16),
-            );
-            out.d[y * w + x] = bilinear_u8(replicate4(src, ix, iy), sx & 31, sy & 31);
+            let (sx, sy) = affine_pos(&im, x, y, body);
+            out.d[y * w + x] = bilinear_u8(src, sx, sy);
         }
     }
     out
 }
 
-/// `cv2.remap(src, map_x, map_y, INTER_LINEAR, borderMode=BORDER_REPLICATE)` on one uint8 channel with float maps (`w` x `h`, row-major).
+/// `cv2.remap(src, map_x, map_y, INTER_LINEAR, borderMode=BORDER_REPLICATE)` on one uint8 channel with float maps (`w` x `h`, row-major),
+/// OpenCV 5.0.
 pub fn remap_linear_replicate_u8(
     src: &Plane,
     map_x: &[f32],
@@ -647,13 +628,7 @@ pub fn remap_linear_replicate_u8(
         return out;
     }
     for i in 0..w * h {
-        let sx = (map_x[i] * 32f32).round_ties_even() as i32;
-        let sy = (map_y[i] * 32f32).round_ties_even() as i32;
-        let (ix, iy) = (
-            i32::from((sx >> 5).clamp(-32768, 32767) as i16),
-            i32::from((sy >> 5).clamp(-32768, 32767) as i16),
-        );
-        out.d[i] = bilinear_u8(replicate4(src, ix, iy), sx & 31, sy & 31);
+        out.d[i] = bilinear_u8(src, map_x[i], map_y[i]);
     }
     out
 }

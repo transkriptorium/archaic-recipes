@@ -1,4 +1,4 @@
-//! The tables::cv primitives against OpenCV 4.13 (fixtures/bne/oracle/cv_vectors.json, from oracle/cvvec.py).
+//! The tables::cv primitives against OpenCV 5.0.0.93 (fixtures/bne/oracle/cv_vectors.json, from oracle/cvvec.py).
 use archaic_recipes_transforms::tables::cv::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -313,5 +313,29 @@ fn component_label_order_matches_opencv() {
             .map(|b| (u(&b[0], ""), u(&b[1], ""), u(&b[2], ""), u(&b[3], "")))
             .collect();
         assert_eq!(got, want, "{}x{}", c["w"], c["h"]);
+    }
+}
+
+/// Exact ties (half and quarter pixel positions): OpenCV 5.0 rounds them to even, 4.x rounded them up.
+#[test]
+fn exact_ties_round_to_even_like_opencv_5() {
+    let f32s = |v: &Value| -> Vec<f32> {
+        unhex(v)
+            .chunks(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .collect()
+    };
+    for c in vectors()["ties"].as_array().unwrap() {
+        let (w, h) = (u(c, "w"), u(c, "h"));
+        let what = format!("{} {}", c["kind"], c["name"]);
+        let got = match c["kind"].as_str().unwrap() {
+            "remap" => {
+                let ow = u(c, "ow");
+                remap_linear_replicate_u8(&plane(c), &f32s(&c["mx"]), &f32s(&c["my"]), ow, 1).d
+            }
+            "warp_lin" => warp_affine_linear_replicate(&plane(c), &matrix(&c["m"]), w, h).d,
+            _ => warp_affine_nearest(&plane(c), &matrix(&c["m"]), w, h).d,
+        };
+        same(&got, &c["out"], &what);
     }
 }

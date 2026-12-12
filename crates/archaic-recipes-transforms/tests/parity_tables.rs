@@ -1,8 +1,9 @@
-//! The whole tables pass against the Python.
+//! The whole tables pass against the Python, on the stack production runs (OpenCV 5.0.0.93).
 //! Exact gate: on Pillow's pixels (oracle/tables_page.png, the table frames of the one page with tables) the ALTO and the stats equal the
-//! reproducible run of table_pass.py + table_comillas.py (oracle/tables_cases.py), byte for byte.
-//! Tolerance gate: on this stack's own JPEG decode, against the original GPU-host recording (recorded/<pid>.pass.tables.json), everything
-//! is equal but the cell polygons (seams of the dewarped frame), which stay within 2 px; the counts of what moved are pinned as ceilings.
+//! original recording (recorded/<pid>.pass.tables.json) byte for byte, and so does the reproducible run of table_pass.py + table_comillas.py
+//! (oracle/tables_cases.py) that stands in for it.
+//! Tolerance gate: on this stack's own JPEG decode, against the same recording, everything is equal but the cell polygons (seams of the
+//! dewarped frame); the counts of what moved are pinned as ceilings at the observed values.
 use archaic_recipes_testkit::{
     ModelCalls, PixelTol, ReplayChat, compare_table_cells as compare_cells, image, pids, read,
 };
@@ -30,7 +31,7 @@ fn without_wall(mut v: Value) -> Value {
     v
 }
 
-const FAR_CEILING: usize = 65;
+const FAR_CEILING: usize = 12;
 
 fn page_with_tables(pid: &str) -> bool {
     pid.ends_with("p0016")
@@ -54,21 +55,33 @@ fn exact_on_pillow_pixels() {
         )
         .unwrap();
         chat.done();
+        let rec: Value =
+            serde_json::from_str(&read(&format!("recorded/{pid}.pass.tables.json"))).unwrap();
         let want = read(&format!("oracle/{pid}.tables.reproducible.alto.xml"));
         assert!(
             alto == want,
             "{pid}: ALTO differs from the reproducible run"
         );
+        assert!(
+            alto == rec["alto"].as_str().unwrap(),
+            "{pid}: ALTO differs from the recording"
+        );
         let want: Value = serde_json::from_str(&read(&format!(
             "oracle/{pid}.tables.reproducible.stats.json"
         )))
         .unwrap();
-        assert_eq!(without_wall(Value::Object(st.0)), want, "{pid}: stats");
+        let st = without_wall(Value::Object(st.0));
+        assert_eq!(st, want, "{pid}: stats");
+        assert_eq!(
+            st,
+            without_wall(rec["stats"].clone()),
+            "{pid}: stats vs recording"
+        );
     }
 }
 
 #[test]
-fn own_decode_stays_within_two_pixels_of_the_recording() {
+fn own_decode_stays_close_to_the_recording() {
     let (mut cells, mut worst, mut far) = (0, 0, 0);
     for pid in pids() {
         let want: Value =
@@ -91,37 +104,44 @@ fn own_decode_stays_within_two_pixels_of_the_recording() {
             without_wall(Value::Object(st.0)),
             without_wall(want["stats"].clone()),
         );
-        for k in exp.as_object().unwrap().keys() {
-            if k != "words_outside_cell" {
-                assert_eq!(got[k], exp[k], "{pid}: stats.{k}");
-            }
-        }
-        // the count of words outside their cell follows the polygons: it moves by a few words, no more
-        for k in [
-            "text_outside",
-            "interlocking",
-            "nontext_crossing",
-            "text_words",
-        ] {
-            let (g, e) = (
-                got["words_outside_cell"][k].as_i64().unwrap(),
-                exp["words_outside_cell"][k].as_i64().unwrap(),
-            );
-            assert!(
-                (g - e).abs() <= 6,
-                "{pid}: words_outside_cell.{k} {g} vs {e}"
-            );
-        }
+        assert_eq!(got, exp, "{pid}: stats");
     }
-    // observed on p0016: 39 of 508 cells, 11 px at the worst seam point; the recording host's own seams sit 2 px from the reproducible run
-    assert!(cells <= 45, "{cells} cells moved (observed 39)");
+    // observed on p0016: 11 of 508 cells, 4 px at the worst seam point, 12 points beyond 2 px
+    assert!(cells <= 11, "{cells} cells moved (observed 11)");
     assert!(
-        worst <= 12,
-        "a polygon point moved by {worst} px (observed 11)"
+        worst <= 4,
+        "a polygon point moved by {worst} px (observed 4)"
     );
     assert!(
         far <= FAR_CEILING,
         "{far} polygon points moved by more than 2 px"
+    );
+}
+
+const LIVE: &str = "medicina__abb86aa1-4d64-4c5a-a256-f1c5f380ea27__p0019";
+
+/// A page of a live run (fixtures/bne/live): the ALTO the production pass shipped, byte for byte, from its input ALTO, its recorded
+/// column-prior reply and Pillow's pixels. Its seam sat on an exact tie that OpenCV 4.x rounded the other way (one table row more).
+#[test]
+fn live_page_equals_the_shipped_output() {
+    let prior: Value = serde_json::from_str(&read(&format!("live/{LIVE}.prior.json"))).unwrap();
+    let chat = Fixed(
+        prior["text"].as_str().unwrap().to_string(),
+        prior["prompt_tokens"].as_u64().unwrap(),
+    );
+    let img = ::image::open(archaic_recipes_testkit::bne().join(format!("live/{LIVE}.tables.png")))
+        .unwrap();
+    let (alto, _) = tables(
+        &read(&format!("live/{LIVE}.input.alto.xml")),
+        &|| Ok(img.clone()),
+        LIVE,
+        &chat,
+        &TablesParams::default(),
+    )
+    .unwrap();
+    assert!(
+        alto == read(&format!("live/{LIVE}.output.alto.xml")),
+        "ALTO differs from the shipped output"
     );
 }
 
@@ -135,8 +155,8 @@ impl ChatClient for Down {
     }
 }
 
-/// Answers every request with the same JSON, 7 prompt tokens.
-struct Fixed(String);
+/// Answers every request with the same JSON and prompt token count.
+struct Fixed(String, u64);
 impl ChatClient for Fixed {
     fn chat_many(&self, reqs: &[ChatRequest]) -> Vec<Result<ChatReply, String>> {
         reqs.iter()
@@ -146,7 +166,7 @@ impl ChatClient for Fixed {
                     token_ids: vec![],
                     logprobs: vec![],
                     finish_reason: None,
-                    prompt_tokens: 7,
+                    prompt_tokens: self.1,
                 })
             })
             .collect()
@@ -210,7 +230,7 @@ fn a_single_column_table_stays_plain_lines_and_is_counted() {
             input,
             &|| Ok(img.clone()),
             "p__u__p0001",
-            &Fixed(answer),
+            &Fixed(answer, 7),
             &TablesParams::default(),
         )
         .unwrap();
@@ -293,7 +313,7 @@ fn hand_made_pages_match_the_python() {
             case["input"].as_str().unwrap(),
             &|| Ok(img.clone()),
             "p__u__p0001",
-            &Fixed(answer),
+            &Fixed(answer, 7),
             &TablesParams::default(),
         )
         .unwrap();

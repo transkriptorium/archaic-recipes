@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pillow==12.3.0", "lxml"]
+# dependencies = ["pillow==13.0.0", "lxml"]
 # ///
 """Reproducible Python oracle for the describe transform on hand-made pages (CPU only, run locally).
 

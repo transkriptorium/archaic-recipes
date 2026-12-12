@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["opencv-python-headless==4.13.0.92", "numpy==2.4.4", "pillow==12.3.0"]
+# dependencies = ["opencv-python-headless==5.0.0.93", "numpy==2.3.5", "pillow==13.0.0"]
 # ///
 """OpenCV oracle for tables::cv of archaic-recipes-transforms (CPU only, run locally).
 
@@ -10,7 +10,8 @@
 Seeded inputs and OpenCV's outputs (sha256 plus the first 64 bytes) for adaptiveThreshold (Gaussian, THRESH_BINARY_INV),
 morphologyEx OPEN/CLOSE, erode, dilate (rectangular all-ones kernels, odd and even), getRotationMatrix2D, warpAffine
 (INTER_NEAREST, border 0), resize (INTER_AREA) and getGaussianKernel(CV_32F). The wheel's OpenCV version is recorded.
-The table pass ran in a vLLM venv whose OpenCV pin is not in this repository; 4.11 and 4.13 give the same vectors.
+The target is OpenCV 5.0.0.93 (Python 3.12), the stack the production table pass runs on: its uint8 bilinear and nearest warps are
+float kernels, so exact ties round to even where 4.x rounded them up; the "ties" vectors pin that.
 """
 import hashlib, json, pathlib, struct
 import cv2
@@ -155,6 +156,21 @@ def main():
         mx = gx if kind == "y" else (gx + rng.uniform(-sc, sc, (h, w))).astype(np.float32)
         v["remap_u8"].append({"w": w, "h": h, "src": hexs(src), "mx": hexs(mx), "my": hexs(my),
                               "out": dig(cv2.remap(src, mx, my, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))})
+    # exact ties: half-pixel and quarter-pixel positions on small uint8 planes (OpenCV 5.0 rounds the results and nearest coordinates to even)
+    v["ties"] = []
+    s4 = np.array([[0, 10, 20, 30], [40, 50, 60, 70], [80, 90, 100, 110], [120, 130, 140, 150]], np.uint8)
+    s6 = np.array([[1, 2, 3, 4, 5, 6]], np.uint8).repeat(2, 0)
+    for name, src, mxv in [("half", s6, [0.5, 1.5, 2.5, 3.5, 4.5]), ("quarter", s4, [0.25, 1.5, 2.75]), ("edge", s6, [-0.5, 4.5, 5.5, 6.5])]:
+        mx = np.array([mxv], np.float32)
+        my = np.zeros_like(mx)
+        v["ties"].append({"kind": "remap", "name": name, "w": src.shape[1], "h": src.shape[0], "ow": mx.shape[1], "src": hexs(src),
+                          "mx": hexs(mx), "my": hexs(my),
+                          "out": dig(cv2.remap(src, mx, my, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))})
+    for t in (0.25, 0.3, 0.5, 0.75, -0.5, 1.5):
+        m = np.array([[1, 0, t], [0, 1, t]], np.float64)
+        for kind, fl, kw in [("warp_lin", cv2.INTER_LINEAR, {"borderMode": cv2.BORDER_REPLICATE}), ("warp_nn", cv2.INTER_NEAREST, {})]:
+            v["ties"].append({"kind": kind, "name": f"shift{t}", "w": 4, "h": 4, "src": hexs(s4), "m": [bits(x) for x in m.ravel()],
+                              "out": dig(cv2.warpAffine(s4, m, (4, 4), flags=fl, **kw))})
     # connectedComponentsWithStats (8-connectivity) bounding boxes in OpenCV's label order, incl. equal components on one block row
     v["cc"] = []
     def cc_case(img):

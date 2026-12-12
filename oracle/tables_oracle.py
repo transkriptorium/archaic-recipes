@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["opencv-python-headless==4.13.0.92", "numpy==2.4.4", "pillow==12.3.0", "lxml"]
+# dependencies = ["opencv-python-headless==5.0.0.93", "numpy==2.3.5", "pillow==13.0.0", "lxml"]
 # ///
 """Python oracle for the grid stage of the table pass (tables::{prep,geom} of archaic-recipes-transforms). CPU only, local.
 
