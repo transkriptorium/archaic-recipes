@@ -21,7 +21,7 @@ Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one reco
 
 `table_pass.py` imports `gipu/sauvola` in a branch the BNE recipe never takes (`TABLE_SAUVOLA`, off by default); that module is not shipped.
 
-`services.example.yaml` maps each service node to a base URL. The remaining pass (`describe`) has one URL. The model servers (layout, PERO, TATR) and `supervise.sh` are in `services/models/`.
+`services.example.yaml` maps each service node to a base URL. The remaining pass (`describe`) has one URL. The model servers (layout and PERO) and `supervise.sh` are in `services/models/`.
 
 ## Behaviour on odd pages
 
@@ -43,7 +43,6 @@ Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one reco
 
 - `PASS_PYTHON`: the interpreter of the vLLM client venv that runs `read_lines`, `abbr`, `tables` and `describe` (the Rust transforms replace the first three in the recipe; the scripts stay until the live check). `PASS_PORT` (8700) and `PASS_CONCURRENCY` (2 per pass) are optional.
 - `VLLM_URL`: the vLLM server. It becomes `SERVICE_URL` for the scripts. Required for `read_lines` (`qwen_lines_svc.py` exits without it), `abbr` and `describe`; without it those passes answer 503.
-- `TATR_URL`: the table-structure service, needed only by the Python `tables` pass, which the recipe no longer calls.
 - Optional knobs, none needed for the recorded run: `ABBR_LANGS`, `ABBR_DUMP`, `ABBR_YIELD_OFF_HOURS`, `ABBR_YIELD_TO` (abbr), `DESC_LANGS`, `PAGES_ONLY`, `DESC_MAX_LEN`, `DESC_MAX_SEQS` (describe), and per-request `params.env` for any of them.
 
 ## Live check

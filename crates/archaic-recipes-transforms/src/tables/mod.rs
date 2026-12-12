@@ -35,8 +35,8 @@ pub fn reject_book_template<'a>(
         .into_iter()
         .find(|k| BOOK.contains(k) || k.to_ascii_lowercase().starts_with("book_"))
     {
-        Some(k) => Err(crate::TransformError::Input(format!(
-            "param {k} selects the book-template path of the table pass, which is not ported"
+        Some(k) => Err(crate::TransformError::NotPorted(format!(
+            "param {k} (the book-template path of the table pass)"
         ))),
         None => Ok(()),
     }

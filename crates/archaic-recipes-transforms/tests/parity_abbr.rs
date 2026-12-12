@@ -72,7 +72,7 @@ static RUNS: LazyLock<Vec<Run>> = LazyLock::new(|| {
             };
             let out = abbr(
                 &input(&pid),
-                &image(&pid),
+                &|| Ok(image(&pid)),
                 &spy,
                 &RecordedPieces::load(&pid, "abbr"),
                 &AbbrParams::default(),
@@ -201,7 +201,7 @@ fn page() -> image::DynamicImage {
 }
 
 fn run(a: &str, c: &dyn ChatClient) -> Result<AbbrOut, archaic_recipes_transforms::TransformError> {
-    abbr(a, &page(), c, &Chars, &AbbrParams::default())
+    abbr(a, &|| Ok(page()), c, &Chars, &AbbrParams::default())
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn formula_gender_and_floor_match_python() {
     });
     for c in v["cases"].as_array().unwrap() {
         let p = AbbrParams::from_json(&json!({"min_wc": c["min_wc"]})).unwrap();
-        let o = abbr(input, &page(), &fake, &Chars, &p).unwrap();
+        let o = abbr(input, &|| Ok(page()), &fake, &Chars, &p).unwrap();
         assert_eq!(
             o.alto,
             c["alto"].as_str().unwrap(),
@@ -311,4 +311,16 @@ fn params_reject_what_is_not_ported() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn a_page_without_candidate_lines_never_decodes_the_image() {
+    let alto = r#"<alto xmlns="http://www.loc.gov/standards/alto/ns-v4#"><Layout><Page WIDTH="10" HEIGHT="10"><PrintSpace/></Page></Layout></alto>"#;
+    let bad = || {
+        Err(archaic_recipes_transforms::TransformError::Input(
+            "bad JPEG".into(),
+        ))
+    };
+    let c = ReplayChat::new(ModelCalls::from_values(vec![]), MODEL, PixelTol::Exact);
+    assert!(abbr(alto, &bad, &c, &Chars, &AbbrParams::default()).is_ok());
 }

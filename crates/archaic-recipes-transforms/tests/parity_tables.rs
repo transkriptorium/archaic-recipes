@@ -45,7 +45,14 @@ fn exact_on_pillow_pixels() {
             image(&pid)
         };
         let chat = replay(&pid, PixelTol::Exact);
-        let (alto, st) = tables(&input(&pid), &img, &pid, &chat, &TablesParams::default()).unwrap();
+        let (alto, st) = tables(
+            &input(&pid),
+            &|| Ok(img.clone()),
+            &pid,
+            &chat,
+            &TablesParams::default(),
+        )
+        .unwrap();
         chat.done();
         let want = read(&format!("oracle/{pid}.tables.reproducible.alto.xml"));
         assert!(
@@ -69,7 +76,7 @@ fn own_decode_stays_within_two_pixels_of_the_recording() {
         let chat = replay(&pid, PixelTol::Thumb(2.0));
         let (alto, st) = tables(
             &input(&pid),
-            &image(&pid),
+            &|| Ok(image(&pid)),
             &pid,
             &chat,
             &TablesParams::default(),
@@ -156,7 +163,14 @@ fn page_without_tables_sends_nothing_and_is_unchanged() {
     }
     let pid = pids().into_iter().find(|p| !page_with_tables(p)).unwrap();
     let a = input(&pid);
-    let (out, st) = tables(&a, &image(&pid), &pid, &Panic, &TablesParams::default()).unwrap();
+    let (out, st) = tables(
+        &a,
+        &|| Ok(image(&pid)),
+        &pid,
+        &Panic,
+        &TablesParams::default(),
+    )
+    .unwrap();
     assert_eq!(out, a);
     assert_eq!(st.0["pages_with_tables"], 0);
 }
@@ -166,7 +180,7 @@ fn a_failed_qwen_prior_does_not_fail_the_page() {
     let pid = pids().into_iter().find(|p| page_with_tables(p)).unwrap();
     let (alto, st) = tables(
         &input(&pid),
-        &image(&pid),
+        &|| Ok(image(&pid)),
         &pid,
         &Down,
         &TablesParams::default(),
@@ -182,7 +196,7 @@ fn a_failed_qwen_prior_does_not_fail_the_page() {
 }
 
 #[test]
-fn block_gate_falls_back_to_text_and_counts() {
+fn a_single_column_table_stays_plain_lines_and_is_counted() {
     let c: Value = serde_json::from_str(&read("oracle/tables_cases.json")).unwrap();
     let img = ::image::open(archaic_recipes_testkit::bne().join("oracle/tables_hand.png")).unwrap();
     for case in c["gate"].as_array().unwrap() {
@@ -194,7 +208,7 @@ fn block_gate_falls_back_to_text_and_counts() {
         let input = case["input"].as_str().unwrap();
         let (alto, st) = tables(
             input,
-            &img,
+            &|| Ok(img.clone()),
             "p__u__p0001",
             &Fixed(answer),
             &TablesParams::default(),
@@ -263,4 +277,81 @@ fn unsupported_params_are_errors() {
             && ok.matrix.max_skew == 3.0
             && ok.matrix.close_px == 4
     );
+}
+
+#[test]
+fn hand_made_pages_match_the_python() {
+    let c: Value = serde_json::from_str(&read("oracle/tables_cases.json")).unwrap();
+    for case in c["pages"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let img = ::image::open(
+            archaic_recipes_testkit::bne().join(format!("oracle/tables_hand_{name}.png")),
+        )
+        .unwrap();
+        let answer = r#"{"columns": 3, "boundaries": [330, 660]}"#.to_string();
+        let (alto, st) = tables(
+            case["input"].as_str().unwrap(),
+            &|| Ok(img.clone()),
+            "p__u__p0001",
+            &Fixed(answer),
+            &TablesParams::default(),
+        )
+        .unwrap();
+
+        assert!(alto == case["alto"].as_str().unwrap(), "{name}: ALTO");
+        assert_eq!(
+            without_wall(Value::Object(st.0)),
+            case["stats"],
+            "{name}: stats"
+        );
+    }
+}
+
+#[test]
+fn the_page_image_is_decoded_only_for_a_page_with_tables() {
+    let bad = || -> Result<::image::DynamicImage, archaic_recipes_transforms::TransformError> {
+        Err(archaic_recipes_transforms::TransformError::Input(
+            "bad JPEG".into(),
+        ))
+    };
+    let none = pids().into_iter().find(|p| !page_with_tables(p)).unwrap();
+    assert!(tables(&input(&none), &bad, &none, &Down, &TablesParams::default()).is_ok());
+    let some = pids().into_iter().find(|p| page_with_tables(p)).unwrap();
+    assert!(tables(&input(&some), &bad, &some, &Down, &TablesParams::default()).is_err());
+}
+
+#[test]
+fn an_empty_or_oversized_frame_fails_the_page() {
+    let c: Value = serde_json::from_str(&read("oracle/tables_cases.json")).unwrap();
+    let case = &c["pages"][0];
+    let img = ::image::open(archaic_recipes_testkit::bne().join("oracle/tables_hand_converts.png"))
+        .unwrap();
+    let input = case["input"].as_str().unwrap();
+    for (from, to) in [
+        (r#"WIDTH="360" HEIGHT="760""#, r#"WIDTH="0" HEIGHT="760""#),
+        (
+            r#"WIDTH="360" HEIGHT="760""#,
+            r#"WIDTH="9000" HEIGHT="760""#,
+        ),
+    ] {
+        let e = tables(
+            &input.replace(from, to),
+            &|| Ok(img.clone()),
+            "p",
+            &Down,
+            &TablesParams::default(),
+        );
+        assert!(e.is_err(), "{to}");
+    }
+}
+
+#[test]
+fn not_ported_paths_are_typed_errors() {
+    use archaic_recipes_transforms::TransformError;
+    let e = TablesParams::from_json(&serde_json::json!({"tm_entry_numbers": 1})).unwrap_err();
+    assert!(e.contains("not ported"), "{e}");
+    assert!(matches!(
+        archaic_recipes_transforms::tables::reject_book_template(["book_k"]),
+        Err(TransformError::NotPorted(_))
+    ));
 }

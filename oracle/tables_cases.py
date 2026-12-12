@@ -97,6 +97,50 @@ for k in (1, 3):
     final, after, stats = run("p__u__p0001", PAGE, OUT / "tables_hand.png", ans)
     cases["gate"].append({"columns": k, "input": PAGE, "alto": final, "stats": stats})
 
+# hand-made three-column tables that reach the branches the fixture page does not: a block the fit converts with lines of other blocks
+# inside its frame (foreign lines, emptied lines and blocks) and a String without HPOS (word loss). An empty frame is not a case: the Python
+# raises in cv2 before it counts anything, and the Rust refuses it the same way
+def tline(i, y, ws, hpos=True):
+    # the words sit on slightly different levels: a perfectly flat row has a slope that is rounding noise, whose sign differs between LAPACK and the Rust fit
+    ss = "".join(f'<String CONTENT="{t}" {"HPOS=%s " % chr(34) + str(x) + chr(34) if hpos else ""} VPOS="{y + (7 * y // 30 + k) % 3 - 1}" WIDTH="60" HEIGHT="18" WC="0.90"/>' for k, (t, x) in enumerate(ws))
+    return (f'<TextLine ID="{i}" HPOS="20" VPOS="{y}" WIDTH="340" HEIGHT="18" BASELINE="20,{y + 16} 360,{y + 16}"><Shape><Polygon POINTS="20,{y} 360,{y} 360,{y + 18} 20,{y + 18}"/></Shape>{ss}</TextLine>')
+
+def fline(i, y):   # a one-word line of another block, in the gap between the first two columns
+    return (f'<TextLine ID="{i}" HPOS="100" VPOS="{y}" WIDTH="60" HEIGHT="18" BASELINE="100,{y + 16} 160,{y + 16}"><Shape><Polygon POINTS="100,{y} 160,{y} 160,{y + 18} 100,{y + 18}"/></Shape>'
+            f'<String CONTENT="{i}" HPOS="100" VPOS="{y}" WIDTH="60" HEIGHT="18" WC="0.90"/></TextLine>')
+
+
+def hand_table(rows=24, foreign=False, nohpos=False, frame=(10, 10, 360, 760)):
+    ls = []
+    for r in range(rows):
+        y = 20 + 30 * r
+        ws = [(f"a{r}", 20), (f"bb{r}", 160), (f"{r}0{r}", 300)]
+        ls.append(tline(f"t{r}", y, ws, hpos=not (nohpos and r == 3)))
+    x, y, w, h = frame
+    out = f'<TextBlock ID="tb" TYPE="table" HPOS="{x}" VPOS="{y}" WIDTH="{w}" HEIGHT="{h}">' + "".join(ls) + "</TextBlock>"
+    if foreign:   # f0: two lines inside the frame (the block empties); f1: one inside, one outside (the block stays)
+        out += ('<TextBlock ID="f0" TYPE="text" HPOS="100" VPOS="22" WIDTH="60" HEIGHT="80">' + fline("fa", 22) + fline("fb", 82) + "</TextBlock>"
+                + '<TextBlock ID="f1" TYPE="text" HPOS="100" VPOS="292" WIDTH="60" HEIGHT="720">' + fline("fc", 292) + fline("fd", 1000) + "</TextBlock>")
+    return ("<?xml version='1.0' encoding='UTF-8'?>\n" f'<alto xmlns="{NS}"><Layout><Page WIDTH="400" HEIGHT="800"><PrintSpace>' + out + "</PrintSpace></Page></Layout></alto>")
+
+def hand_image(name):
+    im = Image.new("RGB", (400, 800), (255, 255, 255))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(im)
+    for r in range(24):
+        for x in (20, 160, 300):
+            d.rectangle((x + 2, 20 + 30 * r + 3, x + 40, 20 + 30 * r + 14), fill=(0, 0, 0))
+    im.save(OUT / f"tables_hand_{name}.png", optimize=True)
+
+ANS3 = (json.dumps({"columns": 3, "boundaries": [330, 660]}), 7)
+cases["pages"] = []
+for name, kw in (("converts", {}), ("foreign", {"foreign": True}), ("word_loss", {"nohpos": True})):
+    hand_image(name)
+    page = hand_table(**kw)
+    final, after, stats = run("p__u__p0001", page, OUT / f"tables_hand_{name}.png", [ANS3])
+    cases["pages"].append({"name": name, "input": page, "alto": final, "stats": stats})
+    print(name, {k: v for k, v in stats.items() if k.startswith(("fallback", "tables_conv", "foreign", "cells_w", "qwen_col_err"))})
+
 # table_comillas.py on hand-made cell pages
 def cell(i, words, x=100, w=100):
     ss = "".join(f'<String CONTENT="{t.replace('"', '&quot;')}" HPOS="{px}" VPOS="10" WIDTH="8" HEIGHT="10"/>' for t, px in words)

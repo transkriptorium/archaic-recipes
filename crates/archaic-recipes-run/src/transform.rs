@@ -220,7 +220,10 @@ fn apply_sync(
             let Some(Value::Image(bytes)) = ins.get("image") else {
                 return Err("input `image` is not an image".into());
             };
-            let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+            let img = || {
+                image::load_from_memory(bytes)
+                    .map_err(|e| archaic_recipes_transforms::TransformError::Input(e.to_string()))
+            };
             let ap = AbbrParams::from_json(params)?;
             let pieces = deps.pieces.get(ap.tokenizer.as_deref())?;
             let chat = counting.as_ref().ok_or("no `vllm` service")?;
@@ -232,7 +235,10 @@ fn apply_sync(
             let Some(Value::Image(bytes)) = ins.get("image") else {
                 return Err("input `image` is not an image".into());
             };
-            let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+            let img = || {
+                image::load_from_memory(bytes)
+                    .map_err(|e| archaic_recipes_transforms::TransformError::Input(e.to_string()))
+            };
             let tp = TablesParams::from_json(params)?;
             let chat = counting.as_ref().ok_or("no `vllm` service")?;
             tables(alto(ins, "alto")?, &img, &deps.page_id, chat, &tp)

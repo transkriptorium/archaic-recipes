@@ -11,7 +11,6 @@ use crate::read_lines::{
     crop_polygon, crop_tall, is_space, np_median, py_isalnum, split_ws, strip,
 };
 use crate::tokenizer::Pieces;
-use image::DynamicImage;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -577,7 +576,7 @@ pub struct AbbrOut {
 /// Expands the abbreviations of one page's ALTO. The ALTO is returned as given when nothing is written.
 pub fn abbr(
     alto: &str,
-    image: &DynamicImage,
+    image: crate::PageImage,
     chat: &dyn ChatClient,
     pieces: &dyn Pieces,
     p: &AbbrParams,
@@ -606,7 +605,10 @@ pub fn abbr(
         if !l.words.iter().any(|w| SHAPE.is_match(w)) {
             continue;
         }
-        let im = im.get_or_insert_with(|| image.to_rgb8());
+        let im = match &mut im {
+            Some(i) => i,
+            None => im.insert(image()?.to_rgb8()),
+        };
         let Some(poly) = l.poly.as_ref().filter(|p| p.len() >= 3) else {
             continue;
         };

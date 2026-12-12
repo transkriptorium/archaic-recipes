@@ -12,12 +12,11 @@ use super::fit::{Cell, FitInfo};
 use super::geom::{DwMode, Line, TmParams};
 use super::prep::{self, Alto, TableBlock};
 use super::reject_book_template;
-use crate::TransformError;
 use crate::alto_merge::{El, parse, round_even};
 use crate::chat::ChatClient;
 use crate::pil;
 use crate::read_lines::{py_isalnum, strip};
-use image::DynamicImage;
+use crate::{PageImage, TransformError};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -92,9 +91,7 @@ fn set_tm(p: &mut TmParams, name: &str, v: &Value) -> Result<bool, String> {
     match name {
         "entry_numbers" | "wbox_ink" => {
             if as_flag(v)? {
-                return Err(format!(
-                    "tm_{name} selects the book-template path of the matrix fit, which is not ported"
-                ));
+                return Err(format!("tm_{name} is not ported"));
             }
         }
         "dw_mode" => {
@@ -407,7 +404,7 @@ pub fn words_outside_alto(alto: &str) -> Result<Value, TransformError> {
 /// no table was converted and nothing was tagged, and the stats.
 pub fn tables(
     alto: &str,
-    image: &DynamicImage,
+    image: PageImage,
     page_id: &str,
     chat: &dyn ChatClient,
     p: &TablesParams,
@@ -421,7 +418,7 @@ pub fn tables(
 /// `table_pass.py` alone (the tree the recorder dumps as `after_pass`).
 pub fn table_pass(
     alto: &str,
-    image: &DynamicImage,
+    image: PageImage,
     page_id: &str,
     chat: &dyn ChatClient,
     p: &TablesParams,
@@ -438,7 +435,11 @@ pub fn table_pass(
     );
     st.insert("table_blocks".into(), json!(blocks.len()));
     let mut tables: Vec<Table> = vec![];
-    let im = (!blocks.is_empty()).then(|| image.to_rgb8());
+    let im = if blocks.is_empty() {
+        None
+    } else {
+        Some(image()?.to_rgb8())
+    };
     for (k, tb) in blocks.iter().enumerate() {
         let Some(im) = im.as_ref() else { break };
         if let Some(t) = fit_block(&al, im, tb, k, blocks.len(), chat, p, &mut st, page_id)? {
@@ -503,14 +504,21 @@ fn fit_block(
     page_id: &str,
 ) -> Result<Option<Table>, TransformError> {
     if tb.id.starts_with("book_table_") {
-        return Err(err(format!(
-            "{page_id}: block {} is a book-template table, which is not ported",
+        return Err(TransformError::NotPorted(format!(
+            "{page_id}: block {} (a book-template table)",
             tb.id
         )));
     }
     if tb.w <= 0 || tb.h <= 0 {
+        // the Python raises in cv2 on the empty crop (the ink step is outside its try), which fails the page
         return Err(err(format!(
             "{page_id}: table {} has an empty frame",
+            tb.id
+        )));
+    }
+    if tb.w > i64::from(im.width()) || tb.h > i64::from(im.height()) {
+        return Err(err(format!(
+            "{page_id}: table {} is larger than the page image",
             tb.id
         )));
     }
@@ -543,7 +551,7 @@ fn fit_block(
     let (cells, info) = match dewarp::build(&crop, &lines, tb.w as u32, tb.h as u32, qk, &p.matrix)
     {
         Ok(r) => r,
-        Err(e) if e.to_string().contains("not ported") => return Err(e),
+        Err(e @ TransformError::NotPorted(_)) => return Err(e),
         Err(_) => {
             bump(st, "fallback_matrix_error", 1);
             return Ok(None);

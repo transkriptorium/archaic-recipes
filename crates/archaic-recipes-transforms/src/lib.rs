@@ -23,10 +23,16 @@ pub use read_lines::{ReadLinesOut, ReadLinesParams, read_lines};
 pub use tables::{TablesParams, TablesStats, tables};
 pub use watermark::{Class, WatermarkStats, classify, watermark};
 
+/// A page image, decoded when the pass first needs it (the Python opens it lazily, so a bad JPEG fails only a page that reads it).
+pub type PageImage<'a> = &'a dyn Fn() -> Result<image::DynamicImage, TransformError>;
+
 #[derive(Debug, thiserror::Error)]
 pub enum TransformError {
     #[error("xml: {0}")]
     Xml(String),
     #[error("{0}")]
     Input(String),
+    /// A path of the Python pass that is not ported: never a fallback, always the caller's failure.
+    #[error("not ported: {0}")]
+    NotPorted(String),
 }

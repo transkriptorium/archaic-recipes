@@ -259,8 +259,8 @@ fn build_dw(
                 ]),
             }
         }
-        DwMode::Drift => Err(err(
-            "the polynomial dewarp (drift mode on a curved page) is not ported",
+        DwMode::Drift => Err(TransformError::NotPorted(
+            "the polynomial dewarp (drift mode on a curved page)".into(),
         )),
     }
 }

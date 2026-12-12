@@ -8,14 +8,14 @@ Status: v0.1.0.
 
 ## Install
 
-You need a Rust toolchain (edition 2024) and [uv](https://docs.astral.sh/uv/). The vLLM-backed pass still in Python (`describe`) need a separate Python environment with vLLM installed; point `PASS_PYTHON` at its interpreter. `read_lines`, `abbr` and `tables` run in Rust against the `vllm` service and need the model's `tokenizer.json` (`QWEN_TOKENIZER`). `uv sync` in `services/` installs only the light dependencies (the pass service itself, `layout` and `pero`).
+You need a Rust toolchain (edition 2024) and [uv](https://docs.astral.sh/uv/). The vLLM-backed pass still in Python (`describe`) needs a separate Python environment with vLLM installed; point `PASS_PYTHON` at its interpreter. `read_lines`, `abbr` and `tables` run in Rust against the `vllm` service; `read_lines` and `abbr` also need the model's `tokenizer.json` (`QWEN_TOKENIZER`). `uv sync` in `services/` installs only the light dependencies (the pass service itself, `layout` and `pero`).
 
 ```
 cargo install --git https://github.com/transkriptorium/archaic-recipes archaic-recipes-cli
 cd services && uv sync
 ```
 
-`services/pass_service.py` is the HTTP wrapper around the Python passes that are not yet ported to Rust. `recipes/printed-docs/README.md` lists the environment it needs. The model servers (layout, PERO, TATR) and `supervise.sh` live in `services/models/`.
+`services/pass_service.py` is the HTTP wrapper around the Python passes that are not yet ported to Rust. `recipes/printed-docs/README.md` lists the environment it needs. The model servers (layout and PERO) and `supervise.sh` live in `services/models/`.
 
 ## Quick start
 

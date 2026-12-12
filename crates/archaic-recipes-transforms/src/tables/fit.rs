@@ -276,8 +276,8 @@ pub fn build_one(
     p: &TmParams,
 ) -> Result<(Option<Vec<Cell>>, FitInfo), TransformError> {
     if p.entry_numbers || p.wbox_ink {
-        return Err(err(
-            "ENTRY_NUMBERS and WBOX_INK belong to the book-template paths, which are not ported",
+        return Err(TransformError::NotPorted(
+            "ENTRY_NUMBERS and WBOX_INK".into(),
         ));
     }
     if crop.width() != w || crop.height() != h {
