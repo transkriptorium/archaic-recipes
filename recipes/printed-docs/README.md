@@ -7,6 +7,8 @@ archaic-recipes check recipes/printed-docs/recipe.yaml --services services.yaml
 archaic-recipes run   recipes/printed-docs/recipe.yaml --input <dir of images | BNE parquet shard> --out <dir> --services services.yaml [--usage usage.jsonl] [--only N]
 ```
 
+Running the recipe needs the environment variable `QWEN_TOKENIZER` set to the Qwen3-VL-8B `tokenizer.json`. Without it every page fails at `read_lines` with "the Qwen tokenizer is needed".
+
 Input is a directory of `.jpg` or `.png` files (page id is the file name without extension) or a parquet shard with the columns `image` (struct with `bytes`), `issue_uuid` and `page`. For a shard the page id is `<theme>__<issue_uuid>__p<NNNN>`, where the theme is the shard name without its `-NNNNN-of-NNNNN` suffix.
 
 Output in `--out`: `<page id>.alto.xml` per page, `descriptions.jsonl` (one record per illustration, in page order) and `summary.json` (pages ok, failed pages with their error, degenerate pages, truncated pages, milliseconds per node). The exit code is 1 when any page failed and 2 on a usage or recipe error.
@@ -56,3 +58,12 @@ Run on 11 Dec 2026 on the GPU host: shard cultura-00045, first 50 pages (year 18
 - Conclusion: the recipe reproduces the pipeline when the services give identical answers, as the byte-exact recorded test shows on 12 pages.
 
 Third run, 11 Dec 2026, same shard and pages, with `layout_fix` as the Rust transform (archaic-recipes fcc3967): ids and bounding boxes identical to the run with the Python `layout_fix` on 50 of 50 pages. Text differs only by run-to-run noise of the line reader.
+
+Fourth run, 12 Dec 2026 on the GPU host, the all-Rust recipe (this branch) on 50 pages drawn at random (fixed seed) from three already-processed BNE shards (18 + 22 + 10 pages). It used the same layout, PERO and vLLM services as the shipped Python pipeline, at concurrency 1, and was compared with the shipped Python output using `oracle/compare_shipped.py --subset`.
+
+- 50 of 50 pages ok. 6,360 matched lines, mean line CER 0.0025 (limit 0.02); the remainder is the line reader's run-to-run noise. `description_es` records equal in count, `ungrounded` flags equal (1 of 1).
+- Ids: 20 of 50 pages differ only in the watermark block id suffix. The shipped batch runner numbers watermarks across a whole shard (`_wmN`); the recipe numbers them per page (`_wm0`), so a page gets the same ids however it is batched. The other 30 are identical.
+- Bounding boxes identical outside table cells on all 50. Table cells differ on 2 pages: 1 px on one; on the other, one row seam is placed differently (worst 41 px).
+- The seam page was traced. On the same input ALTO and the same pixels, the Rust tables pass is byte-equal to the Python table pass run on a pinned stack (numpy 2.4.4, opencv-python-headless 4.13.0.92, pillow 12.3.0). The shipped output differs because that seam sits where the Python result itself depends on the host's numeric libraries (1 grey level of noise moves it too).
+- Qwen tokenizer parity test: 2 passed.
+- Wall time: 12.9 s/page at concurrency 1 beside a running production batch. Not comparable to the batched pipeline's throughput.

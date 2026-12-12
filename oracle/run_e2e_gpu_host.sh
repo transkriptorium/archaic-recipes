@@ -10,7 +10,9 @@
 # held_desc when held; otherwise uploaded, fetch it with the handoff skill by its key from links.jsonl). <theme>-<NNNNN> is the shard file name
 # without "-of-NNNNN.parquet" (e.g. theme-00003-of-00040.parquet -> theme-00003). With SHIPPED unset this script looks for either under BNE_OUT
 # (set it to $BNE_BASE); a tar holds the whole shard, so only the pages archaic-recipes processed are compared (--subset).
+# QWEN_TOKENIZER: the Qwen3-VL-8B tokenizer.json. read_lines needs it; without it every page fails.
 set -euo pipefail
+: "${QWEN_TOKENIZER:?QWEN_TOKENIZER: path to the Qwen3-VL-8B tokenizer.json (without it every page fails at read_lines: the Qwen tokenizer is needed)}"
 : "${SHARD:?SHARD: the pre-1900 parquet shard}" "${SERVICES:?SERVICES: services.yaml}"
 OUT=${OUT:-/tmp/q-e2e}; PAGES=${PAGES:-50}
 cd "$(dirname "$0")/.."
