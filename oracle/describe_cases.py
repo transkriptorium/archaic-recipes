@@ -105,7 +105,7 @@ a = "".join([
 cases.append(run("captions", "mi tema__u/1__p0001", alto(400, 600, a), "page",
                  [("La ilustración muestra a Pedro Gómez en Londres el 31 de abril de 1850, junto a Luis Diez.", 1234, 20), ("  Dos figuras en Nueva York y Viena, siglo XIX. Acompaña a Federico Zutano.\n", 987, 31)],
                  [("RANSOMES & SIMS\nIPSWICH", 50, 8), ("No lettering visible", 40, 4)]))
-for k, lts in enumerate([["nothing"], ["A"], ["a" * 30 + " fin"], ["  Hola \n mundo  "], ["— .. —"], ["Without any text here"], ["Texto"]]):
+for k, lts in enumerate([["nothing"], ["A"], ["a" * 30 + " fin"], ["  Hola \n mundo  "], ["\u2014 .. \u2014"], ["Without any text here"], ["Texto"]]):
     cases.append(run(f"lettering{k}", "tema__u__p0002", alto(400, 600, ill(1, 40, 100, 100, 100)), "page", [("Una figura.", 10, 3)], [(lts[0], 5, 1)]))
 
 b = block(9, "text", 20, 30, 360, 840, LONG) + ill(1, 40, 20, 100, 100)
@@ -114,6 +114,6 @@ cases.append(run("long_context", "tema__u__p0003", alto(400, 1000, b), "page", [
 cases.append(run("downscaled", "tema__u__p0004", alto(400, 600, ill(1, 20, 30, 100, 80) + ill(2, 150, 30, 20, 20)), "page",
                  [("Grande.", 11, 2), ("Pequena.", 12, 2)], [("TEXTO", 5, 1), ("", 5, 0)], env={"DESC_MAX_LEN": "4097"}))
 cases.append(run("no_illustrations", "tema__u__p0005", alto(400, 600, block(1, "text", 20, 20, 200, 20, [line(1, 20, 20, 200, 14, "solo texto")])), "page", [], []))
-(OUT / "describe_cases.json").write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
+(OUT / "describe_cases.json").write_text(json.dumps(cases, indent=1), encoding="utf-8")
 for c in cases:
     print(c["name"], len(c["records"]), [r["ungrounded"] for r in c["records"]], [r["region_text"] for r in c["records"]], c.get("calls") and c["calls"][0]["size"])

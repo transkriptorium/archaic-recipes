@@ -7,12 +7,12 @@
   "max_len": 49152,
   "desc": [
    [
-    "La ilustración muestra a Pedro Gómez en Londres el 31 de abril de 1850, junto a Luis Diez.",
+    "La ilustraci\u00f3n muestra a Pedro G\u00f3mez en Londres el 31 de abril de 1850, junto a Luis Diez.",
     1234,
     20
    ],
    [
-    "  Dos figuras en Nueva York y Viena, siglo XIX. Acompaña a Federico Zutano.\n",
+    "  Dos figuras en Nueva York y Viena, siglo XIX. Acompa\u00f1a a Federico Zutano.\n",
     987,
     31
    ]
@@ -40,19 +40,19 @@
      300
     ],
     "structure_type": "image",
-    "description_es": "La ilustración muestra a Pedro Gómez en Londres el 31 de abril de 1850, junto a Luis Diez.",
+    "description_es": "La ilustraci\u00f3n muestra a Pedro G\u00f3mez en Londres el 31 de abril de 1850, junto a Luis Diez.",
     "caption": "Fig. 1. El taller de Gumersindo Azcarate",
     "context_chars": 171,
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:31+00:00",
+    "generated_at": "2026-12-12T00:43:35+00:00",
     "seconds": 0.0,
     "tokens_in": 1234,
     "tokens_out": 20,
     "ungrounded": [
      "31 de abril de 1850",
-     "Pedro Gómez"
+     "Pedro G\u00f3mez"
     ],
     "impossible_dates": [
      "31 de abril de 1850"
@@ -70,13 +70,13 @@
      580
     ],
     "structure_type": "image",
-    "description_es": "Dos figuras en Nueva York y Viena, siglo XIX. Acompaña a Federico Zutano.",
+    "description_es": "Dos figuras en Nueva York y Viena, siglo XIX. Acompa\u00f1a a Federico Zutano.",
     "caption": null,
     "context_chars": 171,
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:31+00:00",
+    "generated_at": "2026-12-12T00:43:35+00:00",
     "seconds": 0.0,
     "tokens_in": 987,
     "tokens_out": 31,
@@ -91,7 +91,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «mi_tema», .\nPie de la ilustración: «Fig. 1. El taller de Gumersindo Azcarate».\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «Fig. 1. El taller de Gumersindo Azcarate Nueva York vende maquinas Don Luis Diez en Londres Pie lejano de otra figura El 12 de marzo de 1850 en Madrid texto lejano sin pie»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abmi_tema\u00bb, .\nPie de la ilustraci\u00f3n: \u00abFig. 1. El taller de Gumersindo Azcarate\u00bb.\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00abFig. 1. El taller de Gumersindo Azcarate Nueva York vende maquinas Don Luis Diez en Londres Pie lejano de otra figura El 12 de marzo de 1850 en Madrid texto lejano sin pie\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      200,
@@ -100,7 +100,7 @@
     "sha256": "59901318ad158d2471cf0aec69300022a0667c5d1288a3084076868b5f63d556"
    },
    {
-    "text": "Esta es una ilustración de una página de «mi_tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «texto lejano sin pie El 12 de marzo de 1850 en Madrid Nueva York vende maquinas Don Luis Diez en Londres Fig. 1. El taller de Gumersindo Azcarate Pie lejano de otra figura»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abmi_tema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00abtexto lejano sin pie El 12 de marzo de 1850 en Madrid Nueva York vende maquinas Don Luis Diez en Londres Fig. 1. El taller de Gumersindo Azcarate Pie lejano de otra figura\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      150,
@@ -165,7 +165,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:31+00:00",
+    "generated_at": "2026-12-12T00:43:35+00:00",
     "seconds": 0.0,
     "tokens_in": 10,
     "tokens_out": 3,
@@ -177,7 +177,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -233,7 +233,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:32+00:00",
+    "generated_at": "2026-12-12T00:43:35+00:00",
     "seconds": 0.0,
     "tokens_in": 10,
     "tokens_out": 3,
@@ -245,7 +245,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -301,7 +301,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:32+00:00",
+    "generated_at": "2026-12-12T00:43:35+00:00",
     "seconds": 0.0,
     "tokens_in": 10,
     "tokens_out": 3,
@@ -313,7 +313,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -369,7 +369,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:32+00:00",
+    "generated_at": "2026-12-12T00:43:35+00:00",
     "seconds": 0.0,
     "tokens_in": 10,
     "tokens_out": 3,
@@ -381,7 +381,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -415,7 +415,7 @@
   ],
   "lt": [
    [
-    "— .. —",
+    "\u2014 .. \u2014",
     5,
     1
    ]
@@ -437,7 +437,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:32+00:00",
+    "generated_at": "2026-12-12T00:43:36+00:00",
     "seconds": 0.0,
     "tokens_in": 10,
     "tokens_out": 3,
@@ -449,7 +449,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -505,7 +505,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:32+00:00",
+    "generated_at": "2026-12-12T00:43:36+00:00",
     "seconds": 0.0,
     "tokens_in": 10,
     "tokens_out": 3,
@@ -517,7 +517,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -573,7 +573,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:33+00:00",
+    "generated_at": "2026-12-12T00:43:36+00:00",
     "seconds": 0.0,
     "tokens_in": 10,
     "tokens_out": 3,
@@ -585,7 +585,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -641,7 +641,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:33+00:00",
+    "generated_at": "2026-12-12T00:43:36+00:00",
     "seconds": 0.0,
     "tokens_in": 99,
     "tokens_out": 5,
@@ -653,7 +653,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «Linea 0 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 0 Linea 1 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 1 Linea 2 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 2 Linea 3 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 3 Linea 4 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 4 Linea 5 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 5 Linea 6 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 6 Linea 7 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 7 Linea 8 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 8 Linea 9 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 9 Linea 10 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 10 Linea 11 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 11 Linea 12 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 12 Linea 13 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 13 Linea 14 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 14 Linea 15 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 15 Linea 16 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 16 Linea 17 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 17 Linea 18 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 18 Linea 19 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 19 Linea 20 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 20 Linea 21 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 21 Linea 22 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 22 Linea 23 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 23 Linea 24 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 24 Linea 25 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 25 Linea 26 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 26 Linea 27 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 27 Linea 28 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 28 Linea 29 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 29 Linea 30 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 30 Linea 31 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 31 Linea 32 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 32 Linea 33 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 33 Linea 34 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 34 Linea 35 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 35 Linea 36 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 36 Linea 37 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 37 Linea 38 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 38 Linea 39 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 39 Linea 40 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 40 Linea 41 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 41 Linea 42 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 42 Linea 43 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 43 Linea 44 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 44 Linea 45 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 45 Linea 46 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 46 Linea 47 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 47 Linea 48 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 48 Linea 49 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 49 Linea 50 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 50 Linea 51 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 51 Linea 52 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 52 Linea 53 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 53 Linea 54 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 54 Linea 55 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 55 Linea 56 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con …»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00abLinea 0 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 0 Linea 1 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 1 Linea 2 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 2 Linea 3 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 3 Linea 4 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 4 Linea 5 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 5 Linea 6 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 6 Linea 7 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 7 Linea 8 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 8 Linea 9 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 9 Linea 10 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 10 Linea 11 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 11 Linea 12 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 12 Linea 13 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 13 Linea 14 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 14 Linea 15 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 15 Linea 16 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 16 Linea 17 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 17 Linea 18 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 18 Linea 19 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 19 Linea 20 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 20 Linea 21 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 21 Linea 22 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 22 Linea 23 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 23 Linea 24 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 24 Linea 25 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 25 Linea 26 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 26 Linea 27 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 27 Linea 28 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 28 Linea 29 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 29 Linea 30 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 30 Linea 31 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 31 Linea 32 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 32 Linea 33 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 33 Linea 34 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 34 Linea 35 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 35 Linea 36 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 36 Linea 37 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 37 Linea 38 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 38 Linea 39 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 39 Linea 40 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 40 Linea 41 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 41 Linea 42 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 42 Linea 43 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 43 Linea 44 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 44 Linea 45 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 45 Linea 46 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 46 Linea 47 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 47 Linea 48 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 48 Linea 49 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 49 Linea 50 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 50 Linea 51 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 51 Linea 52 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 52 Linea 53 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 53 Linea 54 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 54 Linea 55 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 55 Linea 56 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con \u2026\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      100,
@@ -719,7 +719,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:33+00:00",
+    "generated_at": "2026-12-12T00:43:36+00:00",
     "seconds": 0.0,
     "tokens_in": 11,
     "tokens_out": 2,
@@ -747,7 +747,7 @@
     "model": "Qwen/Qwen3-VL-8B-Instruct",
     "model_revision": null,
     "prompt_version": "illus-desc-v1",
-    "generated_at": "2026-12-12T00:32:33+00:00",
+    "generated_at": "2026-12-12T00:43:36+00:00",
     "seconds": 0.0,
     "tokens_in": 12,
     "tokens_out": 2,
@@ -761,7 +761,7 @@
   ],
   "calls": [
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      35,
@@ -770,7 +770,7 @@
     "sha256": "71cbd1a4b51be187708b3ab0afc4969f7583bfd95850e74ec2124764fa3a22b7"
    },
    {
-    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "text": "Esta es una ilustraci\u00f3n de una p\u00e1gina de \u00abtema\u00bb, .\nTexto de la p\u00e1gina (primero el texto m\u00e1s cercano a la ilustraci\u00f3n, luego el resto en orden de lectura): \u00ab\u00bb\nDescribe la ilustraci\u00f3n en 2\u20134 frases en espa\u00f1ol, relacion\u00e1ndola con el texto de la p\u00e1gina: qu\u00e9 representa, a qu\u00e9 art\u00edculo o anuncio acompa\u00f1a, y qu\u00e9 personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la p\u00e1gina. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe \u00abno se puede determinar\u00bb.",
     "max_tokens": 400,
     "size": [
      20,
