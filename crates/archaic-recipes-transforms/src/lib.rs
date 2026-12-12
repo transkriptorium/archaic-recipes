@@ -2,6 +2,8 @@ pub mod abbr;
 pub mod alto_merge;
 pub mod alto_v4;
 pub mod chat;
+pub mod describe;
+pub mod describe_grounding;
 pub mod finalise;
 pub mod layout_fix;
 pub mod pil;
@@ -19,6 +21,7 @@ pub use layout_fix::{
 };
 
 pub use abbr::{AbbrOut, AbbrParams, abbr};
+pub use describe::{DescribeParams, describe};
 pub use read_lines::{ReadLinesOut, ReadLinesParams, read_lines};
 pub use tables::{TablesParams, TablesStats, tables};
 pub use watermark::{Class, WatermarkStats, classify, watermark};

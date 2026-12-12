@@ -316,18 +316,21 @@ impl ChatClient for ReplayChat {
 
 /// POST /v1/chat/completions answered from the recorded calls (500 with the differing path on a miss).
 pub fn mock_vllm(calls: Arc<ModelCalls>, tol: PixelTol) -> Router {
-    Router::new().route(
-        "/v1/chat/completions",
-        post(move |Json(body): Json<Value>| {
-            let calls = calls.clone();
-            async move {
-                match calls.answer(&normalise_request(&body), tol) {
-                    Ok(v) => Json(v).into_response(),
-                    Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let calls = calls.clone();
+                async move {
+                    match calls.answer(&normalise_request(&body), tol) {
+                        Ok(v) => Json(v).into_response(),
+                        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+                    }
                 }
-            }
-        }),
-    )
+            }),
+        )
+        // a crop is a PNG of several MB
+        .layer(axum::extract::DefaultBodyLimit::disable())
 }
 
 // ---- two table-pass ALTO compared the way the tolerance gate allows (see tests/parity_tables.rs)

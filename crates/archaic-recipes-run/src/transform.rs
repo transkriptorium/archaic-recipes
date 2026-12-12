@@ -5,8 +5,8 @@ use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_transforms::chat::{ChatClient, ChatReply, ChatRequest};
 use archaic_recipes_transforms::tokenizer::QwenPieces;
 use archaic_recipes_transforms::{
-    AbbrParams, LayoutFixParams, Provenance, ReadLinesParams, TablesParams, abbr, alto_merge,
-    alto_to_v4, finalise, layout_fix, read_lines, tables, watermark,
+    AbbrParams, DescribeParams, LayoutFixParams, Provenance, ReadLinesParams, TablesParams, abbr,
+    alto_merge, alto_to_v4, describe, finalise, layout_fix, read_lines, tables, watermark,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -245,6 +245,21 @@ fn apply_sync(
                 .map_err(|e| e.to_string())?
                 .0
         }
+        "describe" => {
+            let Some(Value::Image(bytes)) = ins.get("image") else {
+                return Err("input `image` is not an image".into());
+            };
+            let img = || {
+                image::load_from_memory(bytes)
+                    .map_err(|e| archaic_recipes_transforms::TransformError::Input(e.to_string()))
+            };
+            let dp = DescribeParams::from_json(params)?;
+            let chat = counting.as_ref().ok_or("no `vllm` service")?;
+            let (alto, records, _) = describe(alto(ins, "alto")?, &img, &deps.page_id, chat, &dp)
+                .map_err(|e| e.to_string())?;
+            extra = Some(serde_json::json!({ "descriptions": records }));
+            alto
+        }
         "watermark" => {
             if params.as_object().is_some_and(|o| !o.is_empty()) {
                 return Err("watermark takes no params".into());
@@ -306,26 +321,7 @@ fn apply_sync(
     Ok((ports, tokens))
 }
 
-/// `%Y-%m-%dT%H:%M:%S` in UTC (Hinnant's civil-from-days).
-fn format_utc(t: u64) -> String {
-    let t = t as i64;
-    let (days, secs) = (t.div_euclid(86400), t.rem_euclid(86400));
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}",
-        secs / 3600,
-        secs % 3600 / 60,
-        secs % 60
-    )
-}
+use archaic_recipes_transforms::describe::format_utc;
 
 fn now_utc() -> String {
     format_utc(

@@ -72,10 +72,6 @@ fn catalogue() -> Catalogue {
         sig(&[("image", Image)], &[("pero", PeroResult)]),
     );
     let pass_out = [("alto", Alto), ("extra", Json)];
-    s.insert(
-        "describe".into(),
-        sig(&[("alto", Alto), ("image", Image)], &pass_out),
-    );
     let t = &mut c.transforms;
     t.insert(
         "alto.merge".into(),
@@ -91,6 +87,10 @@ fn catalogue() -> Catalogue {
     t.insert(
         "layout_fix".into(),
         sig(&[("alto", Alto), ("image", Image)], &[("alto", Alto)]),
+    );
+    t.insert(
+        "describe".into(),
+        sig(&[("alto", Alto), ("image", Image)], &pass_out),
     );
     t.insert(
         "tables".into(),

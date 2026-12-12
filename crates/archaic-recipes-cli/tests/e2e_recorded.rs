@@ -6,15 +6,13 @@ use axum::{
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
 
 /// Same pin as FIXED_DATE in oracle/record_fixtures.py.
 const DATE: &str = "2026-01-01T00:00:00";
 const SAMPLE_PERO: &str =
     include_str!("../../archaic-recipes-transforms/tests/data/sample.pero.xml");
-const SAMPLE_MERGED: &str =
-    include_str!("../../archaic-recipes-transforms/tests/data/sample.merged.alto.xml");
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -49,11 +47,31 @@ async fn serve_body(
     url
 }
 
-fn services_yaml(layout: &str, pero: &str, pass: &str) -> String {
-    format!("layout: {layout}\npero: {pero}\ndescribe: {pass}\n")
+fn services_yaml(layout: &str, pero: &str) -> String {
+    format!("layout: {layout}\npero: {pero}\n")
 }
 
-/// The shipped recipe with the finalise date pinned.
+/// The model snapshot the recorded descriptions name.
+fn recorded_revision() -> String {
+    let rec = repo().join("fixtures/bne/recorded");
+    let mut files: Vec<_> = std::fs::read_dir(rec)
+        .unwrap()
+        .filter_map(|e| e.ok()?.path().to_str().map(String::from))
+        .filter(|f| f.ends_with(".pass.describe.json"))
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .find_map(|f| {
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok()?;
+            v["extra"]["descriptions"][0]["model_revision"]
+                .as_str()
+                .map(String::from)
+        })
+        .unwrap_or_default()
+}
+
+/// The shipped recipe with the finalise date and the model revision pinned.
 fn pinned_recipe(dir: &Path) -> PathBuf {
     let mut r: serde_yaml::Value = serde_yaml::from_str(
         &std::fs::read_to_string(repo().join("recipes/printed-docs/recipe.yaml")).unwrap(),
@@ -62,6 +80,12 @@ fn pinned_recipe(dir: &Path) -> PathBuf {
     for n in r["nodes"].as_sequence_mut().unwrap() {
         if n["id"] == "finalise" {
             n["params"] = serde_yaml::from_str(&format!("{{date: \"{DATE}\"}}")).unwrap();
+        }
+        // the records name the model snapshot of the recording
+        if n["id"] == "describe" {
+            n["params"] =
+                serde_yaml::from_str(&format!("{{model_revision: \"{}\"}}", recorded_revision()))
+                    .unwrap();
         }
     }
     let p = dir.join("recipe.yaml");
@@ -219,16 +243,7 @@ async fn synthetic(truncated: bool) -> String {
                   "ids": ["L0", "L1", "L2"], "raw": {"L0": "Hola", "L1": "BNE", "L2": "otra"}}))
     })
     .await;
-    let pass = serve(|pid, path| {
-        let extra = match path.rsplit('/').next().unwrap() {
-            "read_lines" => json!({"pero_fallback_ids": ["L1"]}),
-            "describe" => json!({"descriptions": [{"page_key": pid, "region_id": "r1"}]}),
-            _ => json!({}),
-        };
-        Ok(json!({"alto": SAMPLE_MERGED, "extra": extra, "stats": {}}))
-    })
-    .await;
-    services_yaml(&layout, &pero, &pass) + &format!("vllm: {}\n", canned_vllm().await)
+    services_yaml(&layout, &pero) + &format!("vllm: {}\n", canned_vllm().await)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -250,7 +265,7 @@ async fn degenerate_page_gives_empty_alto_with_size() {
         &pinned_recipe(&d),
         &imgs,
         &out,
-        &(services_yaml(&dead, &dead, &dead) + &format!("vllm: {dead}\n")),
+        &(services_yaml(&dead, &dead) + &format!("vllm: {dead}\n")),
         &[],
     )
     .await;
@@ -285,7 +300,7 @@ async fn truncated_image_is_flagged_not_failed() {
     assert_eq!(s["truncated_pages"], json!(["th__u__p0002"]));
     assert_eq!(s["pages_failed"], json!([]));
     let alto = std::fs::read_to_string(out.join("th__u__p0002.alto.xml")).unwrap();
-    // The mock passes after watermark return fixed ALTO, so finalise's effect is covered in the transforms tests; here it must run, in order.
+    // finalise's effect is covered in the transforms tests; here it must run, in order.
     let nodes: Vec<String> = std::fs::read_to_string(d.join("usage.jsonl"))
         .unwrap()
         .lines()
@@ -302,12 +317,10 @@ async fn truncated_image_is_flagged_not_failed() {
         "{nodes:?}"
     );
     assert!(alto.contains("<TextLine"));
+    // the sample page has no illustration, so describe (a transform) has nothing to say
     assert_eq!(
-        std::fs::read_to_string(out.join("descriptions.jsonl"))
-            .unwrap()
-            .lines()
-            .count(),
-        1
+        std::fs::read_to_string(out.join("descriptions.jsonl")).unwrap(),
+        ""
     );
 }
 
@@ -447,40 +460,25 @@ async fn recorded_pages_match_the_final_oracle() {
     let replay = |name: &'static str| {
         let rec = rec.clone();
         move |pid: &str, path: &str| -> Result<Value, String> {
-            let file = match name {
-                "pass" => format!("{pid}.pass.{}.json", path.rsplit('/').next().unwrap()),
-                n => format!("{pid}.{n}.json"),
-            };
+            let _ = path;
+            let file = format!("{pid}.{name}.json");
             std::fs::read_to_string(rec.join(&file))
                 .map_err(|e| format!("{file}: {e}"))
                 .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
         }
     };
-    // describe is fed what tables made of abbr's output: keep the `alto` part of each of its requests
-    let fed: Arc<Mutex<std::collections::BTreeMap<String, String>>> = Arc::default();
-    let pass = {
-        let (replay, fed) = (replay("pass"), fed.clone());
-        serve_body(move |pid, path, body| {
-            if path.ends_with("/describe") {
-                let t = String::from_utf8_lossy(body);
-                let a = t.find("name=\"alto\"\r\n\r\n").unwrap() + "name=\"alto\"\r\n\r\n".len();
-                let z = a + t[a..].find("\r\n--archaic-recipes-").unwrap();
-                fed.lock()
-                    .unwrap()
-                    .insert(pid.to_string(), t[a..z].to_string());
-            }
-            replay(pid, path)
-        })
-        .await
-    };
-    // read_lines, abbr and tables are transforms: the model server answers their recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
+    // read_lines, abbr, tables and describe are transforms: the model server answers their recorded calls (images matched within the decode tolerance, see fixtures/bne/README.md)
     let used;
     let vllm = {
         let mut calls: Vec<Value> = vec![];
-        for (pid, pass) in pids
-            .iter()
-            .flat_map(|p| [(p, "read_lines"), (p, "abbr"), (p, "tables")])
-        {
+        for (pid, pass) in pids.iter().flat_map(|p| {
+            [
+                (p, "read_lines"),
+                (p, "abbr"),
+                (p, "tables"),
+                (p, "describe"),
+            ]
+        }) {
             let f = rec.join(format!("{pid}.{pass}.model_calls.json"));
             calls.extend(serde_json::from_slice::<Vec<Value>>(&std::fs::read(f).unwrap()).unwrap());
         }
@@ -495,11 +493,8 @@ async fn recorded_pages_match_the_final_oracle() {
         tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
         url
     };
-    let services = services_yaml(
-        &serve(replay("layout")).await,
-        &serve(replay("pero")).await,
-        &pass,
-    ) + &format!("vllm: {vllm}\n");
+    let services = services_yaml(&serve(replay("layout")).await, &serve(replay("pero")).await)
+        + &format!("vllm: {vllm}\n");
     let d = tmp("recorded");
     let out = d.join("out");
     let (lu, served, misses) = tier2_layout(&rec, &pids).await;
@@ -525,30 +520,23 @@ async fn recorded_pages_match_the_final_oracle() {
         unused.is_empty(),
         "recorded vLLM calls never used: {unused:?}"
     );
-    // what tables hands to describe: the Python pass's ALTO, its cell geometry within the tolerance gate of tests/parity_tables.rs
-    let fed = fed.lock().unwrap();
-    for pid in &pids {
-        let want: Value = serde_json::from_str(
-            &std::fs::read_to_string(rec.join(format!("{pid}.pass.tables.json"))).unwrap(),
-        )
-        .unwrap();
-        let (cells, worst, _) = archaic_recipes_testkit::compare_table_cells(
-            fed.get(pid).expect("describe was fed"),
-            want["alto"].as_str().unwrap(),
-        );
-        assert!(
-            cells <= 45 && worst <= 12,
-            "{pid}: tables output moved {cells} cells, up to {worst} px"
-        );
-    }
-    let mut want_desc = String::new();
+    // the timing and the clock are the only fields a run cannot reproduce
+    let masked = |mut v: Value| {
+        for k in ["seconds", "generated_at"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
+        v
+    };
+    let mut want_desc = vec![];
     for pid in &pids {
         let got = std::fs::read_to_string(out.join(format!("{pid}.alto.xml"))).unwrap();
         let want =
             std::fs::read_to_string(fx.join(format!("oracle/{pid}.final.alto.xml"))).unwrap();
+        // the Rust tables output against the Python's: structure and words equal, cell geometry within the gate of tests/parity_tables.rs
+        let (cells, worst, _) = archaic_recipes_testkit::compare_table_cells(&got, &want);
         assert!(
-            got == want,
-            "{pid}: final ALTO differs from the Python oracle"
+            cells <= 45 && worst <= 12,
+            "{pid}: final ALTO moved {cells} cells, up to {worst} px"
         );
         let describe: Value = serde_json::from_str(
             &std::fs::read_to_string(rec.join(format!("{pid}.pass.describe.json"))).unwrap(),
@@ -559,11 +547,14 @@ async fn recorded_pages_match_the_final_oracle() {
             .into_iter()
             .flatten()
         {
-            want_desc += &format!("{dsc}\n");
+            want_desc.push(masked(dsc.clone()));
         }
     }
-    assert_eq!(
-        std::fs::read_to_string(out.join("descriptions.jsonl")).unwrap(),
-        want_desc
-    );
+    let got_desc: Vec<Value> = std::fs::read_to_string(out.join("descriptions.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| masked(serde_json::from_str(l).unwrap()))
+        .collect();
+    assert!(!want_desc.is_empty());
+    assert_eq!(got_desc, want_desc);
 }

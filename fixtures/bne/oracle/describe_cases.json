@@ -1,0 +1,812 @@
+[
+ {
+  "name": "captions",
+  "key": "mi tema__u/1__p0001",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><TextBlock ID=\"b1\" TYPE=\"text\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"60\"><TextLine ID=\"l1\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"14\"><String CONTENT=\"Nueva\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"York\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"vende\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"maquinas\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"14\"/></TextLine><TextLine ID=\"l2\" HPOS=\"20\" VPOS=\"350\" WIDTH=\"360\" HEIGHT=\"14\"><String CONTENT=\"Don\" HPOS=\"20\" VPOS=\"350\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"Luis\" HPOS=\"20\" VPOS=\"350\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"Diez\" HPOS=\"20\" VPOS=\"350\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"en\" HPOS=\"20\" VPOS=\"350\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"Londres\" HPOS=\"20\" VPOS=\"350\" WIDTH=\"360\" HEIGHT=\"14\"/></TextLine></TextBlock><TextBlock ID=\"b2\" TYPE=\"figure_title\" HPOS=\"40\" VPOS=\"305\" WIDTH=\"200\" HEIGHT=\"30\"><TextLine ID=\"l3\" HPOS=\"40\" VPOS=\"305\" WIDTH=\"200\" HEIGHT=\"12\"><String CONTENT=\"Fig.\" HPOS=\"40\" VPOS=\"305\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"1.\" HPOS=\"40\" VPOS=\"305\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"El\" HPOS=\"40\" VPOS=\"305\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"taller\" HPOS=\"40\" VPOS=\"305\" WIDTH=\"200\" HEIGHT=\"12\"/></TextLine><TextLine ID=\"l4\" HPOS=\"40\" VPOS=\"320\" WIDTH=\"200\" HEIGHT=\"12\"><String CONTENT=\"de\" HPOS=\"40\" VPOS=\"320\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"Gumersindo\" HPOS=\"40\" VPOS=\"320\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"Azcarate\" HPOS=\"40\" VPOS=\"320\" WIDTH=\"200\" HEIGHT=\"12\"/></TextLine></TextBlock><TextBlock ID=\"b3\" TYPE=\"figure_title\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"20\"><TextLine ID=\"l5\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"12\"><String CONTENT=\"Pie\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"lejano\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"de\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"otra\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"12\"/><String CONTENT=\"figura\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"12\"/></TextLine></TextBlock><TextBlock ID=\"b4\" TYPE=\"neighbour_page\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"200\"><TextLine ID=\"l6\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"12\"><String CONTENT=\"Franja\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"12\"/><String CONTENT=\"de\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"12\"/><String CONTENT=\"la\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"12\"/><String CONTENT=\"pagina\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"12\"/><String CONTENT=\"vecina\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"12\"/><String CONTENT=\"Zutano\" HPOS=\"380\" VPOS=\"100\" WIDTH=\"20\" HEIGHT=\"12\"/></TextLine></TextBlock><TextBlock ID=\"b5\" TYPE=\"text\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"40\"><TextLine ID=\"l7\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"><String CONTENT=\"El\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"12\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"marzo\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"1850\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"en\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"Madrid\" HPOS=\"20\" VPOS=\"460\" WIDTH=\"360\" HEIGHT=\"14\"/></TextLine><TextLine ID=\"l8\" HPOS=\"20\" VPOS=\"478\" WIDTH=\"360\" HEIGHT=\"14\"><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"478\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"lejano\" HPOS=\"20\" VPOS=\"478\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"sin\" HPOS=\"20\" VPOS=\"478\" WIDTH=\"360\" HEIGHT=\"14\"/><String CONTENT=\"pie\" HPOS=\"20\" VPOS=\"478\" WIDTH=\"360\" HEIGHT=\"14\"/></TextLine></TextBlock><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"200\" HEIGHT=\"200\"/><Illustration ID=\"i2\" TYPE=\"image\" HPOS=\"100\" VPOS=\"520\" WIDTH=\"150\" HEIGHT=\"60\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "La ilustración muestra a Pedro Gómez en Londres el 31 de abril de 1850, junto a Luis Diez.",
+    1234,
+    20
+   ],
+   [
+    "  Dos figuras en Nueva York y Viena, siglo XIX. Acompaña a Federico Zutano.\n",
+    987,
+    31
+   ]
+  ],
+  "lt": [
+   [
+    "RANSOMES & SIMS\nIPSWICH",
+    50,
+    8
+   ],
+   [
+    "No lettering visible",
+    40,
+    4
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "mi_tema__u_1__p0001",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     240,
+     300
+    ],
+    "structure_type": "image",
+    "description_es": "La ilustración muestra a Pedro Gómez en Londres el 31 de abril de 1850, junto a Luis Diez.",
+    "caption": "Fig. 1. El taller de Gumersindo Azcarate",
+    "context_chars": 171,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:31+00:00",
+    "seconds": 0.0,
+    "tokens_in": 1234,
+    "tokens_out": 20,
+    "ungrounded": [
+     "31 de abril de 1850",
+     "Pedro Gómez"
+    ],
+    "impossible_dates": [
+     "31 de abril de 1850"
+    ],
+    "region_text": "RANSOMES & SIMS IPSWICH",
+    "grounding_version": 2
+   },
+   {
+    "page_key": "mi_tema__u_1__p0001",
+    "region_id": "i2",
+    "bbox": [
+     100,
+     520,
+     250,
+     580
+    ],
+    "structure_type": "image",
+    "description_es": "Dos figuras en Nueva York y Viena, siglo XIX. Acompaña a Federico Zutano.",
+    "caption": null,
+    "context_chars": 171,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:31+00:00",
+    "seconds": 0.0,
+    "tokens_in": 987,
+    "tokens_out": 31,
+    "ungrounded": [
+     "Federico Zutano",
+     "Nueva York y Viena"
+    ],
+    "impossible_dates": [],
+    "region_text": null,
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «mi_tema», .\nPie de la ilustración: «Fig. 1. El taller de Gumersindo Azcarate».\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «Fig. 1. El taller de Gumersindo Azcarate Nueva York vende maquinas Don Luis Diez en Londres Pie lejano de otra figura El 12 de marzo de 1850 en Madrid texto lejano sin pie»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     200,
+     200
+    ],
+    "sha256": "59901318ad158d2471cf0aec69300022a0667c5d1288a3084076868b5f63d556"
+   },
+   {
+    "text": "Esta es una ilustración de una página de «mi_tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «texto lejano sin pie El 12 de marzo de 1850 en Madrid Nueva York vende maquinas Don Luis Diez en Londres Fig. 1. El taller de Gumersindo Azcarate Pie lejano de otra figura»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     150,
+     60
+    ],
+    "sha256": "8f9dc5d965dc91b1d96f14a0047c9a990bfe9b3f799205349438ca39525c7cd8"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     200,
+     200
+    ],
+    "sha256": "59901318ad158d2471cf0aec69300022a0667c5d1288a3084076868b5f63d556"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     150,
+     60
+    ],
+    "sha256": "8f9dc5d965dc91b1d96f14a0047c9a990bfe9b3f799205349438ca39525c7cd8"
+   }
+  ]
+ },
+ {
+  "name": "lettering0",
+  "key": "tema__u__p0002",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Una figura.",
+    10,
+    3
+   ]
+  ],
+  "lt": [
+   [
+    "nothing",
+    5,
+    1
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0002",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     140,
+     200
+    ],
+    "structure_type": "image",
+    "description_es": "Una figura.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:31+00:00",
+    "seconds": 0.0,
+    "tokens_in": 10,
+    "tokens_out": 3,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": null,
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   }
+  ]
+ },
+ {
+  "name": "lettering1",
+  "key": "tema__u__p0002",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Una figura.",
+    10,
+    3
+   ]
+  ],
+  "lt": [
+   [
+    "A",
+    5,
+    1
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0002",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     140,
+     200
+    ],
+    "structure_type": "image",
+    "description_es": "Una figura.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:32+00:00",
+    "seconds": 0.0,
+    "tokens_in": 10,
+    "tokens_out": 3,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": null,
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   }
+  ]
+ },
+ {
+  "name": "lettering2",
+  "key": "tema__u__p0002",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Una figura.",
+    10,
+    3
+   ]
+  ],
+  "lt": [
+   [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa fin",
+    5,
+    1
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0002",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     140,
+     200
+    ],
+    "structure_type": "image",
+    "description_es": "Una figura.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:32+00:00",
+    "seconds": 0.0,
+    "tokens_in": 10,
+    "tokens_out": 3,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": "aaaaaaaaaaaaaaaaaaaa fin",
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   }
+  ]
+ },
+ {
+  "name": "lettering3",
+  "key": "tema__u__p0002",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Una figura.",
+    10,
+    3
+   ]
+  ],
+  "lt": [
+   [
+    "  Hola \n mundo  ",
+    5,
+    1
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0002",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     140,
+     200
+    ],
+    "structure_type": "image",
+    "description_es": "Una figura.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:32+00:00",
+    "seconds": 0.0,
+    "tokens_in": 10,
+    "tokens_out": 3,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": "Hola mundo",
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   }
+  ]
+ },
+ {
+  "name": "lettering4",
+  "key": "tema__u__p0002",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Una figura.",
+    10,
+    3
+   ]
+  ],
+  "lt": [
+   [
+    "— .. —",
+    5,
+    1
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0002",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     140,
+     200
+    ],
+    "structure_type": "image",
+    "description_es": "Una figura.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:32+00:00",
+    "seconds": 0.0,
+    "tokens_in": 10,
+    "tokens_out": 3,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": null,
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   }
+  ]
+ },
+ {
+  "name": "lettering5",
+  "key": "tema__u__p0002",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Una figura.",
+    10,
+    3
+   ]
+  ],
+  "lt": [
+   [
+    "Without any text here",
+    5,
+    1
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0002",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     140,
+     200
+    ],
+    "structure_type": "image",
+    "description_es": "Una figura.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:32+00:00",
+    "seconds": 0.0,
+    "tokens_in": 10,
+    "tokens_out": 3,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": null,
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   }
+  ]
+ },
+ {
+  "name": "lettering6",
+  "key": "tema__u__p0002",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"100\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Una figura.",
+    10,
+    3
+   ]
+  ],
+  "lt": [
+   [
+    "Texto",
+    5,
+    1
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0002",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     100,
+     140,
+     200
+    ],
+    "structure_type": "image",
+    "description_es": "Una figura.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:33+00:00",
+    "seconds": 0.0,
+    "tokens_in": 10,
+    "tokens_out": 3,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": "Texto",
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "b1a28dd3573d1097233c3dce0c234173362107e03a7b0010daa081d366ca1f70"
+   }
+  ]
+ },
+ {
+  "name": "long_context",
+  "key": "tema__u__p0003",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"1000\"><PrintSpace><TextBlock ID=\"b9\" TYPE=\"text\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"840\"><TextLine ID=\"l0\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"0\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"0\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l1\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"1\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"1\" HPOS=\"20\" VPOS=\"42\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l2\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"2\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"2\" HPOS=\"20\" VPOS=\"54\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l3\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"3\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"3\" HPOS=\"20\" VPOS=\"66\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l4\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"4\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"4\" HPOS=\"20\" VPOS=\"78\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l5\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"5\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"5\" HPOS=\"20\" VPOS=\"90\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l6\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"6\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"6\" HPOS=\"20\" VPOS=\"102\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l7\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"7\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"7\" HPOS=\"20\" VPOS=\"114\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l8\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"8\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"8\" HPOS=\"20\" VPOS=\"126\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l9\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"9\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"9\" HPOS=\"20\" VPOS=\"138\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l10\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"10\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"10\" HPOS=\"20\" VPOS=\"150\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l11\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"11\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"11\" HPOS=\"20\" VPOS=\"162\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l12\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"12\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"12\" HPOS=\"20\" VPOS=\"174\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l13\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"13\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"13\" HPOS=\"20\" VPOS=\"186\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l14\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"14\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"14\" HPOS=\"20\" VPOS=\"198\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l15\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"15\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"15\" HPOS=\"20\" VPOS=\"210\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l16\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"16\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"16\" HPOS=\"20\" VPOS=\"222\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l17\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"17\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"17\" HPOS=\"20\" VPOS=\"234\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l18\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"18\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"18\" HPOS=\"20\" VPOS=\"246\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l19\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"19\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"19\" HPOS=\"20\" VPOS=\"258\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l20\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"20\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"20\" HPOS=\"20\" VPOS=\"270\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l21\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"21\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"21\" HPOS=\"20\" VPOS=\"282\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l22\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"22\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"22\" HPOS=\"20\" VPOS=\"294\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l23\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"23\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"23\" HPOS=\"20\" VPOS=\"306\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l24\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"24\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"24\" HPOS=\"20\" VPOS=\"318\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l25\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"25\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"25\" HPOS=\"20\" VPOS=\"330\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l26\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"26\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"26\" HPOS=\"20\" VPOS=\"342\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l27\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"27\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"27\" HPOS=\"20\" VPOS=\"354\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l28\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"28\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"28\" HPOS=\"20\" VPOS=\"366\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l29\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"29\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"29\" HPOS=\"20\" VPOS=\"378\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l30\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"30\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"30\" HPOS=\"20\" VPOS=\"390\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l31\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"31\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"31\" HPOS=\"20\" VPOS=\"402\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l32\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"32\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"32\" HPOS=\"20\" VPOS=\"414\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l33\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"33\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"33\" HPOS=\"20\" VPOS=\"426\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l34\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"34\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"34\" HPOS=\"20\" VPOS=\"438\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l35\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"35\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"35\" HPOS=\"20\" VPOS=\"450\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l36\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"36\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"36\" HPOS=\"20\" VPOS=\"462\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l37\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"37\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"37\" HPOS=\"20\" VPOS=\"474\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l38\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"38\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"38\" HPOS=\"20\" VPOS=\"486\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l39\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"39\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"39\" HPOS=\"20\" VPOS=\"498\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l40\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"40\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"40\" HPOS=\"20\" VPOS=\"510\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l41\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"41\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"41\" HPOS=\"20\" VPOS=\"522\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l42\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"42\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"42\" HPOS=\"20\" VPOS=\"534\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l43\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"43\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"43\" HPOS=\"20\" VPOS=\"546\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l44\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"44\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"44\" HPOS=\"20\" VPOS=\"558\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l45\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"45\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"45\" HPOS=\"20\" VPOS=\"570\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l46\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"46\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"46\" HPOS=\"20\" VPOS=\"582\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l47\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"47\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"47\" HPOS=\"20\" VPOS=\"594\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l48\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"48\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"48\" HPOS=\"20\" VPOS=\"606\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l49\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"49\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"49\" HPOS=\"20\" VPOS=\"618\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l50\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"50\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"50\" HPOS=\"20\" VPOS=\"630\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l51\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"51\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"51\" HPOS=\"20\" VPOS=\"642\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l52\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"52\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"52\" HPOS=\"20\" VPOS=\"654\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l53\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"53\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"53\" HPOS=\"20\" VPOS=\"666\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l54\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"54\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"54\" HPOS=\"20\" VPOS=\"678\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l55\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"55\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"55\" HPOS=\"20\" VPOS=\"690\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l56\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"56\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"56\" HPOS=\"20\" VPOS=\"702\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l57\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"57\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"57\" HPOS=\"20\" VPOS=\"714\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l58\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"58\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"58\" HPOS=\"20\" VPOS=\"726\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l59\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"59\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"59\" HPOS=\"20\" VPOS=\"738\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l60\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"60\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"60\" HPOS=\"20\" VPOS=\"750\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l61\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"61\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"61\" HPOS=\"20\" VPOS=\"762\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l62\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"62\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"62\" HPOS=\"20\" VPOS=\"774\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l63\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"63\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"63\" HPOS=\"20\" VPOS=\"786\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l64\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"64\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"64\" HPOS=\"20\" VPOS=\"798\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l65\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"65\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"65\" HPOS=\"20\" VPOS=\"810\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l66\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"66\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"66\" HPOS=\"20\" VPOS=\"822\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l67\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"67\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"67\" HPOS=\"20\" VPOS=\"834\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l68\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"68\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"68\" HPOS=\"20\" VPOS=\"846\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine><TextLine ID=\"l69\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"><String CONTENT=\"Linea\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"69\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"corrido\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"sobre\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Pedro\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Gomez\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"y\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"el\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"mercado\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"Valladolid,\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"con\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"palabras\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"de\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"relleno\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"largas\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/><String CONTENT=\"69\" HPOS=\"20\" VPOS=\"858\" WIDTH=\"360\" HEIGHT=\"10\"/></TextLine></TextBlock><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"40\" VPOS=\"20\" WIDTH=\"100\" HEIGHT=\"100\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [
+   [
+    "Pedro Gomez y el mercado.",
+    99,
+    5
+   ]
+  ],
+  "lt": [
+   [
+    "MERCADO",
+    9,
+    2
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0003",
+    "region_id": "i1",
+    "bbox": [
+     40,
+     20,
+     140,
+     120
+    ],
+    "structure_type": "image",
+    "description_es": "Pedro Gomez y el mercado.",
+    "caption": null,
+    "context_chars": 5993,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:33+00:00",
+    "seconds": 0.0,
+    "tokens_in": 99,
+    "tokens_out": 5,
+    "ungrounded": [],
+    "impossible_dates": [],
+    "region_text": "MERCADO",
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «Linea 0 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 0 Linea 1 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 1 Linea 2 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 2 Linea 3 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 3 Linea 4 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 4 Linea 5 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 5 Linea 6 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 6 Linea 7 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 7 Linea 8 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 8 Linea 9 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 9 Linea 10 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 10 Linea 11 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 11 Linea 12 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 12 Linea 13 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 13 Linea 14 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 14 Linea 15 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 15 Linea 16 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 16 Linea 17 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 17 Linea 18 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 18 Linea 19 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 19 Linea 20 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 20 Linea 21 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 21 Linea 22 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 22 Linea 23 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 23 Linea 24 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 24 Linea 25 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 25 Linea 26 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 26 Linea 27 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 27 Linea 28 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 28 Linea 29 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 29 Linea 30 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 30 Linea 31 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 31 Linea 32 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 32 Linea 33 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 33 Linea 34 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 34 Linea 35 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 35 Linea 36 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 36 Linea 37 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 37 Linea 38 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 38 Linea 39 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 39 Linea 40 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 40 Linea 41 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 41 Linea 42 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 42 Linea 43 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 43 Linea 44 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 44 Linea 45 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 45 Linea 46 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 46 Linea 47 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 47 Linea 48 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 48 Linea 49 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 49 Linea 50 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 50 Linea 51 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 51 Linea 52 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 52 Linea 53 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 53 Linea 54 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 54 Linea 55 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con palabras de relleno largas 55 Linea 56 de texto corrido sobre Pedro Gomez y el mercado de Valladolid, con …»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "41a5e40ee82869ad7ce6c0bbe6487be9c3d66eb653b1aa9f317698d83f98fc8d"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     100,
+     100
+    ],
+    "sha256": "41a5e40ee82869ad7ce6c0bbe6487be9c3d66eb653b1aa9f317698d83f98fc8d"
+   }
+  ]
+ },
+ {
+  "name": "downscaled",
+  "key": "tema__u__p0004",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><Illustration ID=\"i1\" TYPE=\"image\" HPOS=\"20\" VPOS=\"30\" WIDTH=\"100\" HEIGHT=\"80\"/><Illustration ID=\"i2\" TYPE=\"image\" HPOS=\"150\" VPOS=\"30\" WIDTH=\"20\" HEIGHT=\"20\"/></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 4097,
+  "desc": [
+   [
+    "Grande.",
+    11,
+    2
+   ],
+   [
+    "Pequena.",
+    12,
+    2
+   ]
+  ],
+  "lt": [
+   [
+    "TEXTO",
+    5,
+    1
+   ],
+   [
+    "",
+    5,
+    0
+   ]
+  ],
+  "records": [
+   {
+    "page_key": "tema__u__p0004",
+    "region_id": "i1",
+    "bbox": [
+     20,
+     30,
+     120,
+     110
+    ],
+    "structure_type": "image",
+    "description_es": "Grande.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:33+00:00",
+    "seconds": 0.0,
+    "tokens_in": 11,
+    "tokens_out": 2,
+    "ungrounded": [
+     "Grande"
+    ],
+    "impossible_dates": [],
+    "region_text": "TEXTO",
+    "grounding_version": 2,
+    "downscaled": true
+   },
+   {
+    "page_key": "tema__u__p0004",
+    "region_id": "i2",
+    "bbox": [
+     150,
+     30,
+     170,
+     50
+    ],
+    "structure_type": "image",
+    "description_es": "Pequena.",
+    "caption": null,
+    "context_chars": 0,
+    "model": "Qwen/Qwen3-VL-8B-Instruct",
+    "model_revision": null,
+    "prompt_version": "illus-desc-v1",
+    "generated_at": "2026-12-12T00:32:33+00:00",
+    "seconds": 0.0,
+    "tokens_in": 12,
+    "tokens_out": 2,
+    "ungrounded": [
+     "Pequena"
+    ],
+    "impossible_dates": [],
+    "region_text": null,
+    "grounding_version": 2
+   }
+  ],
+  "calls": [
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     35,
+     28
+    ],
+    "sha256": "71cbd1a4b51be187708b3ab0afc4969f7583bfd95850e74ec2124764fa3a22b7"
+   },
+   {
+    "text": "Esta es una ilustración de una página de «tema», .\nTexto de la página (primero el texto más cercano a la ilustración, luego el resto en orden de lectura): «»\nDescribe la ilustración en 2–4 frases en español, relacionándola con el texto de la página: qué representa, a qué artículo o anuncio acompaña, y qué personas, lugares u objetos nombrados en el texto aparecen. Describe solo lo que se ve en la imagen y lo que afirman el pie o el texto de la página. No inventes datos: si un nombre, una fecha o un lugar no se puede saber por la imagen, el pie o el texto, escribe «no se puede determinar».",
+    "max_tokens": 400,
+    "size": [
+     20,
+     20
+    ],
+    "sha256": "dbd8eb1dfc7c3d5e8809f3f2e86863578894451680b304afbf086e3b281f5ddd"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     35,
+     28
+    ],
+    "sha256": "71cbd1a4b51be187708b3ab0afc4969f7583bfd95850e74ec2124764fa3a22b7"
+   },
+   {
+    "text": "transcribe any lettering visible in this image; output only the text, or nothing",
+    "max_tokens": 128,
+    "size": [
+     20,
+     20
+    ],
+    "sha256": "dbd8eb1dfc7c3d5e8809f3f2e86863578894451680b304afbf086e3b281f5ddd"
+   }
+  ]
+ },
+ {
+  "name": "no_illustrations",
+  "key": "tema__u__p0005",
+  "alto": "<?xml version='1.0' encoding='UTF-8'?>\n<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\"><Layout><Page WIDTH=\"400\" HEIGHT=\"600\"><PrintSpace><TextBlock ID=\"b1\" TYPE=\"text\" HPOS=\"20\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"20\"><TextLine ID=\"l1\" HPOS=\"20\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"14\"><String CONTENT=\"solo\" HPOS=\"20\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"14\"/><String CONTENT=\"texto\" HPOS=\"20\" VPOS=\"20\" WIDTH=\"200\" HEIGHT=\"14\"/></TextLine></TextBlock></PrintSpace></Page></Layout></alto>",
+  "image": "describe_page.png",
+  "max_len": 49152,
+  "desc": [],
+  "lt": [],
+  "records": [],
+  "calls": []
+ }
+]

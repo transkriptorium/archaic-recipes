@@ -22,4 +22,4 @@ nodes:
   - {id: finalise, name: finalise, inputs: {alto: watermark.alto, pero_lines: read_lines.extra}, outputs: {alto: alto}}
   - {id: abbr, name: abbr, inputs: {alto: finalise.alto, image: input.pages}, outputs: {alto: alto}}
   - {id: tables, name: tables, inputs: {alto: abbr.alto, image: input.pages}, outputs: {alto: alto}}
-  - {id: describe, service: describe, path: /pass/describe, concurrency: 2, retries: 1, inputs: {alto: tables.alto, image: input.pages}, outputs: {alto: alto, extra: json}}
+  - {id: describe, name: describe, inputs: {alto: tables.alto, image: input.pages}, outputs: {alto: alto, extra: json}}
