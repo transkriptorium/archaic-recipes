@@ -89,20 +89,23 @@ pub fn vllm_pool(services: &ServiceMap) -> Option<Pool> {
     pool("VLLM_URL", "vllm", services)
 }
 
-/// One chat client per run. Must be called inside the runtime.
+/// One chat client per run, sending `served_as` of the services entry, else the recipe's declared model (`models`, from the plan). None without a model server
+/// or without either name. Must be called inside the runtime.
 pub fn chat(
     services: &ServiceMap,
+    models: &BTreeMap<String, archaic_recipes_core::ModelReq>,
     client: &reqwest::Client,
     timeout: Duration,
 ) -> Option<Arc<HttpChat>> {
-    vllm_pool(services).map(|p| {
-        Arc::new(HttpChat::with_pool(
-            p,
-            client.clone(),
-            timeout,
-            Conc::default(),
-        ))
-    })
+    let p = vllm_pool(services)?;
+    let model = p
+        .served_as
+        .clone()
+        .or_else(|| services.0.get("vllm").and_then(|v| v.served_as.clone()))
+        .or_else(|| models.get("vllm").map(|m| m.model.clone()))?;
+    Some(Arc::new(
+        HttpChat::with_pool(p, client.clone(), timeout, Conc::default()).with_model(model),
+    ))
 }
 
 /// Sums the tokens of every call a transform makes.
@@ -198,7 +201,7 @@ fn apply_sync(
         calls: 0.into(),
     });
     if set.is_model(name) && counting.is_none() {
-        return Err("no `vllm` service".into());
+        return Err("no `vllm` service or no declared `models: vllm`".into());
     }
     let (ports, _, stats) = set.apply(
         name,

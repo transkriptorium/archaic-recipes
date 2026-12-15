@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Fix: the chat client sent the model name `default`, which a real vLLM answers with 404. A recipe now declares `models: vllm: {model: ...}` (checked; `archaic-recipes requirements <recipe>` and `Recipe::model_requirements()` expose it), the run sends that name, and a services entry `vllm: {url, served_as}` maps it to the name the server uses.
+
 ## 0.4.0
 
 First public release of the recipe engine.

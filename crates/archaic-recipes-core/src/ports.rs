@@ -25,4 +25,6 @@ pub type TransformSig = ServiceSig;
 pub struct Catalogue {
     pub services: BTreeMap<String, ServiceSig>,
     pub transforms: BTreeMap<String, TransformSig>,
+    /// The transforms that call the `vllm` service; a recipe using one must declare `models: vllm`.
+    pub model_transforms: std::collections::BTreeSet<String>,
 }

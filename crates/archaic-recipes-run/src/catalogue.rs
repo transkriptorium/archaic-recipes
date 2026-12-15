@@ -23,6 +23,12 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
         sig(&[("image", Image)], &[("pero", PeroResult)]),
     );
     c.transforms = set.signatures();
+    c.model_transforms = c
+        .transforms
+        .keys()
+        .filter(|n| set.is_model(n))
+        .cloned()
+        .collect();
     c.transforms.insert(
         "pero.to_doc".into(),
         sig(&[("pero", PeroResult)], &[("alto", Alto)]),

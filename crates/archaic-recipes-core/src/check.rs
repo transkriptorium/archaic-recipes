@@ -26,6 +26,8 @@ pub enum CheckError {
     },
     Cycle,
     DuplicateNode(String),
+    /// A model-calling transform in a recipe with no `models: vllm:` entry.
+    UndeclaredModel(String),
 }
 
 /// Nodes in an order where every node follows the nodes it reads from.
@@ -34,6 +36,8 @@ pub struct Plan {
     pub nodes: Vec<Node>,
     /// The recipe's declared outputs; the executor writes exactly these wires.
     pub outputs: Vec<PortDecl>,
+    /// The recipe's declared models; the runtime sends `models.vllm.model`.
+    pub models: BTreeMap<String, crate::recipe::ModelReq>,
 }
 
 /// Type of what a wire points at, plus the node it comes from (None for recipe inputs).
@@ -66,6 +70,11 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 None
             }),
         };
+        if matches!(&n.kind, NodeKind::Transform { name } if cat.model_transforms.contains(name))
+            && !r.models.contains_key("vllm")
+        {
+            errs.push(CheckError::UndeclaredModel(n.id.clone()));
+        }
         if let Some(sig) = sig {
             for (port, &found) in &n.outputs {
                 match sig.outputs.get(port) {
@@ -168,5 +177,6 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
     Ok(Plan {
         nodes,
         outputs: r.outputs.clone(),
+        models: r.models.clone(),
     })
 }

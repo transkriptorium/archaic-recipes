@@ -66,6 +66,20 @@ pub struct Node {
     pub when: Option<serde_json::Value>,
 }
 
+/// A model a recipe needs from a service (`models: vllm: {model: ...}`). The deployer reads it (`Recipe::model_requirements`); the runtime sends `model`
+/// unless the deployment says the server serves it as something else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelReq {
+    pub model: String,
+    /// The wire protocol, e.g. `openai-chat`; informational.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Smallest context window, in tokens, the recipe works with; informational.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_context: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recipe {
     pub name: String,
@@ -81,9 +95,16 @@ pub struct Recipe {
     /// Declared parameters (see `Recipe::resolve`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<crate::params::ParamDecl>,
+    /// The models the recipe's model-calling transforms need, keyed by service name (`vllm`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub models: BTreeMap<String, ModelReq>,
 }
 
 impl Recipe {
+    pub fn model_requirements(&self) -> &BTreeMap<String, ModelReq> {
+        &self.models
+    }
+
     /// Syntactic only; `check` validates.
     pub fn from_yaml(s: &str) -> Result<Recipe, RecipeError> {
         Ok(serde_yaml::from_str(s)?)

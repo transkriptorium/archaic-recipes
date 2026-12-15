@@ -59,6 +59,17 @@ A run has no overall time limit, but each service call does: 600 s by default (`
 
 A run interrupted with Ctrl-C keeps the pages already written but writes no `summary.json`.
 
+### Model requirements
+
+A recipe whose transforms call a model server declares the model it needs, keyed by service:
+
+```yaml
+models:
+  vllm: {model: org/model-name, kind: openai-chat, min_context: 32768}
+```
+
+`model` is required; `kind` and `min_context` are optional and informational. `check` rejects a model-calling transform in a recipe with no `models: vllm`. The run sends the declared name in every chat request. If the server serves the model under another name, say so in the services file: `vllm: {url: http://host:8000, served_as: local-name}` (`urls:` works too). `archaic-recipes requirements <recipe>` prints the declared models as JSON (`Recipe::model_requirements()` in the library), so a deployer can provision or verify them. A recipe that only calls PERO and layout, like `examples/pero-basic`, declares none.
+
 ### S3 and resume
 
 `--input` and `--out` take a local path, `s3://bucket/prefix` or `sftp://user@host[:port]/path`, in any combination, through Apache OpenDAL. `--input` may also be one image, a local file or `s3://bucket/key.jpg`, which runs as a single page with the same outputs. A folder or prefix input lists the image keys (`.jpg`, `.jpeg`, `.png`) directly under it; the listing is not recursive. Each image is fetched, a few pages ahead, when its page is scheduled; nothing is staged on disk. Two images with the same stem (`a.jpg`, `a.png`) are one page id: the first is run and a warning names the rest. A parquet shard must be a local file (`s3://` parquet input is not supported).
