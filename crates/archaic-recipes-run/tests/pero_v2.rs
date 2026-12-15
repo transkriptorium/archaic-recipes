@@ -1,0 +1,99 @@
+use archaic_recipes_run::pero::{PeroPage, pero_to_tree};
+use archaic_recipes_run::tree::ser;
+use serde_json::{Value, json};
+
+const V1: &str = include_str!("../../../examples/pero-basic/fixtures/page.pero.json");
+
+fn v1() -> Value {
+    serde_json::from_str(V1).unwrap()
+}
+
+fn alto_of(p: &PeroPage) -> String {
+    let mut out = String::from("<?xml version='1.0' encoding='UTF-8'?>\n");
+    ser(&pero_to_tree(p), &mut out);
+    out
+}
+
+#[test]
+fn the_tree_from_v2_is_the_alto_pero_wrote() {
+    let v = v1();
+    let p = PeroPage::from_value(&v).unwrap();
+    assert_eq!(alto_of(&p), v["alto"].as_str().unwrap());
+}
+
+#[test]
+fn v2_json_round_trips_and_validates_against_the_schema() {
+    let p = PeroPage::from_value(&v1()).unwrap();
+    let j = serde_json::to_value(&p).unwrap();
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/pero-v2.schema.json")).unwrap();
+    let v = jsonschema::validator_for(&schema).unwrap();
+    let errs: Vec<String> = v.iter_errors(&j).map(|e| e.to_string()).collect();
+    assert!(errs.is_empty(), "{errs:?}");
+    let back = PeroPage::from_value(&serde_json::from_str(&j.to_string()).unwrap()).unwrap();
+    assert_eq!(back, p);
+    assert_eq!(alto_of(&back), alto_of(&p));
+    assert!(!v.is_valid(&json!({"version": 2})));
+}
+
+#[test]
+fn blank_lines_are_not_in_ids_or_raw() {
+    let mut p = PeroPage::from_value(&v1()).unwrap();
+    let (ids, n) = (p.ids(), p.ids().len());
+    let mut blank = p.regions[0].lines[0].clone();
+    (blank.id, blank.text, blank.words) = ("blank".into(), " ".into(), vec![]);
+    p.regions[0].lines.insert(0, blank);
+    assert_eq!(p.ids(), ids);
+    assert_eq!(p.raw().len(), n);
+    assert!(!p.raw().contains_key("blank"));
+    assert_eq!(alto_of(&p).matches("<TextLine").count(), n);
+}
+
+#[test]
+fn missing_per_char_data_is_allowed() {
+    let mut j = serde_json::to_value(PeroPage::from_value(&v1()).unwrap()).unwrap();
+    for r in j["regions"].as_array_mut().unwrap() {
+        for l in r["lines"].as_array_mut().unwrap() {
+            l.as_object_mut().unwrap().remove("char_conf");
+            for w in l["words"].as_array_mut().unwrap() {
+                w.as_object_mut().unwrap().remove("chars");
+            }
+        }
+    }
+    assert!(PeroPage::from_value(&j).is_ok());
+}
+
+#[test]
+fn unknown_version_is_refused_with_its_number() {
+    let e = PeroPage::from_value(&json!({"version": 3})).unwrap_err();
+    assert!(e.contains('3'), "{e}");
+}
+
+#[test]
+fn v1_accessors_match_the_old_fields() {
+    let v = v1();
+    let p = PeroPage::from_value(&v).unwrap();
+    assert_eq!(serde_json::to_value(p.ids()).unwrap(), v["ids"]);
+    assert_eq!(serde_json::to_value(p.raw()).unwrap(), v["raw"]);
+    assert_eq!(p.truncated(), v["truncated"].as_bool().unwrap());
+    assert_eq!(
+        p.size(),
+        (
+            v["W"].as_u64().unwrap() as u32,
+            v["H"].as_u64().unwrap() as u32
+        )
+    );
+}
+
+#[test]
+fn the_optional_recognition_matrix_validates_and_round_trips() {
+    let mut j = serde_json::to_value(PeroPage::from_value(&v1()).unwrap()).unwrap();
+    j["alphabet"] = json!(["a", "b", ""]);
+    j["regions"][0]["lines"][0]["logits"] = json!({"frames": 2, "k": 2, "stride": 4.0, "crop_w": 8, "crop_h": 40,
+        "transform": [1.0, 0.0, 10.0, 0.0, 1.0, 20.0], "idx": "AAABAAIA", "lp": "AAAQ"});
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/pero-v2.schema.json")).unwrap();
+    assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&j));
+    let p = PeroPage::from_value(&j).unwrap();
+    assert_eq!(serde_json::to_value(&p).unwrap(), j);
+}
