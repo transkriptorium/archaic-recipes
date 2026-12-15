@@ -52,9 +52,10 @@ pub struct Word {
     pub x_end: Option<i64>,
 }
 
-/// PERO's CTC recognition matrix for one line, pruned (opt-in: request header `X-Logits: true`; see `docs/PERO_V2.md`). `idx` and `lp` are base64 of `frames * k`
-/// entries, frame-major, each frame's `k` best classes first: `idx` u16 little endian, an index into the page's `alphabet` (blank is the last index);
-/// `lp` u8, `q = min(255, round(-ln(p) * 16))`, `p = exp(-q / 16)`, p from the log-softmax of the dense logits (the pruned mass is not renormalised; 255 means p <= e^-15.9).
+/// PERO's CTC recognition matrix for one line, pruned (opt-in: request header `X-Logits: true`; see `docs/PERO_V2.md`). The numbers are not in the JSON: the reply
+/// is `u32 LE json length`, the JSON, then one binary blob, and `off`/`len` locate this line's bytes in the blob: `frames * k` u16 little endian class indices (frame-major,
+/// each frame's `k` best first, an index into the page's `alphabet`, blank the last), then `frames * k` u8 `q = min(255, round(-ln(p) * 16))`, `p = exp(-q / 16)`, p from the
+/// log-softmax of the dense logits (the pruned mass is not renormalised; 255 means p <= e^-15.9). `len` is `3 * frames * k`.
 /// `fx[t]`, `fy[t]` are the page pixel of frame `t`'s centre on the baseline, computed by the service from its own line cropper. Frames are the tight slice (no padding frames).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Logits {
@@ -62,8 +63,39 @@ pub struct Logits {
     pub k: u32,
     pub fx: Vec<i32>,
     pub fy: Vec<i32>,
-    pub idx: String,
-    pub lp: String,
+    pub off: u64,
+    pub len: u64,
+}
+
+impl Logits {
+    /// This line's class indices and quantised log-probabilities (`frames * k` each) from the reply's blob.
+    pub fn matrix(&self, blob: &[u8]) -> Result<(Vec<u16>, Vec<u8>), String> {
+        let n = self.frames as usize * self.k as usize;
+        let bytes = (self.off as usize)
+            .checked_add(self.len as usize)
+            .and_then(|e| blob.get(self.off as usize..e))
+            .filter(|b| self.len as usize == 3 * n && b.len() == 3 * n)
+            .ok_or("PERO v2 logits: `off`/`len` do not fit the blob or `3 * frames * k`")?;
+        let idx = (0..n)
+            .map(|i| u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]))
+            .collect::<Vec<u16>>();
+        Ok((idx, bytes[2 * n..].to_vec()))
+    }
+}
+
+/// Splits a `/page/v2` reply sent with `X-Logits: true` (`Content-Type: application/x-pero-v2`): `u32 LE json length`, the JSON, the blob.
+pub fn split_binary(body: &[u8]) -> Result<(Json, &[u8]), String> {
+    let n = body
+        .get(..4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+        .ok_or("PERO v2 reply: no length prefix")?;
+    let json = body
+        .get(4..4 + n)
+        .ok_or("PERO v2 reply: shorter than its JSON length")?;
+    Ok((
+        serde_json::from_slice(json).map_err(|e| format!("PERO v2 reply: {e}"))?,
+        &body[4 + n..],
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

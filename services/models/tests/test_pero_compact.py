@@ -128,9 +128,20 @@ def test_frame_xy_follows_the_cropper_and_the_alto_word_boxes():
 def test_matrix_shape_blank_kept_and_unavailable():
     lp = np.log(np.array([[.5, .3, .1, .06, .04], [.01, .02, .03, .04, .9]]))   # K = 5, blank = 4
     idx, q, k = pc.top_k(lp, 2)
-    import base64
-    i = np.frombuffer(base64.b64decode(idx), '<u2').reshape(2, k); qq = np.frombuffer(base64.b64decode(q), np.uint8).reshape(2, k)
+    i = np.frombuffer(idx, '<u2').reshape(2, k); qq = np.frombuffer(q, np.uint8).reshape(2, k)
     assert i.tolist() == [[0, 4], [4, 3]]   # frame 0: blank replaces the 2nd best
     assert abs(np.exp(-int(qq[0, 0]) / 16) - .5) < .04 and qq.max() <= 255
     out = pc.compact_page(page(make_line('a', 'ab')), 'p', W, H, 'JPEG', False, pc.engine_info('m'), dense=None, unavailable='model_type transformer')
     assert out['logits_unavailable'] == 'model_type transformer' and 'alphabet' not in out
+
+
+def test_binary_body_locates_each_line_matrix():
+    import struct
+    blob = bytearray(); line = make_line('a', 'ab cd'); raw = np.random.default_rng(1).normal(size=(10, len(CHARS))).astype(np.float32)
+    crop = EngineLineCropper(line_height=32, poly=2, scale=1); Wc = crop.get_crop_inputs(line.baseline, line.heights, 32).shape[1]
+    T = (32 + Wc) // 4 - 8; raw = np.random.default_rng(1).normal(size=(T, len(CHARS)))
+    m = pc._matrix(line, raw, crop, 3, W, H, blob)
+    assert m['frames'] == T and m['k'] == 3 and m['off'] == 0 and m['len'] == 3 * T * 3 == len(blob)
+    body = pc.binary_body({'version': 2}, blob); n = struct.unpack('<I', body[:4])[0]
+    assert json.loads(body[4:4 + n]) == {'version': 2} and body[4 + n:] == bytes(blob)
+    assert np.frombuffer(bytes(blob[:2 * T * 3]), '<u2').max() < len(CHARS)

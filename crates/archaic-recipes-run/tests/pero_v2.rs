@@ -90,7 +90,7 @@ fn the_optional_recognition_matrix_validates_and_round_trips() {
     let mut j = serde_json::to_value(PeroPage::from_value(&v1()).unwrap()).unwrap();
     j["alphabet"] = json!(["a", "b", ""]);
     j["regions"][0]["lines"][0]["logits"] = json!({"frames": 2, "k": 2, "fx": [10, 14], "fy": [20, 21],
-        "idx": "AAABAAIA", "lp": "AAAQ"});
+        "off": 0, "len": 12});
     j["logits_unavailable"] = json!("model_type transformer");
     let schema: Value =
         serde_json::from_str(include_str!("../../../docs/pero-v2.schema.json")).unwrap();
@@ -113,4 +113,37 @@ fn confidences_survive_the_round_trip() {
         (0.875, vec![1.0, 0.5, 0.25], vec![0.999, 0.5])
     );
     assert_eq!(serde_json::to_value(&p).unwrap(), j);
+}
+
+#[test]
+fn the_binary_reply_splits_and_its_matrix_decodes() {
+    use archaic_recipes_run::pero::{Logits, split_binary};
+    let json = br#"{"version":2}"#;
+    let mut body = (json.len() as u32).to_le_bytes().to_vec();
+    body.extend_from_slice(json);
+    body.extend_from_slice(&[9, 9, 1, 0, 2, 0, 3, 0, 4, 0, 0, 16, 32, 255]);
+    let (j, blob) = split_binary(&body).unwrap();
+    assert_eq!(j["version"], 2);
+    let l = Logits {
+        frames: 2,
+        k: 2,
+        fx: vec![1, 2],
+        fy: vec![3, 4],
+        off: 2,
+        len: 12,
+    };
+    assert_eq!(
+        l.matrix(blob).unwrap(),
+        (vec![1, 2, 3, 4], vec![0, 16, 32, 255])
+    );
+    assert!(
+        Logits {
+            off: 3,
+            ..l.clone()
+        }
+        .matrix(blob)
+        .is_err()
+    );
+    assert!(Logits { len: 11, ..l }.matrix(blob).is_err());
+    assert!(split_binary(&[5, 0, 0, 0, 1]).is_err());
 }
