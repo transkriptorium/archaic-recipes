@@ -246,3 +246,34 @@ fn declared_model_passes_and_is_exposed() {
             .contains("models")
     );
 }
+
+#[test]
+fn service_requirements_takes_max_concurrency_per_service() {
+    let r = Recipe::from_yaml(
+        r#"
+name: d
+version: 1
+meter: page
+nodes:
+  - {id: a, service: pero, path: /p, concurrency: 2}
+  - {id: b, service: pero, path: /p, concurrency: 4}
+  - {id: c, service: layout, path: /l}
+"#,
+    )
+    .unwrap();
+    let got: Vec<_> = r
+        .service_requirements()
+        .into_iter()
+        .map(|(k, v)| (k, v.concurrency))
+        .collect();
+    assert_eq!(got, [("layout".to_string(), 1), ("pero".to_string(), 4)]);
+}
+
+#[test]
+fn transform_nodes_are_not_services() {
+    let r = Recipe::from_yaml(
+        "name: d\nversion: 1\nmeter: page\nnodes:\n  - {id: m, name: test.merge}\n",
+    )
+    .unwrap();
+    assert!(r.service_requirements().is_empty());
+}

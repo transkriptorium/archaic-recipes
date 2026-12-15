@@ -49,3 +49,18 @@ async fn pero_basic_writes_the_pero_alto_for_the_recorded_page() {
     assert_eq!(s["truncated_pages"].as_array().unwrap().len(), 0);
     std::fs::remove_dir_all(&work).ok();
 }
+
+#[test]
+fn requirements_for_pero_basic_lists_pero_and_the_recipe_name() {
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_archaic-recipes"))
+        .arg("requirements")
+        .arg(example().join("recipe.yaml"))
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({"recipe":"pero-basic","models":{},"services":{"pero":{"concurrency":2}}})
+    );
+}

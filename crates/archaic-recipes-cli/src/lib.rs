@@ -484,7 +484,7 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             .map_err(|e| format!("{}: {e}", recipe.display()))
             .and_then(|s| Recipe::from_yaml(&s).map_err(|e| e.to_string()))
             .map(|r| {
-                println!("{}", serde_json::json!({"models": r.model_requirements()}));
+                println!("{}", serde_json::json!({"recipe": r.name, "models": r.model_requirements(), "services": r.service_requirements()}));
                 true
             }),
         Cmd::Check {

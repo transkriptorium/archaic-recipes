@@ -100,7 +100,28 @@ pub struct Recipe {
     pub models: BTreeMap<String, ModelReq>,
 }
 
+/// What a recipe asks of one service it calls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ServiceReq {
+    /// The largest `concurrency` among the nodes calling the service (a hint).
+    pub concurrency: u32,
+}
+
 impl Recipe {
+    /// Every distinct service a node calls; `when` is ignored, so a conditional node counts.
+    pub fn service_requirements(&self) -> BTreeMap<String, ServiceReq> {
+        let mut out: BTreeMap<String, ServiceReq> = BTreeMap::new();
+        for n in &self.nodes {
+            if let NodeKind::Service { service, .. } = &n.kind {
+                let e = out
+                    .entry(service.clone())
+                    .or_insert(ServiceReq { concurrency: 0 });
+                e.concurrency = e.concurrency.max(n.concurrency);
+            }
+        }
+        out
+    }
+
     pub fn model_requirements(&self) -> &BTreeMap<String, ModelReq> {
         &self.models
     }
