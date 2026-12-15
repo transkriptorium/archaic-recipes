@@ -190,7 +190,7 @@ fn substitute(v: &mut Value, node: &str, vals: &BTreeMap<String, Value>) -> Resu
     Ok(())
 }
 
-/// `when`: a boolean; a list (all must hold); or `{eq: [a, b]}` (two substituted values are equal).
+/// `when`: a boolean; a list (all must hold); `{eq: [a, b]}` (two substituted values are equal) or `{ne: [a, b]}` (they differ).
 fn eval_when(w: &Value, node: &str) -> Result<bool, ParamError> {
     let bad = || ParamError::BadWhen {
         node: node.into(),
@@ -201,10 +201,14 @@ fn eval_when(w: &Value, node: &str) -> Result<bool, ParamError> {
         Value::Array(a) => a
             .iter()
             .try_fold(true, |acc, x| Ok(acc && eval_when(x, node)?)),
-        Value::Object(m) if m.len() == 1 => match m.get("eq").and_then(Value::as_array) {
-            Some(p) if p.len() == 2 => Ok(p[0] == p[1]),
-            _ => Err(bad()),
-        },
+        Value::Object(m) if m.len() == 1 => {
+            let (op, p) = m.iter().next().unwrap();
+            match (op.as_str(), p.as_array()) {
+                ("eq", Some(p)) if p.len() == 2 => Ok(p[0] == p[1]),
+                ("ne", Some(p)) if p.len() == 2 => Ok(p[0] != p[1]),
+                _ => Err(bad()),
+            }
+        }
         _ => Err(bad()),
     }
 }

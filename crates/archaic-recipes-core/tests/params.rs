@@ -271,6 +271,9 @@ nodes:
         both,
         RunParams::default().set("mode", "b").set("on", false)
     ));
+    let ne = r#"{ne: ['${params.mode}', a]}"#;
+    assert!(!has_x(ne, RunParams::default()));
+    assert!(has_x(ne, RunParams::default().set("mode", "b")));
     let bad = Recipe::from_yaml(&y("{eq: [1]}"))
         .unwrap()
         .resolve(&RunParams::default());

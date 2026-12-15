@@ -144,8 +144,9 @@ async fn run_node(
                     while let Some(lease) = pool.pick(&tried) {
                         url_used = Some(lease.url.to_string());
                         let url = lease.url.join(path).map_err(|e| format!("{}: {e}", n.id))?;
-                        let call =
-                            service::call(&cx.client, url, page_id, &ins, &n.outputs, &n.params);
+                        let call = service::call(
+                            &cx.client, url, page_id, &ins, &n.outputs, &n.params, &n.headers,
+                        );
                         let call = tokio::time::timeout(limit, call).await.unwrap_or_else(|_| {
                             Err((format!("timed out after {}s", limit.as_secs_f64()), true))
                         });

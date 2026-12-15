@@ -61,6 +61,9 @@ pub struct Node {
     pub timeout_secs: Option<u64>,
     #[serde(default)]
     pub params: serde_json::Value,
+    /// Request headers a service node sends besides `X-Page-Id` (e.g. `X-Logits: "true"` for PERO's matrix).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
     /// `${params.<name>}` or a boolean: when false the node is left out of the run (see `Recipe::resolve`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<serde_json::Value>,
