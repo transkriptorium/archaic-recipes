@@ -83,6 +83,37 @@ impl Logits {
     }
 }
 
+/// The key under which `read_binary` keeps the blob (base64) inside the page JSON, so the reply travels the wires as one `PeroResult`.
+pub const BLOB_KEY: &str = "logits_blob";
+
+/// A binary `/page/v2` reply as one JSON value: the page, with the blob base64 under `BLOB_KEY` (read it back with `blob`).
+pub fn read_binary(body: &[u8]) -> Result<Json, String> {
+    use base64::Engine;
+    let (mut v, blob) = split_binary(body)?;
+    let m = v
+        .as_object_mut()
+        .ok_or("PERO v2 reply: the JSON is not an object")?;
+    m.insert(
+        BLOB_KEY.into(),
+        base64::engine::general_purpose::STANDARD
+            .encode(blob)
+            .into(),
+    );
+    Ok(v)
+}
+
+/// The blob `read_binary` kept; empty when the reply had none.
+pub fn blob(v: &Json) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    v.get(BLOB_KEY)
+        .and_then(Json::as_str)
+        .map_or(Ok(vec![]), |s| {
+            base64::engine::general_purpose::STANDARD
+                .decode(s)
+                .map_err(|e| format!("PERO v2 `{BLOB_KEY}`: {e}"))
+        })
+}
+
 /// Splits a `/page/v2` reply sent with `X-Logits: true` (`Content-Type: application/x-pero-v2`): `u32 LE json length`, the JSON, the blob.
 pub fn split_binary(body: &[u8]) -> Result<(Json, &[u8]), String> {
     let n = body

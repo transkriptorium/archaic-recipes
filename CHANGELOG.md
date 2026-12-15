@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `archaic_recipes_run::align`: CTC forced alignment on the PERO v2 matrix (Viterbi over the blank-interleaved states), PERO's peak frame per character and `get_line_confidence`, equal to pero-ocr 0.7.0 on recorded synthetic cases (`tests/data/align_parity.py`), and full frame spans per character for word boxes that cover their last letter.
+- `archaic_recipes_run::ink`: a line straightened along `fx`/`fy`, binarised (Sauvola or Otsu), speckles dropped, and word spans snapped to the ink in frame space.
+- A service node may send `headers` (e.g. `X-Logits: "true"`); a binary `application/x-pero-v2` reply becomes one `PeroResult` with its blob under `logits_blob` (`pero::read_binary`, `pero::blob`). `service::call` takes the headers (API change).
+- `when` also takes `{ne: [a, b]}`.
+
 ## 0.4.4
 
 - PERO v2 recognition matrix reworked after reading pero-ocr: per-frame page coordinates `fx`, `fy` (the crop is not rigid) replace `transform`, `stride`, `crop_w`; `logits_unavailable` for transformer models; `engine.model` required. Docs cite the pero-ocr lines.

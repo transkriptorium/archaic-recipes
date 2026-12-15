@@ -194,6 +194,7 @@ pub async fn call(
     ins: &BTreeMap<String, Value>,
     outs: &BTreeMap<String, PortType>,
     params: &Json,
+    headers: &BTreeMap<String, String>,
 ) -> Result<Reply, (String, bool)> {
     // raw bytes: a page id from a non-ASCII file name is valid UTF-8 but not a visible-ASCII header string
     let id = reqwest::header::HeaderValue::from_bytes(page_id.as_bytes()).map_err(|e| {
@@ -202,7 +203,11 @@ pub async fn call(
             false,
         )
     })?;
-    let req = client.post(url).header("X-Page-Id", id);
+    let req = headers
+        .iter()
+        .fold(client.post(url).header("X-Page-Id", id), |r, (k, v)| {
+            r.header(k, v)
+        });
     let req = match ins.values().collect::<Vec<_>>().as_slice() {
         [Value::Image(b)] => req
             .header("content-type", "application/octet-stream")
@@ -228,10 +233,19 @@ pub async fn call(
             status.is_server_error(),
         ));
     }
-    let body: Json = resp
-        .json()
+    let binary = resp
+        .headers()
+        .get("content-type")
+        .is_some_and(|v| v.as_bytes().starts_with(b"application/x-pero-v2"));
+    let bytes = resp
+        .bytes()
         .await
-        .map_err(|e| (format!("bad response body: {e}"), false))?;
+        .map_err(|e| (format!("bad response body: {e}"), true))?;
+    let body: Json = if binary {
+        crate::pero::read_binary(&bytes).map_err(|e| (e, false))?
+    } else {
+        serde_json::from_slice(&bytes).map_err(|e| (format!("bad response body: {e}"), false))?
+    };
     let tokens = body.get("usage").map(|u| {
         let n = |k| u[k].as_u64().unwrap_or(0);
         (n("prompt_tokens"), n("completion_tokens"))

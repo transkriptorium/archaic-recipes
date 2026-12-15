@@ -1,0 +1,284 @@
+//! Ink-snapped word edges in frame space. A line is straightened along PERO's per-frame baseline points (`fx`/`fy` of the v2 matrix,
+//! `docs/PERO_V2.md`): column `c` of the straightened crop is frame position `c / SUB` (frame `t`'s centre `t + 0.5` is column `SUB * t + 2`, the crop column the
+//! service maps to `fx[t]`), its rows run along the baseline normal. Word spans
+//! from the alignment (`align::spans`, in frames) then move to the ink: the left edge to the first ink column, the right edge to the last one, each
+//! within the span widened by half a mean character and never past the midpoint of the gap to a neighbouring word.
+use image::GrayImage;
+
+/// Straightened columns per frame (the network's width stride is 4 input pixels).
+pub const SUB: usize = 4;
+
+/// How a straightened line is binarised.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Binarize {
+    /// Sauvola: ink where `v < m * (1 + k * (s / 128 - 1))` over a square `window` (`0`: the crop's height, about one line height).
+    Sauvola { window: u32, k: f64 },
+    /// Otsu's global threshold, for comparison.
+    Otsu,
+}
+
+impl Default for Binarize {
+    fn default() -> Self {
+        Binarize::Sauvola { window: 0, k: 0.2 }
+    }
+}
+
+/// The page point of frame position `f` on the baseline (frame `t`'s centre is `f = t + 0.5`), linear between frame centres and extrapolated
+/// past the ends.
+pub fn point_at(fx: &[i32], fy: &[i32], f: f64) -> (f64, f64) {
+    let n = fx.len();
+    if n < 2 {
+        // one frame: the network stride, 4 pixels per frame, along x
+        return (f64::from(fx[0]) + (f - 0.5) * 4.0, f64::from(fy[0]));
+    }
+    let u = f - 0.5;
+    let t = (u.floor().max(0.0) as usize).min(n - 2);
+    let a = u - t as f64;
+    let p = |v: &[i32]| f64::from(v[t]) + a * f64::from(v[t + 1] - v[t]);
+    (p(fx), p(fy))
+}
+
+/// The unit normal of the baseline at frame position `f`, pointing up the line (towards the ascenders), from the frames two either side.
+pub fn normal_at(fx: &[i32], fy: &[i32], f: f64) -> (f64, f64) {
+    let n = fx.len();
+    let t = ((f - 0.5).round().max(0.0) as usize).min(n - 1);
+    let (a, b) = (t.saturating_sub(2), (t + 2).min(n - 1));
+    let (dx, dy) = (f64::from(fx[b] - fx[a]), f64::from(fy[b] - fy[a]));
+    let len = dx.hypot(dy);
+    if len == 0.0 {
+        return (0.0, -1.0);
+    }
+    (dy / len, -dx / len)
+}
+
+/// The line straightened: `SUB` columns per frame, `up` rows above the baseline and `down` below, nearest pixel, white outside the page.
+pub fn straighten(page: &GrayImage, fx: &[i32], fy: &[i32], up: u32, down: u32) -> GrayImage {
+    let (w, h) = (fx.len() * SUB, up + down);
+    GrayImage::from_fn(w as u32, h, |c, r| {
+        let f = f64::from(c) / SUB as f64;
+        let ((x, y), (nx, ny)) = (point_at(fx, fy, f), normal_at(fx, fy, f));
+        let o = f64::from(up) - f64::from(r) - 0.5;
+        let (px, py) = ((x + o * nx).round(), (y + o * ny).round());
+        if px < 0.0 || py < 0.0 || px >= f64::from(page.width()) || py >= f64::from(page.height()) {
+            image::Luma([255])
+        } else {
+            *page.get_pixel(px as u32, py as u32)
+        }
+    })
+}
+
+/// The ink mask (row-major, `true` = ink). A crop that comes out mostly ink is light text on a dark ground and is flipped.
+pub fn binarize(g: &GrayImage, how: Binarize) -> Vec<bool> {
+    let (w, h) = (g.width() as usize, g.height() as usize);
+    let px = g.as_raw();
+    let mut ink: Vec<bool> = match how {
+        Binarize::Otsu => {
+            let mut hist = [0u64; 256];
+            px.iter().for_each(|&v| hist[v as usize] += 1);
+            let total = px.len() as f64;
+            let sum: f64 = (0..256).map(|i| i as f64 * hist[i] as f64).sum();
+            let (mut wb, mut sb, mut best, mut thr) = (0.0, 0.0, -1.0, 0u8);
+            for (i, &c) in hist.iter().enumerate() {
+                wb += c as f64;
+                sb += i as f64 * c as f64;
+                let wf = total - wb;
+                if wb == 0.0 || wf == 0.0 {
+                    continue;
+                }
+                let d = sb / wb - (sum - sb) / wf;
+                if wb * wf * d * d > best {
+                    (best, thr) = (wb * wf * d * d, i as u8);
+                }
+            }
+            px.iter().map(|&v| v <= thr).collect()
+        }
+        Binarize::Sauvola { window, k } => {
+            let r = (if window == 0 { h } else { window as usize }) / 2;
+            // integral images of v and v^2, one row and column of zeros in front
+            let (iw, mut s1, mut s2) = (
+                w + 1,
+                vec![0f64; (w + 1) * (h + 1)],
+                vec![0f64; (w + 1) * (h + 1)],
+            );
+            for y in 0..h {
+                let (mut a, mut b) = (0.0, 0.0);
+                for x in 0..w {
+                    let v = f64::from(px[y * w + x]);
+                    a += v;
+                    b += v * v;
+                    s1[(y + 1) * iw + x + 1] = s1[y * iw + x + 1] + a;
+                    s2[(y + 1) * iw + x + 1] = s2[y * iw + x + 1] + b;
+                }
+            }
+            (0..w * h)
+                .map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    let (x0, x1, y0, y1) = (
+                        x.saturating_sub(r),
+                        (x + r + 1).min(w),
+                        y.saturating_sub(r),
+                        (y + r + 1).min(h),
+                    );
+                    let area = ((x1 - x0) * (y1 - y0)) as f64;
+                    let box_sum = |s: &[f64]| {
+                        s[y1 * iw + x1] - s[y0 * iw + x1] - s[y1 * iw + x0] + s[y0 * iw + x0]
+                    };
+                    let m = box_sum(&s1) / area;
+                    let sd = (box_sum(&s2) / area - m * m).max(0.0).sqrt();
+                    f64::from(px[i]) < m * (1.0 + k * (sd / 128.0 - 1.0))
+                })
+                .collect()
+        }
+    };
+    if ink.iter().filter(|&&b| b).count() * 2 > ink.len() {
+        ink.iter_mut().for_each(|b| *b = !*b);
+    }
+    ink
+}
+
+/// Columns covered by an 8-connected ink component of at least `min_area` pixels (smaller ones are speckles).
+pub fn ink_columns(mask: &[bool], w: usize, min_area: usize) -> Vec<bool> {
+    let h = mask.len().checked_div(w).unwrap_or(0);
+    let (mut seen, mut cols, mut stack) = (vec![false; mask.len()], vec![false; w], vec![]);
+    for start in 0..mask.len() {
+        if !mask[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        stack.push(start);
+        let (mut area, mut lo, mut hi) = (0, w, 0);
+        while let Some(i) = stack.pop() {
+            let (x, y) = (i % w, i / w);
+            (area, lo, hi) = (area + 1, lo.min(x), hi.max(x));
+            for ny in y.saturating_sub(1)..(y + 2).min(h) {
+                for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                    let j = ny * w + nx;
+                    if mask[j] && !seen[j] {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        if area >= min_area {
+            cols[lo..=hi].iter_mut().for_each(|c| *c = true);
+        }
+    }
+    cols
+}
+
+/// Word spans `[x0, x1)` in columns (in order, not overlapping) moved to the ink: the left edge to the first ink column, the right edge past the
+/// last, searched within the span widened by `half` and never past the midpoint of the gap to a neighbour. A span with no ink there is kept.
+pub fn snap(spans: &[(f64, f64)], ink: &[bool], half: f64) -> Vec<(f64, f64)> {
+    let w = ink.len() as f64;
+    (0..spans.len())
+        .map(|i| {
+            let (x0, x1) = spans[i];
+            let prev = i.checked_sub(1).map_or(0.0, |j| (spans[j].1 + x0) / 2.0);
+            let next = spans.get(i + 1).map_or(w, |s| (x1 + s.0) / 2.0);
+            let lo = (x0 - half).max(prev).max(0.0).ceil() as usize;
+            let hi = (x1 + half).min(next).min(w).floor() as usize;
+            let left = (lo..(x1.floor() as usize).min(hi)).find(|&c| ink[c]);
+            match left.and_then(|l| (l..hi).rev().find(|&c| ink[c]).map(|r| (l, r))) {
+                Some((l, r)) => (l as f64, (r + 1) as f64),
+                None => (x0, x1),
+            }
+        })
+        .collect()
+}
+
+/// `snap` on one line of the page: word spans in frames in, ink-snapped spans in frames out. `up`/`down` are the rows kept above and below the
+/// baseline, `half_char` is half a mean character in frames.
+pub fn snap_line(
+    page: &GrayImage,
+    fx: &[i32],
+    fy: &[i32],
+    (up, down): (u32, u32),
+    words: &[(f64, f64)],
+    half_char: f64,
+    how: Binarize,
+) -> Vec<(f64, f64)> {
+    if fx.is_empty() || fx.len() != fy.len() || up + down == 0 {
+        return words.to_vec();
+    }
+    let g = straighten(page, fx, fy, up, down);
+    let h = f64::from(g.height());
+    let cols = ink_columns(
+        &binarize(&g, how),
+        g.width() as usize,
+        ((0.04 * h).powi(2).round() as usize).max(3),
+    );
+    let s = SUB as f64;
+    let in_cols: Vec<_> = words.iter().map(|&(a, b)| (a * s, b * s)).collect();
+    snap(&in_cols, &cols, half_char * s)
+        .into_iter()
+        .map(|(a, b)| (a / s, b / s))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cols(ranges: &[(usize, usize)], w: usize) -> Vec<bool> {
+        (0..w)
+            .map(|c| ranges.iter().any(|&(a, b)| (a..b).contains(&c)))
+            .collect()
+    }
+
+    #[test]
+    fn a_right_edge_mid_glyph_moves_to_the_ink_end() {
+        // the last letter's ink runs to 30; the alignment stopped at 22, mid-glyph
+        let ink = cols(&[(10, 14), (16, 30)], 60);
+        assert_eq!(snap(&[(12.0, 22.0)], &ink, 10.0), [(10.0, 30.0)]);
+        // half a character is the most it may move
+        assert_eq!(snap(&[(12.0, 22.0)], &ink, 4.0), [(10.0, 26.0)]);
+    }
+
+    #[test]
+    fn touching_words_meet_at_the_gap_midpoint() {
+        let ink = cols(&[(10, 50)], 60);
+        let s = snap(&[(10.0, 28.0), (32.0, 50.0)], &ink, 8.0);
+        assert_eq!(s, [(10.0, 30.0), (30.0, 50.0)]);
+    }
+
+    #[test]
+    fn speckles_below_the_floor_are_not_ink() {
+        let (w, h) = (60, 10);
+        let mut m = vec![false; w * h];
+        for y in 2..8 {
+            for x in 10..20 {
+                m[y * w + x] = true;
+            }
+        }
+        m[5 * w + 30] = true; // a one-pixel speckle after the word
+        let c = ink_columns(&m, w, 3);
+        assert_eq!(c, cols(&[(10, 20)], w));
+        assert_eq!(snap(&[(10.0, 16.0)], &c, 20.0), [(10.0, 20.0)]);
+    }
+
+    #[test]
+    fn a_line_is_snapped_in_frame_space() {
+        // white page, a word printed at x 40..80 over the baseline y 50; frame t's centre is x 4t + 2
+        let page = GrayImage::from_fn(200, 100, |x, y| {
+            image::Luma([if (40..80).contains(&x) && (30..50).contains(&y) {
+                0
+            } else {
+                255
+            }])
+        });
+        let fx: Vec<i32> = (0..50).map(|t| 4 * t + 2).collect();
+        let fy = vec![50; 50];
+        for how in [Binarize::default(), Binarize::Otsu] {
+            let s = snap_line(&page, &fx, &fy, (30, 10), &[(10.5, 18.0)], 3.0, how);
+            assert_eq!(s, [(10.0, 20.0)], "{how:?}");
+        }
+    }
+
+    #[test]
+    fn light_text_on_a_dark_ground_is_flipped() {
+        let g = GrayImage::from_fn(20, 10, |x, _| image::Luma([if x == 5 { 250 } else { 10 }]));
+        let ink = binarize(&g, Binarize::Otsu);
+        assert!(ink[5] && !ink[6]);
+    }
+}

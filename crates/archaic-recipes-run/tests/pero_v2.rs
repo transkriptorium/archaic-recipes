@@ -147,3 +147,49 @@ fn the_binary_reply_splits_and_its_matrix_decodes() {
     assert!(Logits { len: 11, ..l }.matrix(blob).is_err());
     assert!(split_binary(&[5, 0, 0, 0, 1]).is_err());
 }
+
+#[tokio::test]
+async fn a_node_sends_its_headers_and_a_binary_reply_keeps_its_blob() {
+    use archaic_recipes_core::PortType;
+    use archaic_recipes_run::{Value as V, pero::blob, service::call};
+    use axum::{Router, http::HeaderMap, routing::post};
+    use bytes::Bytes;
+    use std::{collections::BTreeMap, sync::Arc};
+    let app = Router::new().route(
+        "/page/v2",
+        post(|h: HeaderMap| async move {
+            assert_eq!(h["x-logits"], "true");
+            let json = br#"{"version":2}"#;
+            let mut body = (json.len() as u32).to_le_bytes().to_vec();
+            body.extend_from_slice(json);
+            body.extend_from_slice(&[1, 2, 255]);
+            ([("content-type", "application/x-pero-v2")], body)
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/page/v2", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let ins = BTreeMap::from([(
+        "image".to_string(),
+        V::Image(Arc::new(Bytes::from_static(b"img"))),
+    )]);
+    let outs = BTreeMap::from([("pero".to_string(), PortType::PeroResult)]);
+    let headers = BTreeMap::from([("X-Logits".to_string(), "true".to_string())]);
+    let r = call(
+        &reqwest::Client::new(),
+        url.parse().unwrap(),
+        "p1",
+        &ins,
+        &outs,
+        &json!({}),
+        &headers,
+    )
+    .await
+    .unwrap();
+    let Some(V::PeroResult(p)) = r.outputs.get("pero") else {
+        panic!("no pero")
+    };
+    assert_eq!(p["version"], 2);
+    assert_eq!(blob(p).unwrap(), [1, 2, 255]);
+    assert_eq!(blob(&json!({})).unwrap(), Vec::<u8>::new());
+}

@@ -1,5 +1,7 @@
+pub mod align;
 pub mod catalogue;
 pub mod exec;
+pub mod ink;
 pub mod layout_http;
 pub mod pero;
 pub mod service;
