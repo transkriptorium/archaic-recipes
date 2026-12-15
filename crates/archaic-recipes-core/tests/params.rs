@@ -296,3 +296,16 @@ fn a_header_condition_resolves_to_true_or_false() {
         ("false".into(), "true".into())
     );
 }
+
+#[test]
+fn a_header_set_twice_is_an_error() {
+    let r = Recipe::from_yaml(&R.replace(
+        "  - {id: last,",
+        "  - {id: svc, service: s, path: /p, headers: {X-On: \"true\"}, headers_when: {X-On: true}, inputs: {image: input.page}, outputs: {alto: alto}}\n  - {id: last,",
+    ))
+    .unwrap();
+    assert!(matches!(
+        r.resolve(&RunParams::default()),
+        Err(ParamError::HeaderTwice { .. })
+    ));
+}

@@ -8,7 +8,7 @@
 - `archaic_recipes_run::ink`: a line straightened along `fx`/`fy` within a per-frame band (the line polygon along the normal), binarised (Sauvola or Otsu); speckles, rules and components entering from a neighbour line are dropped; word spans snapped to the ink in frame space.
 - A service node may send `headers` (e.g. `X-Logits: "true"`); a binary `application/x-pero-v2` reply becomes one `PeroResult` with its blob under `logits_blob` (`pero::read_binary`, `pero::blob`). `service::call` takes the headers (API change).
 - `when` also takes `{ne: [a, b]}`.
-- A service node may send `headers_when: {Name: <when condition>}`: the header is `true` or `false` after the run's params are resolved. A 404 on `/page/v2` fails the page with a message naming the PERO image fix, without a retry. The CLI reads a PERO result's `truncated` flag through `PeroPage`, so a v2 reply counts as well as a v1 one.
+- A service node may send `headers_when: {Name: <when condition>}`: the header is `true` or `false` after the run's params are resolved. A 404 on `/page/v2` fails the page with a message naming the PERO image fix, without a retry. The CLI reads a PERO result's `truncated` flag through `PeroPage`, so a v2 reply counts as well as a v1 one. A transform may leave a declared output out of its answer: a node that reads it is skipped for that page (no call, no error) and passes on the inputs that share a name with its outputs; what reads a skipped node's other outputs is skipped too. A header named in both `headers` and `headers_when` is an error.
 
 ## 0.4.4
 

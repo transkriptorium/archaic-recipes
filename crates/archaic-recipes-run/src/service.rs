@@ -228,7 +228,7 @@ pub async fn call(
         .await
         .map_err(|e| (format!("request failed: {e}"), true))?;
     let status = resp.status();
-    if status == reqwest::StatusCode::NOT_FOUND && url_path == "/page/v2" {
+    if status == reqwest::StatusCode::NOT_FOUND && url_path.ends_with("/page/v2") {
         return Err((
             "pero: the PERO image does not serve /page/v2 (needs archaic-deploy deploy-pero >= 0.2.0)".into(),
             false,

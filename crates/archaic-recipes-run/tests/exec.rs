@@ -456,6 +456,88 @@ async fn old_image_404_names_the_fix() {
     assert_eq!(m.calls.load(SeqCst), 1, "not retried");
 }
 
+/// `drop` leaves its `pic` output out; `alto.to_v4` is `V4`'s.
+struct Drop;
+impl TransformSet for Drop {
+    fn signatures(&self) -> std::collections::BTreeMap<String, ServiceSig> {
+        std::collections::BTreeMap::new()
+    }
+    fn apply(
+        &self,
+        name: &str,
+        ins: &Ports,
+        p: &serde_json::Value,
+        d: &Deps,
+        c: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+    ) -> Result<Applied, String> {
+        if name == "alto.to_v4" {
+            return V4.apply(name, ins, p, d, c);
+        }
+        Ok((
+            [("alto".to_string(), ins["alto"].clone())].into(),
+            None,
+            None,
+        ))
+    }
+}
+
+#[tokio::test]
+async fn a_node_reading_an_output_that_was_left_out_is_skipped() {
+    let r = Recipe::from_yaml(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\n\
+         nodes:\n\
+         - {id: a, service: mock, path: ocr, inputs: {image: input.image}, outputs: {alto: alto}}\n\
+         - {id: d, name: drop, inputs: {alto: a.alto}, outputs: {alto: alto, pic: image}}\n\
+         - {id: b, service: mock, path: ocr, inputs: {image: d.pic}, outputs: {alto: alto}}\n\
+         - {id: v4, name: alto.to_v4, inputs: {alto: b.alto}, outputs: {alto: alto}}\n",
+    )
+    .unwrap();
+    let sig = |i: PortType, o: PortType| ServiceSig {
+        inputs: [("alto".to_string(), i)].into(),
+        outputs: [("alto".to_string(), o)].into(),
+    };
+    let mut cat = Catalogue::default();
+    cat.services.insert(
+        "mock".into(),
+        ServiceSig {
+            inputs: [("image".to_string(), PortType::Image)].into(),
+            outputs: [("alto".to_string(), PortType::Alto)].into(),
+        },
+    );
+    cat.transforms.insert(
+        "drop".into(),
+        ServiceSig {
+            inputs: [("alto".to_string(), PortType::Alto)].into(),
+            outputs: [
+                ("alto".to_string(), PortType::Alto),
+                ("pic".to_string(), PortType::Image),
+            ]
+            .into(),
+        },
+    );
+    cat.transforms
+        .insert("alto.to_v4".into(), sig(PortType::Alto, PortType::Alto));
+    let plan = check(&r, &cat).unwrap();
+    let m = Arc::new(Mock::default());
+    let (svc, _h) = serve(m.clone()).await;
+    let s = run_with_timeout(
+        Arc::new(Drop),
+        &plan,
+        stream::iter(pages(1)),
+        &svc,
+        Arc::new(Events::default()),
+        &DirWriter(outdir("absent")),
+        Duration::from_secs(60),
+    )
+    .await;
+    assert_eq!(
+        (s.pages_ok, m.calls.load(SeqCst)),
+        (1, 1),
+        "{:?}",
+        s.pages_failed
+    );
+}
+
 async fn url_of(m: Arc<Mock>) -> (String, Stop) {
     let (svc, stop) = serve(m).await;
     (svc.0["mock"].first().to_string(), stop)
