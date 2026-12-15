@@ -149,7 +149,8 @@ pub fn confidences(
 
 /// Per character its frame span `[start, end)`: a character owns its own frames and the blanks up to the next character, except that the blank
 /// run after a word's last character, and before a word's first, is split at its midpoint (the letter keeps the odd frame), so a word span covers
-/// its letters' tails and not the gap. Words are separated by `' '`.
+/// its letters' tails and not the gap; a long run (a word before a wide gap) gives the letter at most half a mean character (the text's frames
+/// from its first character to its last, over its characters, rounded). Words are separated by `' '`.
 pub fn spans(path: &[usize], text: &[char]) -> Vec<(usize, usize)> {
     let n = text.len();
     let mut own = vec![(usize::MAX, 0); n];
@@ -161,6 +162,13 @@ pub fn spans(path: &[usize], text: &[char]) -> Vec<(usize, usize)> {
         }
     }
     let space = |i: usize| text[i] == ' ';
+    let cap = match n {
+        0 => 0,
+        _ => ((own[n - 1].1 - own[0].0) as f64 / n as f64 / 2.0)
+            .round()
+            .max(1.0) as usize,
+    };
+    let ext = |run: usize| run.div_ceil(2).min(cap);
     let mut out = own.clone();
     for i in 0..n {
         if space(i) {
@@ -168,11 +176,11 @@ pub fn spans(path: &[usize], text: &[char]) -> Vec<(usize, usize)> {
         }
         if i == 0 || space(i - 1) {
             let gap_start = if i == 0 { 0 } else { own[i - 1].1 };
-            out[i].0 = own[i].0 - (own[i].0 - gap_start).div_ceil(2);
+            out[i].0 = own[i].0 - ext(own[i].0 - gap_start);
         }
         out[i].1 = if i + 1 == n || space(i + 1) {
             let gap_end = if i + 1 == n { path.len() } else { own[i + 1].0 };
-            own[i].1 + (gap_end - own[i].1).div_ceil(2)
+            own[i].1 + ext(gap_end - own[i].1)
         } else {
             own[i + 1].0
         };
@@ -250,7 +258,17 @@ mod tests {
         let text: Vec<char> = "ab c".chars().collect();
         let f = [B, B, A, B, BB, B, B, B, SP, B, B, C, B, B];
         let (path, _) = run(&f, &[Some(A), Some(BB), Some(SP), Some(C)]).unwrap();
-        assert_eq!(spans(&path, &text), [(1, 4), (4, 7), (8, 9), (10, 13)]);
+        // half a mean character is one frame here, so `b` takes one of the three blanks after it
+        assert_eq!(spans(&path, &text), [(1, 4), (4, 6), (8, 9), (10, 13)]);
+    }
+
+    #[test]
+    fn a_wide_gap_gives_a_word_at_most_half_a_character() {
+        // `ab` (two frames a letter) then ten blanks: half a mean character is one frame
+        let mut f = vec![B, B, A, A, B, BB, BB];
+        f.extend([B; 10]);
+        let (path, _) = run(&f, &[Some(A), Some(BB)]).unwrap();
+        assert_eq!(spans(&path, &['a', 'b']), [(1, 5), (5, 8)]);
     }
 
     #[test]
