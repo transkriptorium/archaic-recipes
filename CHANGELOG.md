@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4
+
+- PERO v2 recognition matrix reworked after reading pero-ocr: per-frame page coordinates `fx`, `fy` (the crop is not rigid) replace `transform`, `stride`, `crop_w`; `logits_unavailable` for transformer models; `engine.model` required. Docs cite the pero-ocr lines.
+
 ## 0.4.3
 
 - `archaic_recipes_run::pero`: the compact PERO page (`PeroPage`, v2 contract in `docs/PERO_V2.md` and `docs/pero-v2.schema.json`, with an opt-in pruned recognition matrix), its conversion from the v1 reply and `pero_to_tree`, which rebuilds the ALTO v2 tree PERO wrote. `archaic_recipes_run::tree`: the ALTO element tree with its parse and serialise. No behaviour change.

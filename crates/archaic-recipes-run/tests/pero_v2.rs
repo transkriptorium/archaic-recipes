@@ -89,11 +89,28 @@ fn v1_accessors_match_the_old_fields() {
 fn the_optional_recognition_matrix_validates_and_round_trips() {
     let mut j = serde_json::to_value(PeroPage::from_value(&v1()).unwrap()).unwrap();
     j["alphabet"] = json!(["a", "b", ""]);
-    j["regions"][0]["lines"][0]["logits"] = json!({"frames": 2, "k": 2, "stride": 4.0, "crop_w": 8, "crop_h": 40,
-        "transform": [1.0, 0.0, 10.0, 0.0, 1.0, 20.0], "idx": "AAABAAIA", "lp": "AAAQ"});
+    j["regions"][0]["lines"][0]["logits"] = json!({"frames": 2, "k": 2, "fx": [10, 14], "fy": [20, 21],
+        "idx": "AAABAAIA", "lp": "AAAQ"});
+    j["logits_unavailable"] = json!("model_type transformer");
     let schema: Value =
         serde_json::from_str(include_str!("../../../docs/pero-v2.schema.json")).unwrap();
     assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&j));
     let p = PeroPage::from_value(&j).unwrap();
+    assert_eq!(serde_json::to_value(&p).unwrap(), j);
+}
+
+#[test]
+fn confidences_survive_the_round_trip() {
+    let mut j = serde_json::to_value(PeroPage::from_value(&v1()).unwrap()).unwrap();
+    let l = &mut j["regions"][0]["lines"][0];
+    l["conf"] = json!(0.875);
+    l["char_conf"] = json!([1.0, 0.5, 0.25]);
+    l["words"][0]["chars"] = json!([0.999, 0.5]);
+    let p = PeroPage::from_value(&j).unwrap();
+    let w = &p.regions[0].lines[0];
+    assert_eq!(
+        (w.conf, w.char_conf.clone(), w.words[0].chars.clone()),
+        (0.875, vec![1.0, 0.5, 0.25], vec![0.999, 0.5])
+    );
     assert_eq!(serde_json::to_value(&p).unwrap(), j);
 }

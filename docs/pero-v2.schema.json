@@ -18,7 +18,7 @@
     },
     "engine": {
       "type": "object",
-      "required": ["creator", "name", "version", "processed_at"],
+      "required": ["creator", "name", "version", "model", "processed_at"],
       "properties": {
         "creator": {"type": "string"},
         "name": {"type": "string"},
@@ -29,6 +29,7 @@
     },
     "print_space": {"$ref": "#/$defs/rect"},
     "alphabet": {"type": "array", "items": {"type": "string"}},
+    "logits_unavailable": {"type": "string"},
     "regions": {"type": "array", "items": {"$ref": "#/$defs/region"}}
   },
   "$defs": {
@@ -70,16 +71,14 @@
     },
     "logits": {
       "type": "object",
-      "required": ["frames", "k", "stride", "crop_w", "crop_h", "transform", "idx", "lp"],
+      "required": ["frames", "k", "fx", "fy", "idx", "lp"],
       "properties": {
         "frames": {"type": "integer", "minimum": 1},
         "k": {"type": "integer", "minimum": 1},
-        "stride": {"type": "number", "exclusiveMinimum": 0},
-        "crop_w": {"type": "integer", "minimum": 1},
-        "crop_h": {"type": "integer", "minimum": 1},
-        "transform": {"type": "array", "items": {"type": "number"}, "minItems": 6, "maxItems": 6},
-        "idx": {"type": "string"},
-        "lp": {"type": "string"}
+        "fx": {"type": "array", "items": {"type": "integer"}},
+        "fy": {"type": "array", "items": {"type": "integer"}},
+        "idx": {"type": "string", "description": "base64, frames*k u16 little endian"},
+        "lp": {"type": "string", "description": "base64, frames*k u8, q = min(255, round(-ln p * 16))"}
       }
     },
     "word": {
@@ -88,7 +87,7 @@
       "properties": {
         "text": {"type": "string"},
         "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"},
-        "wc": {"type": "number", "minimum": 0},
+        "wc": {"type": "number", "minimum": 0, "description": "Written to the ALTO WC as Python str() would: a JSON integer gives WC=\"1\", a JSON float gives WC=\"1.0\" or \"0.83\". The service must keep the kind it writes today."},
         "chars": {"type": "array", "items": {"type": "number"}},
         "x_end": {"type": "integer"}
       }
