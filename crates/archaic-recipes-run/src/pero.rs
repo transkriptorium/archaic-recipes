@@ -32,7 +32,6 @@ pub struct Engine {
     pub creator: String,
     pub name: String,
     pub version: String,
-    #[serde(default)]
     pub model: String,
     pub processed_at: String,
 }
@@ -53,19 +52,16 @@ pub struct Word {
     pub x_end: Option<i64>,
 }
 
-/// PERO's recognition matrix for one line, pruned (opt-in: request header `X-Logits: true`). `idx` and `lp` are base64 of `frames * k` entries, frame-major,
-/// each frame's `k` best classes first: `idx` u16 little endian, an index into the page's `alphabet` (blank is the last index); `lp` u8, `q = min(255, round(-ln(p) * 16))`,
-/// so `p = exp(-q / 16)` (softmax probability, not renormalised after pruning). Frame `t` is at crop x `(t + 0.5) * stride`; the crop maps to the page by `transform`
-/// `[a, b, c, d, e, f]`: `X = a*x + b*y + c`, `Y = d*x + e*y + f`, `x`,`y` in crop pixels (`y` at `crop_h / 2` for a point on the line). About 3 bytes per entry
-/// before base64: a 500-frame line at k = 4 is 6 KB, a page of 100 lines about 0.8 MB base64.
+/// PERO's CTC recognition matrix for one line, pruned (opt-in: request header `X-Logits: true`; see `docs/PERO_V2.md`). `idx` and `lp` are base64 of `frames * k`
+/// entries, frame-major, each frame's `k` best classes first: `idx` u16 little endian, an index into the page's `alphabet` (blank is the last index);
+/// `lp` u8, `q = min(255, round(-ln(p) * 16))`, `p = exp(-q / 16)`, p from the log-softmax of the dense logits (the pruned mass is not renormalised; 255 means p <= e^-15.9).
+/// `fx[t]`, `fy[t]` are the page pixel of frame `t`'s centre on the baseline, computed by the service from its own line cropper. Frames are the tight slice (no padding frames).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Logits {
     pub frames: u32,
     pub k: u32,
-    pub stride: f64,
-    pub crop_w: u32,
-    pub crop_h: u32,
-    pub transform: [f64; 6],
+    pub fx: Vec<i32>,
+    pub fy: Vec<i32>,
     pub idx: String,
     pub lp: String,
 }
@@ -106,6 +102,9 @@ pub struct PeroPage {
     /// The classes `Logits::idx` points into, once per reply (present only when the request asked for logits).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alphabet: Vec<String>,
+    /// Set instead of the matrix when the line engine cannot give one (`"model_type transformer"`: its logits are per character, not per frame).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logits_unavailable: Option<String>,
     pub regions: Vec<Region>,
 }
 
@@ -267,6 +266,7 @@ impl PeroPage {
             },
             print_space: rect(&ps)?,
             alphabet: vec![],
+            logits_unavailable: None,
             regions,
         })
     }
