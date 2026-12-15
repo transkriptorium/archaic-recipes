@@ -274,6 +274,12 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
             missing.map_or("?", |w| w.from.as_str())
         ));
     }
+    // a declared output a skip left without a value is a failed page, never an empty one counted ok
+    if result.is_ok()
+        && let Some(w) = sinks.iter().find(|w| !vals.contains_key(*w))
+    {
+        result = Err(format!("no value on {w} (its node was skipped)"));
+    }
     let result = result.map(|()| {
         vals.into_iter()
             .filter(|(k, _)| sinks.contains(k))

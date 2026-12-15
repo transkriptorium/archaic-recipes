@@ -75,6 +75,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         {
             errs.push(CheckError::UndeclaredModel(n.id.clone()));
         }
+        for port in n.optional.iter().filter(|p| !n.outputs.contains_key(*p)) {
+            errs.push(CheckError::UnknownPort {
+                node: n.id.clone(),
+                port: port.clone(),
+            });
+        }
         if let Some(sig) = sig {
             for (port, &found) in &n.outputs {
                 match sig.outputs.get(port) {

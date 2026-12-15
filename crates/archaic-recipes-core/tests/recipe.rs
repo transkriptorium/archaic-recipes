@@ -277,3 +277,29 @@ fn transform_nodes_are_not_services() {
     .unwrap();
     assert!(r.service_requirements().is_empty());
 }
+
+#[test]
+fn an_optional_port_must_be_an_output_of_the_node() {
+    let mut cat = Catalogue::default();
+    cat.transforms.insert(
+        "t".into(),
+        ServiceSig {
+            inputs: [("image".to_string(), PortType::Image)].into(),
+            outputs: [("alto".to_string(), PortType::Alto)].into(),
+        },
+    );
+    let y = |opt: &str| {
+        format!(
+            "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}]\nnodes:\n  - {{id: n, name: t, optional: [{opt}], inputs: {{image: input.image}}, outputs: {{alto: alto}}}}\n"
+        )
+    };
+    assert!(check(&Recipe::from_yaml(&y("alto")).unwrap(), &cat).is_ok());
+    let e = check(&Recipe::from_yaml(&y("alt")).unwrap(), &cat).unwrap_err();
+    assert_eq!(
+        e,
+        [CheckError::UnknownPort {
+            node: "n".into(),
+            port: "alt".into()
+        }]
+    );
+}
