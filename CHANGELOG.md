@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- PERO v2 service: a line's matrix and word alignment reach PERO's last greedy character when it falls past `logit_coords[1]` (2.5% of lines on a 500-page set, nearly always a final `.`), at most the line's 8 frames of right padding; `fx`/`fy` continue along the baseline. Same file as archaic-deploy's image copy.
+
 - `archaic_recipes_run::align`: CTC forced alignment on the PERO v2 matrix (Viterbi over the blank-interleaved states), PERO's peak frame per character and `get_line_confidence`, equal to pero-ocr 0.7.0 on recorded synthetic cases (`tests/data/align_parity.py`), and full frame spans per character for word boxes that cover their last letter.
 - `archaic_recipes_run::ink`: a line straightened along `fx`/`fy` within a per-frame band (the line polygon along the normal), binarised (Sauvola or Otsu); speckles, rules and components entering from a neighbour line are dropped; word spans snapped to the ink in frame space.
 - A service node may send `headers` (e.g. `X-Logits: "true"`); a binary `application/x-pero-v2` reply becomes one `PeroResult` with its blob under `logits_blob` (`pero::read_binary`, `pero::blob`). `service::call` takes the headers (API change).
