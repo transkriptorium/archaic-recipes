@@ -10,3 +10,5 @@ dependencies = ["lxml", "numpy", "pillow"]
 layout = ["paddleocr", "paddlepaddle-gpu"]
 # pero-ocr is not on PyPI: install it from https://github.com/DCGM/pero-ocr into the same venv.
 pero = ["torch", "opencv-python-headless"]
+test = ["pytest", "scipy", "shapely", "opencv-python-headless", "arabic-reshaper", "numba"]
+# the tests also need pero-ocr importable (PYTHONPATH=<checkout>); they skip without it.

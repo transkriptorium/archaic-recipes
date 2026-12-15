@@ -71,14 +71,14 @@
     },
     "logits": {
       "type": "object",
-      "required": ["frames", "k", "fx", "fy", "idx", "lp"],
+      "required": ["frames", "k", "fx", "fy", "off", "len"],
       "properties": {
         "frames": {"type": "integer", "minimum": 1},
         "k": {"type": "integer", "minimum": 1},
         "fx": {"type": "array", "items": {"type": "integer"}},
         "fy": {"type": "array", "items": {"type": "integer"}},
-        "idx": {"type": "string", "description": "base64, frames*k u16 little endian"},
-        "lp": {"type": "string", "description": "base64, frames*k u8, q = min(255, round(-ln p * 16))"}
+        "off": {"type": "integer", "minimum": 0, "description": "byte offset of this line's matrix in the binary blob after the JSON"},
+        "len": {"type": "integer", "minimum": 0, "description": "3 * frames * k: frames*k u16 LE class indices, then frames*k u8 q = min(255, round(-ln p * 16))"}
       }
     },
     "word": {
