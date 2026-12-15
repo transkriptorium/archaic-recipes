@@ -483,13 +483,26 @@ impl TransformSet for Drop {
 
 #[tokio::test]
 async fn a_node_reading_an_output_that_was_left_out_is_skipped() {
+    assert_eq!(drop_run("optional: [pic],").await, (1, 1, String::new()));
+}
+
+#[tokio::test]
+async fn an_output_left_out_that_is_not_optional_fails_the_page() {
+    let (ok, calls, err) = drop_run("").await;
+    assert_eq!((ok, calls), (0, 1));
+    assert!(err.contains("no value on d.pic"), "{err}");
+}
+
+/// The `drop` recipe: (pages ok, service calls, the failure of the page).
+async fn drop_run(optional: &str) -> (usize, usize, String) {
     let r = Recipe::from_yaml(
-        "name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\n\
+        &"name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\n\
          nodes:\n\
          - {id: a, service: mock, path: ocr, inputs: {image: input.image}, outputs: {alto: alto}}\n\
-         - {id: d, name: drop, inputs: {alto: a.alto}, outputs: {alto: alto, pic: image}}\n\
+         - {id: d, name: drop, OPT inputs: {alto: a.alto}, outputs: {alto: alto, pic: image}}\n\
          - {id: b, service: mock, path: ocr, inputs: {image: d.pic}, outputs: {alto: alto}}\n\
-         - {id: v4, name: alto.to_v4, inputs: {alto: b.alto}, outputs: {alto: alto}}\n",
+         - {id: v4, name: alto.to_v4, inputs: {alto: b.alto}, outputs: {alto: alto}}\n"
+            .replace("OPT", optional),
     )
     .unwrap();
     let sig = |i: PortType, o: PortType| ServiceSig {
@@ -530,12 +543,14 @@ async fn a_node_reading_an_output_that_was_left_out_is_skipped() {
         Duration::from_secs(60),
     )
     .await;
-    assert_eq!(
-        (s.pages_ok, m.calls.load(SeqCst)),
-        (1, 1),
-        "{:?}",
+    (
+        s.pages_ok,
+        m.calls.load(SeqCst),
         s.pages_failed
-    );
+            .first()
+            .map(|f| f.1.clone())
+            .unwrap_or_default(),
+    )
 }
 
 async fn url_of(m: Arc<Mock>) -> (String, Stop) {

@@ -200,7 +200,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
     let mut result = Ok(());
     let nodes = &cx.plan.nodes;
     let mut started = vec![false; nodes.len()];
-    // Wires a node finished without a value (a transform that left a declared output out). A node reading one is skipped, and passes on the inputs that
+    // Wires a node finished without a value (an `optional` output a transform left out). A node reading one is skipped, and passes on the inputs that
     // share a name with its outputs. `nodes` is in dependency order, so one pass readies everything a skip unblocks.
     let mut absent: BTreeSet<String> = BTreeSet::new();
     let mut running = FuturesUnordered::new();
@@ -247,8 +247,8 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
             Ok(outs) => {
                 absent.extend(
                     nodes[i]
-                        .outputs
-                        .keys()
+                        .optional
+                        .iter()
                         .filter(|p| !outs.contains_key(*p))
                         .map(|p| format!("{}.{p}", nodes[i].id)),
                 );
