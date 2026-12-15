@@ -1,0 +1,12 @@
+[project]
+name = "archaic-recipes-model-servers"
+version = "0"
+requires-python = ">=3.10"
+# Environment of the model servers only (layout_service.py, pero_service.py); the recipe itself needs no Python.
+# supervise.sh runs each server from its own venv: `layout` and `pero` below (vLLM has its own venv).
+dependencies = ["lxml", "numpy", "pillow"]
+
+[project.optional-dependencies]
+layout = ["paddleocr", "paddlepaddle-gpu"]
+# pero-ocr is not on PyPI: install it from https://github.com/DCGM/pero-ocr into the same venv.
+pero = ["torch", "opencv-python-headless"]

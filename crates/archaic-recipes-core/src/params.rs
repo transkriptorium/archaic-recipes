@@ -1,0 +1,310 @@
+//! Recipe parameters: declared in the recipe's `params:` block, given per run, substituted into the nodes.
+use crate::recipe::{Node, Recipe};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParamType {
+    Bool,
+    Int,
+    Float,
+    Enum,
+}
+
+/// One declared parameter: `{name, type, default, values?, min?, max?, doc}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParamDecl {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub ty: ParamType,
+    pub default: Value,
+    /// The allowed strings of an `enum`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub doc: String,
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ParamError {
+    #[error("unknown parameter `{0}`")]
+    Unknown(String),
+    #[error("parameter `{name}` must be {want}, got {got}")]
+    WrongType {
+        name: String,
+        want: &'static str,
+        got: String,
+    },
+    #[error("parameter `{name}` = {got} is out of range ({range})")]
+    OutOfRange {
+        name: String,
+        got: String,
+        range: String,
+    },
+    #[error("parameter `{name}` = {got} is not one of {values:?}")]
+    NotInValues {
+        name: String,
+        got: String,
+        values: Vec<String>,
+    },
+    #[error("invalid parameter declaration `{name}`: {why}")]
+    BadDecl { name: String, why: String },
+    #[error("`--param` takes name=value, got `{0}`")]
+    BadPair(String),
+    #[error("node `{node}` uses `${{params.{name}}}`, which the recipe does not declare")]
+    Undeclared { node: String, name: String },
+    #[error("node `{node}`: `${{params.}}` must be the whole value, got `{got}`")]
+    NotWhole { node: String, got: String },
+    #[error("node `{node}`: `when` must be a boolean parameter, got {got}")]
+    BadWhen { node: String, got: String },
+    #[error("node `{node}` is switched off but has no input to stand in for its output `{port}`")]
+    NoBypass { node: String, port: String },
+}
+
+/// The values given for one run, by parameter name; anything not given takes its default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RunParams(pub BTreeMap<String, Value>);
+
+impl RunParams {
+    pub fn set(mut self, name: &str, value: impl Into<Value>) -> Self {
+        self.0.insert(name.into(), value.into());
+        self
+    }
+
+    /// `name=value` strings (the CLI's `--param`), each read as the type the recipe declares for it.
+    pub fn from_pairs(recipe: &Recipe, pairs: &[String]) -> Result<Self, ParamError> {
+        let mut out = BTreeMap::new();
+        for p in pairs {
+            let (name, raw) = p
+                .split_once('=')
+                .ok_or_else(|| ParamError::BadPair(p.clone()))?;
+            let d = recipe
+                .params
+                .iter()
+                .find(|d| d.name == name)
+                .ok_or_else(|| ParamError::Unknown(name.into()))?;
+            let wrong = |want| ParamError::WrongType {
+                name: name.into(),
+                want,
+                got: format!("`{raw}`"),
+            };
+            let v = match d.ty {
+                ParamType::Bool => Value::Bool(match raw {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err(wrong("true or false")),
+                }),
+                ParamType::Int => {
+                    Value::from(raw.parse::<i64>().map_err(|_| wrong("a whole number"))?)
+                }
+                ParamType::Float => Value::from(raw.parse::<f64>().map_err(|_| wrong("a number"))?),
+                ParamType::Enum => Value::String(raw.into()),
+            };
+            out.insert(name.to_string(), v);
+        }
+        Ok(RunParams(out))
+    }
+}
+
+fn show(v: &Value) -> String {
+    v.to_string()
+}
+
+/// A value checked against its declaration; ints and floats come back in the declared type.
+fn check_value(d: &ParamDecl, v: &Value) -> Result<Value, ParamError> {
+    let wrong = |want| ParamError::WrongType {
+        name: d.name.clone(),
+        want,
+        got: show(v),
+    };
+    let num = match d.ty {
+        ParamType::Bool => {
+            return v
+                .as_bool()
+                .map(Value::Bool)
+                .ok_or_else(|| wrong("true or false"));
+        }
+        ParamType::Enum => {
+            let s = v.as_str().ok_or_else(|| wrong("a string"))?;
+            let values = d.values.clone().unwrap_or_default();
+            return if values.iter().any(|x| x == s) {
+                Ok(v.clone())
+            } else {
+                Err(ParamError::NotInValues {
+                    name: d.name.clone(),
+                    got: s.into(),
+                    values,
+                })
+            };
+        }
+        ParamType::Int => v.as_i64().ok_or_else(|| wrong("a whole number"))? as f64,
+        ParamType::Float => v.as_f64().ok_or_else(|| wrong("a number"))?,
+    };
+    if d.min.is_some_and(|m| num < m) || d.max.is_some_and(|m| num > m) {
+        let range = format!(
+            "{}..{}",
+            d.min.map_or("-inf".into(), |m| m.to_string()),
+            d.max.map_or("inf".into(), |m| m.to_string())
+        );
+        return Err(ParamError::OutOfRange {
+            name: d.name.clone(),
+            got: show(v),
+            range,
+        });
+    }
+    Ok(match d.ty {
+        ParamType::Int => Value::from(num as i64),
+        _ => Value::from(num),
+    })
+}
+
+fn substitute(v: &mut Value, node: &str, vals: &BTreeMap<String, Value>) -> Result<(), ParamError> {
+    match v {
+        Value::String(s) if s.contains("${params.") => {
+            let name = s
+                .strip_prefix("${params.")
+                .and_then(|r| r.strip_suffix('}'))
+                .filter(|n| !n.contains(['$', '{', '}']))
+                .ok_or_else(|| ParamError::NotWhole {
+                    node: node.into(),
+                    got: s.clone(),
+                })?;
+            *v = vals
+                .get(name)
+                .cloned()
+                .ok_or_else(|| ParamError::Undeclared {
+                    node: node.into(),
+                    name: name.into(),
+                })?;
+        }
+        Value::Array(a) => a.iter_mut().try_for_each(|x| substitute(x, node, vals))?,
+        Value::Object(m) => m.values_mut().try_for_each(|x| substitute(x, node, vals))?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// `when`: a boolean; a list (all must hold); or `{eq: [a, b]}` (two substituted values are equal).
+fn eval_when(w: &Value, node: &str) -> Result<bool, ParamError> {
+    let bad = || ParamError::BadWhen {
+        node: node.into(),
+        got: show(w),
+    };
+    match w {
+        Value::Bool(b) => Ok(*b),
+        Value::Array(a) => a
+            .iter()
+            .try_fold(true, |acc, x| Ok(acc && eval_when(x, node)?)),
+        Value::Object(m) if m.len() == 1 => match m.get("eq").and_then(Value::as_array) {
+            Some(p) if p.len() == 2 => Ok(p[0] == p[1]),
+            _ => Err(bad()),
+        },
+        _ => Err(bad()),
+    }
+}
+
+impl Recipe {
+    /// The declared parameters, for a host that lists them and validates a request against them.
+    pub fn params(&self) -> &[ParamDecl] {
+        &self.params
+    }
+
+    /// The recipe for one run: every value checked against its declaration (unknown name, wrong type, out of range, a bad default), defaults filled in,
+    /// `${params.<name>}` replaced by the typed value in each node's `params`, and nodes whose `when` is false removed. A removed node's outputs are
+    /// taken from its input of the same name (a node `b` off: what read `b.alto` reads the `alto` that fed `b`).
+    pub fn resolve(&self, run: &RunParams) -> Result<Recipe, ParamError> {
+        for name in run.0.keys() {
+            if !self.params.iter().any(|d| &d.name == name) {
+                return Err(ParamError::Unknown(name.clone()));
+            }
+        }
+        let mut vals = BTreeMap::new();
+        for d in &self.params {
+            if d.ty == ParamType::Enum && d.values.as_ref().is_none_or(Vec::is_empty) {
+                return Err(ParamError::BadDecl {
+                    name: d.name.clone(),
+                    why: "an enum needs `values`".into(),
+                });
+            }
+            let default = check_value(d, &d.default).map_err(|e| ParamError::BadDecl {
+                name: d.name.clone(),
+                why: format!("its default is invalid: {e}"),
+            })?;
+            let v = match run.0.get(&d.name) {
+                Some(v) => check_value(d, v)?,
+                None => default,
+            };
+            vals.insert(d.name.clone(), v);
+        }
+        let mut r = self.clone();
+        let mut off: Vec<Node> = vec![];
+        let mut kept = vec![];
+        for mut n in std::mem::take(&mut r.nodes) {
+            substitute(&mut n.params, &n.id, &vals)?;
+            if let Some(w) = n.when.as_mut() {
+                substitute(w, &n.id, &vals)?;
+                if !eval_when(w, &n.id)? {
+                    off.push(n);
+                    continue;
+                }
+            }
+            kept.push(n);
+        }
+        r.nodes = kept;
+        // a switched-off node's output reads what its same-named input reads; chains of switched-off nodes follow through
+        // an output with no same-named input (a node that only produces) is an error only if something still reads it
+        let mut via: BTreeMap<String, String> = BTreeMap::new();
+        let mut dead: BTreeMap<String, (String, String)> = BTreeMap::new();
+        for n in &off {
+            for port in n.outputs.keys() {
+                let wire = format!("{}.{port}", n.id);
+                match n.inputs.get(port) {
+                    Some(from) => {
+                        via.insert(wire, from.from.clone());
+                    }
+                    None => {
+                        dead.insert(wire, (n.id.clone(), port.clone()));
+                    }
+                }
+            }
+        }
+        let follow = |mut w: String| {
+            // bounded, so a (checked-elsewhere) cycle cannot loop
+            for _ in 0..via.len() + 1 {
+                match via.get(&w) {
+                    Some(next) => w = next.clone(),
+                    None => break,
+                }
+            }
+            w
+        };
+        for m in &mut r.nodes {
+            for w in m.inputs.values_mut() {
+                w.from = follow(w.from.clone());
+            }
+        }
+        for w in r.outputs.iter_mut().filter_map(|o| o.wire.as_mut()) {
+            w.from = follow(w.from.clone());
+        }
+        let read = r
+            .nodes
+            .iter()
+            .flat_map(|m| m.inputs.values())
+            .chain(r.outputs.iter().filter_map(|o| o.wire.as_ref()));
+        for w in read {
+            if let Some((node, port)) = dead.get(&w.from) {
+                return Err(ParamError::NoBypass {
+                    node: node.clone(),
+                    port: port.clone(),
+                });
+            }
+        }
+        Ok(r)
+    }
+}

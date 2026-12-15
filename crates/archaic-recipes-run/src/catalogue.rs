@@ -1,0 +1,42 @@
+use crate::transform::TransformSet;
+use archaic_recipes_core::{Catalogue, PortType, ServiceSig};
+
+fn sig(i: &[(&str, PortType)], o: &[(&str, PortType)]) -> ServiceSig {
+    let m = |p: &[(&str, PortType)]| p.iter().map(|(n, t)| (n.to_string(), *t)).collect();
+    ServiceSig {
+        inputs: m(i),
+        outputs: m(o),
+    }
+}
+
+/// What a recipe may name: the services (`layout`, `pero`), the public `pero.to_doc` and the transforms of the set, with their port types. `check` and `run` type-check against it.
+pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
+    use PortType::{Alto, Image, Layout, PeroResult};
+    let mut c = Catalogue::default();
+    let s = &mut c.services;
+    s.insert(
+        "layout".into(),
+        sig(&[("image", Image)], &[("regions", Layout)]),
+    );
+    s.insert(
+        "pero".into(),
+        sig(&[("image", Image)], &[("pero", PeroResult)]),
+    );
+    c.transforms = set.signatures();
+    c.transforms.insert(
+        "pero.to_doc".into(),
+        sig(&[("pero", PeroResult)], &[("alto", Alto)]),
+    );
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn names_the_services_and_the_public_transform() {
+        let c = super::catalogue(&crate::transform::NoTransforms);
+        assert!(c.services.contains_key("layout") && c.services.contains_key("pero"));
+        assert_eq!(c.transforms.len(), 1);
+        assert!(c.transforms["pero.to_doc"].outputs.contains_key("alto"));
+    }
+}

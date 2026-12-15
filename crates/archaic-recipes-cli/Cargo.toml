@@ -1,0 +1,31 @@
+[package]
+name = "archaic-recipes-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "archaic-recipes"
+path = "src/main.rs"
+
+[dependencies]
+bytes = "1.12.2"
+clap.workspace = true
+futures = "0.3.34"
+image = { workspace = true, features = ["jpeg", "png"] }
+parquet = { version = "60.2.0", default-features = false, features = ["snap", "zstd", "flate2-rust_backend", "lz4"] }
+archaic-recipes-core = { version = "0.4.0", path = "../archaic-recipes-core" }
+archaic-recipes-run = { version = "0.4.0", path = "../archaic-recipes-run" }
+serde_json.workspace = true
+serde_yaml.workspace = true
+tokio.workspace = true
+opendal = { version = "=0.60.0", features = ["services-s3", "services-fs", "services-sftp"] }
+
+[dev-dependencies]
+opendal = { version = "=0.60.0", features = ["services-memory"] }
+flate2 = "1"
+quick-xml.workspace = true
+tar = "0.4"
+axum = "0.8.9"
+image = { workspace = true, features = ["jpeg", "png"] }

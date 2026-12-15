@@ -1,0 +1,220 @@
+//! One `Operator` per location: a local directory, `s3://bucket/prefix` or `sftp://user@host/path`. Names are relative to its root.
+//! A finished write is all-or-nothing: an S3 PUT of an object is atomic, and a local write goes through a temp file and a rename (`atomic_write_dir`), so a killed run never leaves a truncated `.alto.xml` for resume to trust.
+use opendal::{
+    ErrorKind, Operator,
+    layers::{RetryLayer, TimeoutLayer},
+    services,
+};
+use std::collections::{BTreeSet, HashSet};
+
+pub const STORE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+pub const STORE_IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A store error as a message; a missing credential says what to set.
+pub fn err(e: opendal::Error) -> String {
+    let m = e.to_string();
+    if m.to_lowercase().contains("credential") || e.kind() == ErrorKind::PermissionDenied {
+        format!(
+            "{m}\nhint: check the credentials for this side (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, plus AWS_ENDPOINT_URL for a non-AWS store; or SFTP_KEY), also as ARCHAIC_IN_* / ARCHAIC_OUT_*"
+        )
+    } else {
+        m
+    }
+}
+
+/// A setting for one side: `ARCHAIC_IN_<NAME>` (input) or `ARCHAIC_OUT_<NAME>` (output) first, then the plain `<NAME>`. Empty counts as unset.
+pub fn pick(out_side: bool, name: &str, get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let side = if out_side { "OUT" } else { "IN" };
+    [format!("ARCHAIC_{side}_{name}"), name.to_string()]
+        .iter()
+        .find_map(|k| get(k).filter(|v| !v.is_empty()))
+}
+
+fn setting(out_side: bool, name: &str) -> Option<String> {
+    pick(out_side, name, |k| std::env::var(k).ok())
+}
+
+/// Directories made to hold a `.ssh/known_hosts` for one SFTP operator; `cleanup` removes them at exit.
+static HOMES: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+pub fn cleanup() {
+    for d in HOMES.lock().unwrap().drain(..) {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The SFTP client reads host keys from `~/.ssh/known_hosts` only, with no path option, so `main` calls this once, before the runtime and any thread exist: it writes the `SFTP_KNOWN_HOSTS` file of each SFTP side (`ARCHAIC_IN_`/`ARCHAIC_OUT_` first) into a private `.ssh/known_hosts`, concatenated, and points HOME there for the rest of the process. Checking stays strict (an unknown or changed key refuses the run, nothing is recorded, no trust on first use); each side only connects to its own host. HOME changes for the whole process, so an S3 profile in `~/.aws` is not found in a run that uses SFTP: give S3 its keys in the environment.
+/// shortcut: the client also trusts the system-wide `/etc/ssh/ssh_known_hosts`; drop that if a deployment must pin only its own files.
+pub fn prepare_ssh_home(sides: &[(&str, bool)]) -> Result<(), String> {
+    let mut hosts = String::new();
+    for (spec, out_side) in sides.iter().filter(|(s, _)| s.starts_with("sftp://")) {
+        let kh = need(spec, *out_side, "SFTP_KNOWN_HOSTS")?;
+        let text =
+            std::fs::read_to_string(&kh).map_err(|e| format!("SFTP_KNOWN_HOSTS {kh}: {e}"))?;
+        hosts.push_str(&text);
+        if !text.ends_with('\n') {
+            hosts.push('\n');
+        }
+    }
+    if hosts.is_empty() {
+        return Ok(());
+    }
+    let home = std::env::temp_dir().join(format!("archaic-recipes-ssh-{}", std::process::id()));
+    std::fs::create_dir_all(home.join(".ssh")).map_err(|e| e.to_string())?;
+    std::fs::write(home.join(".ssh/known_hosts"), hosts).map_err(|e| e.to_string())?;
+    HOMES.lock().unwrap().push(home.clone());
+    // SAFETY: called from the start of `main`, before the runtime and any other thread exist
+    unsafe { std::env::set_var("HOME", &home) };
+    Ok(())
+}
+
+fn need(spec: &str, out_side: bool, n: &str) -> Result<String, String> {
+    setting(out_side, n).ok_or(format!(
+        "{spec}: set {n} (or ARCHAIC_{}_{n}); SFTP uses a key file and a pinned host key, never a password",
+        if out_side { "OUT" } else { "IN" }
+    ))
+}
+
+/// `sftp://user@host[:port]/path`, key authentication only: `SFTP_KEY` is the private key file; the host key is checked strictly against `SFTP_KNOWN_HOSTS` (see `prepare_ssh_home`).
+fn sftp(spec: &str, out_side: bool) -> Result<Operator, String> {
+    let rest = spec.strip_prefix("sftp://").unwrap_or(spec);
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if authority.is_empty() || authority.ends_with('@') {
+        return Err(format!("{spec}: expected sftp://user@host[:port]/path"));
+    }
+    let key = need(spec, out_side, "SFTP_KEY")?;
+    need(spec, out_side, "SFTP_KNOWN_HOSTS")?;
+    std::fs::metadata(&key).map_err(|e| format!("SFTP_KEY {key}: {e}"))?;
+    Operator::new(
+        services::Sftp::default()
+            .endpoint(&format!("ssh://{authority}"))
+            .root(&format!("/{path}"))
+            .key(&key)
+            .known_hosts_strategy("strict"),
+    )
+    .map_err(|e| format!("{spec}: {}", err(e)))
+}
+
+/// Credentials per side (see `pick`): `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_ENDPOINT_URL`. An S3-compatible endpoint means path-style addressing; without one the bucket is addressed virtual-host style, as AWS wants.
+fn s3(spec: &str, rest: &str, out_side: bool) -> Result<Operator, String> {
+    let (bucket, root) = rest.split_once('/').unwrap_or((rest, ""));
+    if bucket.is_empty() {
+        return Err(format!("{spec}: no bucket"));
+    }
+    let var = |n: &str| setting(out_side, n);
+    let mut b = services::S3::default()
+        .bucket(bucket)
+        .root(&format!("/{root}"))
+        // Only the fallback when AWS_REGION is unset: a real AWS bucket in another region fails until AWS_REGION is set; MinIO ignores it.
+        .default_region("us-east-1");
+    b = match var("AWS_ENDPOINT_URL") {
+        Some(e) => b.endpoint(&e),
+        None => b.enable_virtual_host_style(),
+    };
+    if let Some(r) = var("AWS_REGION") {
+        b = b.region(&r);
+    }
+    // unset keys fall through to OpenDAL's own chain (plain environment, profile, instance role)
+    if let Some(k) = var("AWS_ACCESS_KEY_ID") {
+        b = b.access_key_id(&k);
+    }
+    if let Some(k) = var("AWS_SECRET_ACCESS_KEY") {
+        b = b.secret_access_key(&k);
+    }
+    if let Some(t) = var("AWS_SESSION_TOKEN") {
+        b = b.session_token(&t);
+    }
+    Operator::new(b).map_err(|e| format!("{spec}: {}", err(e)))
+}
+
+/// A directory, `s3://bucket/prefix` or `sftp://user@host[:port]/path`. `create` marks the output side: its directory is made and written through a temp file; settings are looked up as `ARCHAIC_OUT_*` (else `ARCHAIC_IN_*` for the input) before the plain names.
+pub fn open(spec: &str, create: bool) -> Result<Operator, String> {
+    let op = if let Some(rest) = spec.strip_prefix("s3://") {
+        s3(spec, rest, create)?
+    } else if spec.starts_with("sftp://") {
+        sftp(spec, create)?
+    } else {
+        if create {
+            std::fs::create_dir_all(spec).map_err(|e| format!("{spec}: {e}"))?;
+        }
+        let abs = std::path::absolute(spec).map_err(|e| format!("{spec}: {e}"))?;
+        let b = services::Fs::default().root(&abs.to_string_lossy());
+        // only an output is written, and the temp dir must not appear in an input folder
+        Operator::new(if create {
+            b.atomic_write_dir(&abs.join(".archaic-tmp").to_string_lossy())
+        } else {
+            b
+        })
+        .map_err(|e| format!("{spec}: {}", err(e)))?
+    }
+    // a stalled request fails after STORE_TIMEOUT (a whole operation) or STORE_IO_TIMEOUT (one read or write chunk) and the retry layer tries again
+    .layer(
+        TimeoutLayer::new()
+            .with_timeout(STORE_TIMEOUT)
+            .with_io_timeout(STORE_IO_TIMEOUT),
+    )
+    .layer(RetryLayer::new());
+    Ok(op)
+}
+
+/// Writes `name` all-or-nothing. S3 and the local directory do it themselves (single PUT, `atomic_write_dir`). The SFTP writer streams into the final name, so it is staged under `<name>.part` and renamed; a server without `posix-rename` cannot replace an existing file, so then the old one is deleted first (a crash in that gap leaves the page without an ALTO, which resume redoes, never a truncated one).
+pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<()> {
+    let r = if op.info().scheme() == "sftp" {
+        let tmp = format!("{name}.part");
+        async {
+            op.write(&tmp, bytes).await?;
+            if op.rename(&tmp, name).await.is_err() {
+                op.delete(name).await?;
+                op.rename(&tmp, name).await?;
+            }
+            Ok(())
+        }
+        .await
+    } else {
+        op.write(name, bytes).await.map(drop)
+    };
+    r.map_err(|e| std::io::Error::other(err(e)))
+}
+
+/// Drops a page's earlier ALTO before it is reprocessed (`--force`), so a page that now fails leaves nothing stale.
+pub async fn clear(op: &Operator, pid: &str) -> Result<(), String> {
+    op.delete(&format!("{pid}.alto.xml")).await.map_err(err)
+}
+
+/// File names directly under the root.
+async fn names(op: &Operator) -> Result<Vec<String>, String> {
+    let entries = op.list("/").await.map_err(err)?;
+    Ok(entries
+        .into_iter()
+        .filter(|e| e.metadata().is_file())
+        .map(|e| e.name().to_string())
+        .collect())
+}
+
+pub fn is_image(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, e)| ["jpg", "jpeg", "png"].contains(&e.to_lowercase().as_str()))
+}
+
+/// Image names, sorted.
+pub async fn images(op: &Operator) -> Result<Vec<String>, String> {
+    let mut v: Vec<String> = names(op)
+        .await?
+        .into_iter()
+        .filter(|n| is_image(n))
+        .collect();
+    v.sort();
+    Ok(v)
+}
+
+fn stems(names: &[String], suffix: &str) -> BTreeSet<String> {
+    names
+        .iter()
+        .filter_map(|n| n.strip_suffix(suffix).map(String::from))
+        .collect()
+}
+
+/// Page ids that already have an ALTO.
+pub async fn done(op: &Operator) -> Result<HashSet<String>, String> {
+    Ok(stems(&names(op).await?, ".alto.xml").into_iter().collect())
+}

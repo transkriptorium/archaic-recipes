@@ -1,0 +1,22 @@
+[package]
+name = "archaic-recipes-run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bytes = "1.12.2"
+image = { workspace = true, features = ["jpeg"] }
+futures = "0.3.34"
+nutype.workspace = true
+archaic-recipes-core = { version = "0.4.0", path = "../archaic-recipes-core" }
+reqwest.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+serde_yaml.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+axum = "0.8.9"

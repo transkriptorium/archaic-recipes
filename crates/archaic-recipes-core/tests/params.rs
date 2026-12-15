@@ -1,0 +1,278 @@
+use archaic_recipes_core::*;
+use serde_json::json;
+
+const R: &str = r#"
+name: demo
+version: 1
+meter: page
+params:
+  - {name: on, type: bool, default: true, doc: "run the middle step"}
+  - {name: n, type: int, default: 600, min: 1, max: 1000, doc: "a count"}
+  - {name: f, type: float, default: 0.0, min: 0, max: 1, doc: "a fraction"}
+  - {name: mode, type: enum, default: plain, values: [plain, fancy], doc: "a mode"}
+inputs:
+  - {name: page, type: image}
+outputs:
+  - {name: alto, type: alto, wire: last.alto}
+nodes:
+  - {id: first, name: t, inputs: {image: input.page}, outputs: {alto: alto}}
+  - id: mid
+    name: t
+    when: ${params.on}
+    params: {n: "${params.n}", f: "${params.f}", mode: "${params.mode}", nested: {k: ["${params.n}"]}, fixed: x}
+    inputs: {alto: first.alto}
+    outputs: {alto: alto}
+  - {id: last, name: t, inputs: {alto: mid.alto}, outputs: {alto: alto}}
+"#;
+
+fn recipe() -> Recipe {
+    Recipe::from_yaml(R).unwrap()
+}
+
+fn node<'a>(r: &'a Recipe, id: &str) -> &'a Node {
+    r.nodes.iter().find(|n| n.id == id).unwrap()
+}
+
+#[test]
+fn declarations_are_public() {
+    let r = recipe();
+    let names: Vec<_> = r.params().iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["on", "n", "f", "mode"]);
+    assert_eq!(r.params()[3].values.as_deref().unwrap(), ["plain", "fancy"]);
+    assert_eq!(r.params()[0].doc, "run the middle step");
+}
+
+#[test]
+fn defaults_fill_what_is_not_given_and_substitution_is_typed() {
+    let r = recipe()
+        .resolve(&RunParams::default().set("n", 256))
+        .unwrap();
+    assert_eq!(
+        node(&r, "mid").params,
+        json!({"n": 256, "f": 0.0, "mode": "plain", "nested": {"k": [256]}, "fixed": "x"})
+    );
+    // a missing param takes its default
+    let d = recipe().resolve(&RunParams::default()).unwrap();
+    assert_eq!(node(&d, "mid").params["n"], json!(600));
+    assert!(node(&d, "mid").params["n"].is_i64() && node(&d, "mid").params["f"].is_f64());
+}
+
+#[test]
+fn a_switched_off_node_is_bypassed() {
+    let r = recipe()
+        .resolve(&RunParams::default().set("on", false))
+        .unwrap();
+    assert!(r.nodes.iter().all(|n| n.id != "mid"));
+    assert_eq!(node(&r, "last").inputs["alto"].from, "first.alto");
+    let on = recipe().resolve(&RunParams::default()).unwrap();
+    assert_eq!(node(&on, "last").inputs["alto"].from, "mid.alto");
+    // a recipe output on the removed node follows too
+    let mut y = recipe();
+    y.outputs[0].wire = Some(Wire {
+        from: "mid.alto".into(),
+    });
+    let r = y.resolve(&RunParams::default().set("on", false)).unwrap();
+    assert_eq!(r.outputs[0].wire.as_ref().unwrap().from, "first.alto");
+}
+
+#[test]
+fn every_validation_error() {
+    let r = recipe();
+    let err = |p: RunParams| r.resolve(&p).unwrap_err();
+    assert_eq!(
+        err(RunParams::default().set("nope", 1)),
+        ParamError::Unknown("nope".into())
+    );
+    assert!(matches!(
+        err(RunParams::default().set("on", "yes")),
+        ParamError::WrongType { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("n", 1.5)),
+        ParamError::WrongType { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("n", "7")),
+        ParamError::WrongType { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("f", true)),
+        ParamError::WrongType { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("mode", 3)),
+        ParamError::WrongType { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("n", 0)),
+        ParamError::OutOfRange { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("n", 1001)),
+        ParamError::OutOfRange { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("f", 1.5)),
+        ParamError::OutOfRange { .. }
+    ));
+    assert!(matches!(
+        err(RunParams::default().set("mode", "wild")),
+        ParamError::NotInValues { .. }
+    ));
+}
+
+#[test]
+fn declaration_and_use_errors() {
+    let bad_default = R.replace("default: 600", "default: 5000");
+    assert!(matches!(
+        Recipe::from_yaml(&bad_default)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::BadDecl { .. })
+    ));
+    let no_values = R.replace("values: [plain, fancy], ", "");
+    assert!(matches!(
+        Recipe::from_yaml(&no_values)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::BadDecl { .. })
+    ));
+    let undeclared = R.replace("n: \"${params.n}\",", "n: \"${params.zzz}\",");
+    assert!(matches!(
+        Recipe::from_yaml(&undeclared)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::Undeclared { .. })
+    ));
+    let partial = R.replace("fixed: x", "fixed: \"pre-${params.n}\"");
+    assert!(matches!(
+        Recipe::from_yaml(&partial)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::NotWhole { .. })
+    ));
+    let bad_when = R.replace("when: ${params.on}", "when: ${params.n}");
+    assert!(matches!(
+        Recipe::from_yaml(&bad_when)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::BadWhen { .. })
+    ));
+    // a node with no same-named input cannot be switched off
+    let mut r = recipe();
+    let mid = r.nodes.iter_mut().find(|n| n.id == "mid").unwrap();
+    mid.outputs = [("other".to_string(), PortType::Alto)].into();
+    let last = r.nodes.iter_mut().find(|n| n.id == "last").unwrap();
+    last.inputs.insert(
+        "alto".into(),
+        Wire {
+            from: "mid.other".into(),
+        },
+    );
+    let off = RunParams::default().set("on", false);
+    assert!(matches!(r.resolve(&off), Err(ParamError::NoBypass { .. })));
+}
+
+#[test]
+fn cli_pairs_are_read_as_the_declared_type() {
+    let r = recipe();
+    let pairs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let p =
+        RunParams::from_pairs(&r, &pairs(&["n=256", "on=false", "f=0.25", "mode=fancy"])).unwrap();
+    assert_eq!(p.0["n"], json!(256));
+    assert_eq!(p.0["on"], json!(false));
+    assert_eq!(p.0["f"], json!(0.25));
+    assert_eq!(p.0["mode"], json!("fancy"));
+    assert!(matches!(
+        RunParams::from_pairs(&r, &pairs(&["n"])),
+        Err(ParamError::BadPair(_))
+    ));
+    assert!(matches!(
+        RunParams::from_pairs(&r, &pairs(&["zz=1"])),
+        Err(ParamError::Unknown(_))
+    ));
+    assert!(matches!(
+        RunParams::from_pairs(&r, &pairs(&["n=abc"])),
+        Err(ParamError::WrongType { .. })
+    ));
+    assert!(matches!(
+        RunParams::from_pairs(&r, &pairs(&["on=1"])),
+        Err(ParamError::WrongType { .. })
+    ));
+    assert!(matches!(
+        RunParams::from_pairs(&r, &pairs(&["f=x"])),
+        Err(ParamError::WrongType { .. })
+    ));
+    // range is checked at resolve, after parsing
+    let p = RunParams::from_pairs(&r, &pairs(&["n=0"])).unwrap();
+    assert!(matches!(r.resolve(&p), Err(ParamError::OutOfRange { .. })));
+}
+
+#[test]
+fn chained_switched_off_nodes_follow_through() {
+    // first -> a -> b -> last, with a and b both optional
+    let y = r#"
+name: chain
+version: 1
+meter: page
+params:
+  - {name: a, type: bool, default: true}
+  - {name: b, type: bool, default: true}
+inputs:
+  - {name: page, type: image}
+outputs:
+  - {name: alto, type: alto, wire: b.alto}
+nodes:
+  - {id: first, name: t, inputs: {image: input.page}, outputs: {alto: alto}}
+  - {id: a, name: t, when: "${params.a}", inputs: {alto: first.alto}, outputs: {alto: alto}}
+  - {id: b, name: t, when: "${params.b}", inputs: {alto: a.alto}, outputs: {alto: alto}}
+  - {id: last, name: t, inputs: {alto: b.alto}, outputs: {alto: alto}}
+"#;
+    let r = Recipe::from_yaml(y).unwrap();
+    let both = r
+        .resolve(&RunParams::default().set("a", false).set("b", false))
+        .unwrap();
+    assert_eq!(both.nodes.len(), 2);
+    assert_eq!(node(&both, "last").inputs["alto"].from, "first.alto");
+    assert_eq!(both.outputs[0].wire.as_ref().unwrap().from, "first.alto");
+    let only_b = r.resolve(&RunParams::default().set("b", false)).unwrap();
+    assert_eq!(node(&only_b, "last").inputs["alto"].from, "a.alto");
+}
+
+#[test]
+fn when_takes_a_list_and_an_equality() {
+    let y = |when: &str| {
+        format!(
+            r#"
+name: w
+version: 1
+meter: page
+params:
+  - {{name: on, type: bool, default: true}}
+  - {{name: mode, type: enum, default: a, values: [a, b]}}
+inputs:
+  - {{name: page, type: image}}
+outputs:
+  - {{name: alto, type: alto, wire: x.alto}}
+nodes:
+  - {{id: first, name: t, inputs: {{image: input.page}}, outputs: {{alto: alto}}}}
+  - {{id: x, name: t, when: {when}, inputs: {{alto: first.alto}}, outputs: {{alto: alto}}}}
+"#
+        )
+    };
+    let has_x = |when: &str, run: RunParams| {
+        let r = Recipe::from_yaml(&y(when)).unwrap().resolve(&run).unwrap();
+        r.nodes.iter().any(|n| n.id == "x")
+    };
+    let both = r#"['${params.on}', {eq: ['${params.mode}', b]}]"#;
+    assert!(!has_x(both, RunParams::default()));
+    assert!(has_x(both, RunParams::default().set("mode", "b")));
+    assert!(!has_x(
+        both,
+        RunParams::default().set("mode", "b").set("on", false)
+    ));
+    let bad = Recipe::from_yaml(&y("{eq: [1]}"))
+        .unwrap()
+        .resolve(&RunParams::default());
+    assert!(matches!(bad, Err(ParamError::BadWhen { .. })));
+}

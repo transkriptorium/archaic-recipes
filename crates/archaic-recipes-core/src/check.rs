@@ -1,0 +1,172 @@
+use crate::ports::{Catalogue, PortType};
+use crate::recipe::{Node, NodeKind, PortDecl, Recipe};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckError {
+    UnknownService(String),
+    UnknownTransform(String),
+    UnwiredInput {
+        node: String,
+        port: String,
+    },
+    DanglingWire {
+        node: String,
+        wire: String,
+    },
+    TypeMismatch {
+        node: String,
+        port: String,
+        expected: PortType,
+        found: PortType,
+    },
+    UnknownPort {
+        node: String,
+        port: String,
+    },
+    Cycle,
+    DuplicateNode(String),
+}
+
+/// Nodes in an order where every node follows the nodes it reads from.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    pub nodes: Vec<Node>,
+    /// The recipe's declared outputs; the executor writes exactly these wires.
+    pub outputs: Vec<PortDecl>,
+}
+
+/// Type of what a wire points at, plus the node it comes from (None for recipe inputs).
+fn resolve<'a>(r: &'a Recipe, wire: &str) -> Option<(PortType, Option<&'a str>)> {
+    let (head, port) = wire.split_once('.')?;
+    if head == "input" {
+        let d = r.inputs.iter().find(|d| d.name == port)?;
+        return Some((d.ty, None));
+    }
+    let n = r.nodes.iter().find(|n| n.id == head)?;
+    Some((*n.outputs.get(port)?, Some(n.id.as_str())))
+}
+
+pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
+    let mut errs = Vec::new();
+    let mut deps: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+
+    let mut seen = BTreeSet::new();
+    for n in &r.nodes {
+        if !seen.insert(n.id.as_str()) {
+            errs.push(CheckError::DuplicateNode(n.id.clone()));
+        }
+        let sig = match &n.kind {
+            NodeKind::Service { service, .. } => cat.services.get(service).or_else(|| {
+                errs.push(CheckError::UnknownService(service.clone()));
+                None
+            }),
+            NodeKind::Transform { name } => cat.transforms.get(name).or_else(|| {
+                errs.push(CheckError::UnknownTransform(name.clone()));
+                None
+            }),
+        };
+        if let Some(sig) = sig {
+            for (port, &found) in &n.outputs {
+                match sig.outputs.get(port) {
+                    None => errs.push(CheckError::UnknownPort {
+                        node: n.id.clone(),
+                        port: port.clone(),
+                    }),
+                    Some(&expected) if expected != found => errs.push(CheckError::TypeMismatch {
+                        node: n.id.clone(),
+                        port: port.clone(),
+                        expected,
+                        found,
+                    }),
+                    _ => {}
+                }
+            }
+            for port in n.inputs.keys().filter(|p| !sig.inputs.contains_key(*p)) {
+                errs.push(CheckError::UnknownPort {
+                    node: n.id.clone(),
+                    port: port.clone(),
+                });
+            }
+        }
+        let d = deps.entry(n.id.as_str()).or_default();
+        for (port, wire) in &n.inputs {
+            let Some((found, from)) = resolve(r, &wire.from) else {
+                errs.push(CheckError::DanglingWire {
+                    node: n.id.clone(),
+                    wire: wire.from.clone(),
+                });
+                continue;
+            };
+            d.extend(from);
+            if let Some(&expected) = sig.and_then(|s| s.inputs.get(port))
+                && expected != found
+            {
+                errs.push(CheckError::TypeMismatch {
+                    node: n.id.clone(),
+                    port: port.clone(),
+                    expected,
+                    found,
+                });
+            }
+        }
+        for port in sig.iter().flat_map(|s| s.inputs.keys()) {
+            if !n.inputs.contains_key(port) {
+                errs.push(CheckError::UnwiredInput {
+                    node: n.id.clone(),
+                    port: port.clone(),
+                });
+            }
+        }
+    }
+
+    for o in &r.outputs {
+        let Some(w) = &o.wire else {
+            errs.push(CheckError::UnwiredInput {
+                node: "output".into(),
+                port: o.name.clone(),
+            });
+            continue;
+        };
+        match resolve(r, &w.from) {
+            None => errs.push(CheckError::DanglingWire {
+                node: "output".into(),
+                wire: w.from.clone(),
+            }),
+            Some((found, _)) if found != o.ty => errs.push(CheckError::TypeMismatch {
+                node: "output".into(),
+                port: o.name.clone(),
+                expected: o.ty,
+                found,
+            }),
+            _ => {}
+        }
+    }
+
+    // Kahn's algorithm; whatever never becomes ready is on or behind a cycle.
+    let mut order: Vec<&str> = Vec::new();
+    while order.len() < deps.len() {
+        let ready: Vec<&str> = deps
+            .iter()
+            .filter(|(id, d)| !order.contains(id) && d.iter().all(|x| order.contains(x)))
+            .map(|(id, _)| *id)
+            .collect();
+        if ready.is_empty() {
+            errs.push(CheckError::Cycle);
+            break;
+        }
+        order.extend(ready);
+    }
+
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    let nodes = order
+        .iter()
+        .map(|id| r.nodes.iter().find(|n| n.id == *id).unwrap().clone())
+        .collect();
+    Ok(Plan {
+        nodes,
+        outputs: r.outputs.clone(),
+    })
+}

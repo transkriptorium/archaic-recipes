@@ -1,0 +1,2 @@
+# services.yaml for `archaic-recipes run examples/pero-basic/recipe.yaml`
+pero: http://127.0.0.1:8401

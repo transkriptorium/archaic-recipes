@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.4.0
+
+First public release of the recipe engine.
+
+- Recipe model: a versioned graph of nodes (service calls and transforms) with typed ports, run parameters and conditional nodes, checked before any page runs.
+- Runner: concurrent per-node execution with retries, per-call timeouts, several servers per service with least-in-flight balancing, usage and stats logs.
+- Service clients: PERO, PP-DocLayout and an OpenAI-compatible chat client (vLLM).
+- CLI: `check` and `run`, with local, S3 and SFTP input and output, resumable runs and a summary.
+- A host adds its own transforms through the `TransformSet` seam (`archaic_recipes_cli::main_with`).
+- `examples/pero-basic`: an end-to-end recipe with the public transform `pero.to_doc`, tested against a recorded PERO reply.
+- Model-server scripts for PERO and layout, and a supervisor, under `services/models`.

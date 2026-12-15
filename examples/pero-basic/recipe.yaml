@@ -1,0 +1,13 @@
+# pero-basic: one page image in, the PERO service, the public pero.to_doc, ALTO out. No layout service, no model server.
+name: pero-basic
+version: 1
+standalone: true
+meter: page
+inputs:
+  - {name: pages, type: image}
+outputs:
+  - {name: alto, type: alto, wire: doc.alto}
+  - {name: source, type: pero_result, wire: pero.pero}
+nodes:
+  - {id: pero, service: pero, path: /page, concurrency: 2, retries: 2, inputs: {image: input.pages}, outputs: {pero: pero_result}}
+  - {id: doc, name: pero.to_doc, inputs: {pero: pero.pero}, outputs: {alto: alto}}
