@@ -148,7 +148,7 @@ pub fn confidences(
 }
 
 /// Per character its frame span `[start, end)`: a character owns its own frames and the blanks up to the next character, except that the blank
-/// run after a word's last character, and before a word's first, is split at its midpoint (the letter keeps the odd frame), so a word span covers
+/// run after a word's last character, and before a word's first, is split at its midpoint (the odd frame goes to a word's last letter, not to its first), so a word span covers
 /// its letters' tails and not the gap; a long run (a word before a wide gap) gives the letter at most half a mean character (the text's frames
 /// from its first character to its last, over its characters, rounded). Words are separated by `' '`.
 pub fn spans(path: &[usize], text: &[char]) -> Vec<(usize, usize)> {
@@ -176,7 +176,8 @@ pub fn spans(path: &[usize], text: &[char]) -> Vec<(usize, usize)> {
         }
         if i == 0 || space(i - 1) {
             let gap_start = if i == 0 { 0 } else { own[i - 1].1 };
-            out[i].0 = own[i].0 - ext(own[i].0 - gap_start);
+            // the run before a word: the letter takes the floor half, so an odd run's middle frame is never claimed from both sides
+            out[i].0 = own[i].0 - ((own[i].0 - gap_start) / 2).min(cap);
         }
         out[i].1 = if i + 1 == n || space(i + 1) {
             let gap_end = if i + 1 == n { path.len() } else { own[i + 1].0 };
@@ -269,6 +270,13 @@ mod tests {
         f.extend([B; 10]);
         let (path, _) = run(&f, &[Some(A), Some(BB)]).unwrap();
         assert_eq!(spans(&path, &['a', 'b']), [(1, 5), (5, 8)]);
+    }
+
+    #[test]
+    fn an_odd_run_before_a_word_gives_its_first_letter_the_floor_half() {
+        // `a` owns frames 3..7 (half a mean character is two frames); three blanks before it give it one
+        let (path, _) = run(&[B, B, B, A, A, A, A, B], &[Some(A)]).unwrap();
+        assert_eq!(spans(&path, &['a']), [(2, 8)]);
     }
 
     #[test]
