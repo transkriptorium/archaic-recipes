@@ -251,6 +251,10 @@ impl Recipe {
         let mut kept = vec![];
         for mut n in std::mem::take(&mut r.nodes) {
             substitute(&mut n.params, &n.id, &vals)?;
+            for (k, mut w) in std::mem::take(&mut n.headers_when) {
+                substitute(&mut w, &n.id, &vals)?;
+                n.headers.insert(k, eval_when(&w, &n.id)?.to_string());
+            }
             if let Some(w) = n.when.as_mut() {
                 substitute(w, &n.id, &vals)?;
                 if !eval_when(w, &n.id)? {

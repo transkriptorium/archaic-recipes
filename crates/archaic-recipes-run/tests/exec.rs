@@ -121,7 +121,10 @@ type Stop = (
 );
 
 async fn serve(m: Arc<Mock>) -> (ServiceMap, Stop) {
-    let app = Router::new().route("/ocr", post(ocr)).with_state(m);
+    let app = Router::new()
+        .route("/ocr", post(ocr))
+        .route("/page/v2", post(ocr))
+        .with_state(m);
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", l.local_addr().unwrap());
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -144,10 +147,14 @@ fn plan(concurrency: u32, retries: u32) -> archaic_recipes_core::Plan {
 }
 
 fn plan_with(concurrency: u32, retries: u32, params: &str) -> archaic_recipes_core::Plan {
+    plan_at("ocr", concurrency, retries, params)
+}
+
+fn plan_at(path: &str, concurrency: u32, retries: u32, params: &str) -> archaic_recipes_core::Plan {
     let r = Recipe::from_yaml(&format!(
         "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}]\n\
          nodes:\n\
-         - {{id: ocr, service: mock, path: ocr, concurrency: {concurrency}, retries: {retries}, params: {params}, inputs: {{image: input.image}}, outputs: {{alto: alto}}}}\n\
+         - {{id: ocr, service: mock, path: {path}, concurrency: {concurrency}, retries: {retries}, params: {params}, inputs: {{image: input.image}}, outputs: {{alto: alto}}}}\n\
          - {{id: v4, name: alto.to_v4, inputs: {{alto: ocr.alto}}, outputs: {{alto: alto}}}}\n"
     ))
     .unwrap();
@@ -423,6 +430,30 @@ async fn no_retry_on_4xx() {
     .await;
     assert_eq!(s.pages_failed.len(), 1);
     assert_eq!(m.calls.load(SeqCst), 1);
+}
+
+#[tokio::test]
+async fn old_image_404_names_the_fix() {
+    let m = Arc::new(Mock::default());
+    m.fail_first.store(10, SeqCst);
+    m.fail_code.store(404, SeqCst);
+    let (svc, _h) = serve(m.clone()).await;
+    let s = run(
+        &plan_at("/page/v2", 1, 3, "{}"),
+        stream::iter(pages(1)),
+        &svc,
+        Arc::new(Events::default()),
+        &DirWriter(outdir("404")),
+    )
+    .await;
+    assert!(
+        s.pages_failed[0].1.contains(
+            "pero: the PERO image does not serve /page/v2 (needs archaic-deploy deploy-pero >= 0.2.0)"
+        ),
+        "{:?}",
+        s.pages_failed
+    );
+    assert_eq!(m.calls.load(SeqCst), 1, "not retried");
 }
 
 async fn url_of(m: Arc<Mock>) -> (String, Stop) {

@@ -147,7 +147,7 @@ impl OutputWriter for Writer {
                 put(&self.out, &format!("{pid}.alto.xml"), a.as_bytes().to_vec()).await?;
             }
             if let Some(Value::PeroResult(p)) = get("source")
-                && p["truncated"].as_bool() == Some(true)
+                && archaic_recipes_run::pero::PeroPage::from_value(p).is_ok_and(|p| p.truncated())
             {
                 self.truncated.lock().unwrap().push(pid.to_string());
             }

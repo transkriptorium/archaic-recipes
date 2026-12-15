@@ -203,6 +203,7 @@ pub async fn call(
             false,
         )
     })?;
+    let url_path = url.path().to_string();
     let req = headers
         .iter()
         .fold(client.post(url).header("X-Page-Id", id), |r, (k, v)| {
@@ -227,6 +228,12 @@ pub async fn call(
         .await
         .map_err(|e| (format!("request failed: {e}"), true))?;
     let status = resp.status();
+    if status == reqwest::StatusCode::NOT_FOUND && url_path == "/page/v2" {
+        return Err((
+            "pero: the PERO image does not serve /page/v2 (needs archaic-deploy deploy-pero >= 0.2.0)".into(),
+            false,
+        ));
+    }
     if !status.is_success() {
         return Err((
             format!("service returned {status}"),
