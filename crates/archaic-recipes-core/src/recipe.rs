@@ -64,6 +64,13 @@ pub struct Node {
     /// Request headers a service node sends besides `X-Page-Id` (e.g. `X-Logits: "true"` for PERO's matrix).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
+    /// Headers whose value is a `when` condition (`{ne: ["${params.x}", y]}`): `Recipe::resolve` sends `true` or `false` as the header's value.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers_when: BTreeMap<String, serde_json::Value>,
+    /// Output ports a transform may leave out of its answer. A node reading one is skipped for that page and passes on its same-named inputs; any other output
+    /// a transform leaves out fails the page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub optional: Vec<String>,
     /// `${params.<name>}` or a boolean: when false the node is left out of the run (see `Recipe::resolve`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<serde_json::Value>,

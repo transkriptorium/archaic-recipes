@@ -200,14 +200,37 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
     let mut result = Ok(());
     let nodes = &cx.plan.nodes;
     let mut started = vec![false; nodes.len()];
+    // Wires a node finished without a value (an `optional` output a transform left out). A node reading one is skipped, and passes on the inputs that
+    // share a name with its outputs. `nodes` is in dependency order, so one pass readies everything a skip unblocks.
+    let mut absent: BTreeSet<String> = BTreeSet::new();
     let mut running = FuturesUnordered::new();
     loop {
         // start every node whose inputs exist (none after a failure: what runs finishes, nothing new starts)
         for (i, n) in nodes.iter().enumerate().filter(|_| result.is_ok()) {
-            if started[i] || !n.inputs.values().all(|w| vals.contains_key(&w.from)) {
+            if started[i]
+                || !n
+                    .inputs
+                    .values()
+                    .all(|w| vals.contains_key(&w.from) || absent.contains(&w.from))
+            {
                 continue;
             }
             started[i] = true;
+            if n.inputs.values().any(|w| absent.contains(&w.from)) {
+                for port in n.outputs.keys() {
+                    let out = format!("{}.{port}", n.id);
+                    match n.inputs.get(port).and_then(|w| vals.get(&w.from)) {
+                        Some(v) => {
+                            let v = v.clone();
+                            vals.insert(out, v);
+                        }
+                        None => {
+                            absent.insert(out);
+                        }
+                    }
+                }
+                continue;
+            }
             let ins: BTreeMap<String, Value> = n
                 .inputs
                 .iter()
@@ -222,6 +245,13 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
         *ms.entry(nodes[i].id.clone()).or_insert(0) += elapsed;
         match res {
             Ok(outs) => {
+                absent.extend(
+                    nodes[i]
+                        .optional
+                        .iter()
+                        .filter(|p| !outs.contains_key(*p))
+                        .map(|p| format!("{}.{p}", nodes[i].id)),
+                );
                 for (port, v) in outs {
                     vals.insert(format!("{}.{port}", nodes[i].id), v);
                 }
@@ -243,6 +273,12 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
             nodes[i].id,
             missing.map_or("?", |w| w.from.as_str())
         ));
+    }
+    // a declared output a skip left without a value is a failed page, never an empty one counted ok
+    if result.is_ok()
+        && let Some(w) = sinks.iter().find(|w| !vals.contains_key(*w))
+    {
+        result = Err(format!("no value on {w} (its node was skipped)"));
     }
     let result = result.map(|()| {
         vals.into_iter()

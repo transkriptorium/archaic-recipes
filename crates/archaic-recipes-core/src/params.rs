@@ -57,6 +57,8 @@ pub enum ParamError {
     BadDecl { name: String, why: String },
     #[error("`--param` takes name=value, got `{0}`")]
     BadPair(String),
+    #[error("node `{node}` sets header `{header}` in both `headers` and `headers_when`")]
+    HeaderTwice { node: String, header: String },
     #[error("node `{node}` uses `${{params.{name}}}`, which the recipe does not declare")]
     Undeclared { node: String, name: String },
     #[error("node `{node}`: `${{params.}}` must be the whole value, got `{got}`")]
@@ -251,6 +253,16 @@ impl Recipe {
         let mut kept = vec![];
         for mut n in std::mem::take(&mut r.nodes) {
             substitute(&mut n.params, &n.id, &vals)?;
+            for (k, mut w) in std::mem::take(&mut n.headers_when) {
+                substitute(&mut w, &n.id, &vals)?;
+                let v = eval_when(&w, &n.id)?.to_string();
+                if n.headers.insert(k.clone(), v).is_some() {
+                    return Err(ParamError::HeaderTwice {
+                        node: n.id.clone(),
+                        header: k,
+                    });
+                }
+            }
             if let Some(w) = n.when.as_mut() {
                 substitute(w, &n.id, &vals)?;
                 if !eval_when(w, &n.id)? {

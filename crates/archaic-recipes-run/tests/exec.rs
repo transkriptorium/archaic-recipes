@@ -121,7 +121,10 @@ type Stop = (
 );
 
 async fn serve(m: Arc<Mock>) -> (ServiceMap, Stop) {
-    let app = Router::new().route("/ocr", post(ocr)).with_state(m);
+    let app = Router::new()
+        .route("/ocr", post(ocr))
+        .route("/page/v2", post(ocr))
+        .with_state(m);
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", l.local_addr().unwrap());
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -144,10 +147,14 @@ fn plan(concurrency: u32, retries: u32) -> archaic_recipes_core::Plan {
 }
 
 fn plan_with(concurrency: u32, retries: u32, params: &str) -> archaic_recipes_core::Plan {
+    plan_at("ocr", concurrency, retries, params)
+}
+
+fn plan_at(path: &str, concurrency: u32, retries: u32, params: &str) -> archaic_recipes_core::Plan {
     let r = Recipe::from_yaml(&format!(
         "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}]\n\
          nodes:\n\
-         - {{id: ocr, service: mock, path: ocr, concurrency: {concurrency}, retries: {retries}, params: {params}, inputs: {{image: input.image}}, outputs: {{alto: alto}}}}\n\
+         - {{id: ocr, service: mock, path: {path}, concurrency: {concurrency}, retries: {retries}, params: {params}, inputs: {{image: input.image}}, outputs: {{alto: alto}}}}\n\
          - {{id: v4, name: alto.to_v4, inputs: {{alto: ocr.alto}}, outputs: {{alto: alto}}}}\n"
     ))
     .unwrap();
@@ -423,6 +430,139 @@ async fn no_retry_on_4xx() {
     .await;
     assert_eq!(s.pages_failed.len(), 1);
     assert_eq!(m.calls.load(SeqCst), 1);
+}
+
+#[tokio::test]
+async fn old_image_404_names_the_fix() {
+    let m = Arc::new(Mock::default());
+    m.fail_first.store(10, SeqCst);
+    m.fail_code.store(404, SeqCst);
+    let (svc, _h) = serve(m.clone()).await;
+    let s = run(
+        &plan_at("/page/v2", 1, 3, "{}"),
+        stream::iter(pages(1)),
+        &svc,
+        Arc::new(Events::default()),
+        &DirWriter(outdir("404")),
+    )
+    .await;
+    assert!(
+        s.pages_failed[0].1.contains(
+            "pero: the PERO image does not serve /page/v2 (needs archaic-deploy deploy-pero >= 0.2.0)"
+        ),
+        "{:?}",
+        s.pages_failed
+    );
+    assert_eq!(m.calls.load(SeqCst), 1, "not retried");
+}
+
+/// `drop` leaves its `pic` output out; `alto.to_v4` is `V4`'s.
+struct Drop;
+impl TransformSet for Drop {
+    fn signatures(&self) -> std::collections::BTreeMap<String, ServiceSig> {
+        std::collections::BTreeMap::new()
+    }
+    fn apply(
+        &self,
+        name: &str,
+        ins: &Ports,
+        p: &serde_json::Value,
+        d: &Deps,
+        c: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+    ) -> Result<Applied, String> {
+        if name == "alto.to_v4" {
+            return V4.apply(name, ins, p, d, c);
+        }
+        Ok((
+            [("alto".to_string(), ins["alto"].clone())].into(),
+            None,
+            None,
+        ))
+    }
+}
+
+#[tokio::test]
+async fn a_node_reading_an_output_that_was_left_out_is_skipped() {
+    assert_eq!(
+        drop_run("optional: [pic],", "d.alto").await,
+        (1, 1, String::new())
+    );
+}
+
+#[tokio::test]
+async fn an_output_left_out_that_is_not_optional_fails_the_page() {
+    let (ok, calls, err) = drop_run("", "d.alto").await;
+    assert_eq!((ok, calls), (0, 1));
+    assert!(err.contains("no value on d.pic"), "{err}");
+}
+
+#[tokio::test]
+async fn a_recipe_output_left_without_a_value_by_a_skip_fails_the_page() {
+    let (ok, calls, err) = drop_run("optional: [pic],", "v4.alto").await;
+    assert_eq!((ok, calls), (0, 1));
+    assert!(err.contains("no value on v4.alto"), "{err}");
+}
+
+/// The `drop` recipe with `out` as its one declared output: (pages ok, service calls, the failure of the page).
+async fn drop_run(optional: &str, out: &str) -> (usize, usize, String) {
+    let r = Recipe::from_yaml(
+        &"name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\n\
+         outputs: [{name: alto, type: alto, wire: OUT}]\n\
+         nodes:\n\
+         - {id: a, service: mock, path: ocr, inputs: {image: input.image}, outputs: {alto: alto}}\n\
+         - {id: d, name: drop, OPT inputs: {alto: a.alto}, outputs: {alto: alto, pic: image}}\n\
+         - {id: b, service: mock, path: ocr, inputs: {image: d.pic}, outputs: {alto: alto}}\n\
+         - {id: v4, name: alto.to_v4, inputs: {alto: b.alto}, outputs: {alto: alto}}\n"
+            .replace("OPT", optional)
+            .replace("OUT", out),
+    )
+    .unwrap();
+    let sig = |i: PortType, o: PortType| ServiceSig {
+        inputs: [("alto".to_string(), i)].into(),
+        outputs: [("alto".to_string(), o)].into(),
+    };
+    let mut cat = Catalogue::default();
+    cat.services.insert(
+        "mock".into(),
+        ServiceSig {
+            inputs: [("image".to_string(), PortType::Image)].into(),
+            outputs: [("alto".to_string(), PortType::Alto)].into(),
+        },
+    );
+    cat.transforms.insert(
+        "drop".into(),
+        ServiceSig {
+            inputs: [("alto".to_string(), PortType::Alto)].into(),
+            outputs: [
+                ("alto".to_string(), PortType::Alto),
+                ("pic".to_string(), PortType::Image),
+            ]
+            .into(),
+        },
+    );
+    cat.transforms
+        .insert("alto.to_v4".into(), sig(PortType::Alto, PortType::Alto));
+    let plan = check(&r, &cat).unwrap();
+    let m = Arc::new(Mock::default());
+    let (svc, _h) = serve(m.clone()).await;
+    let s = run_with_timeout(
+        Arc::new(Drop),
+        &plan,
+        stream::iter(pages(1)),
+        &svc,
+        Arc::new(Events::default()),
+        &DirWriter(outdir("absent")),
+        Duration::from_secs(60),
+    )
+    .await;
+    (
+        s.pages_ok,
+        m.calls.load(SeqCst),
+        s.pages_failed
+            .first()
+            .map(|f| f.1.clone())
+            .unwrap_or_default(),
+    )
 }
 
 async fn url_of(m: Arc<Mock>) -> (String, Stop) {

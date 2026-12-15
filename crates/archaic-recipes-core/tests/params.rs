@@ -279,3 +279,33 @@ nodes:
         .resolve(&RunParams::default());
     assert!(matches!(bad, Err(ParamError::BadWhen { .. })));
 }
+
+#[test]
+fn a_header_condition_resolves_to_true_or_false() {
+    let r = Recipe::from_yaml(&R.replace(
+        "  - {id: last,",
+        "  - {id: svc, service: s, path: /p, headers_when: {X-On: {ne: [\"${params.mode}\", plain]}}, inputs: {image: input.page}, outputs: {alto: alto}}\n  - {id: last,",
+    ))
+    .unwrap();
+    let hdr = |m: &str| {
+        let r = r.resolve(&RunParams::default().set("mode", m)).unwrap();
+        node(&r, "svc").headers["X-On"].clone()
+    };
+    assert_eq!(
+        (hdr("plain"), hdr("fancy")),
+        ("false".into(), "true".into())
+    );
+}
+
+#[test]
+fn a_header_set_twice_is_an_error() {
+    let r = Recipe::from_yaml(&R.replace(
+        "  - {id: last,",
+        "  - {id: svc, service: s, path: /p, headers: {X-On: \"true\"}, headers_when: {X-On: true}, inputs: {image: input.page}, outputs: {alto: alto}}\n  - {id: last,",
+    ))
+    .unwrap();
+    assert!(matches!(
+        r.resolve(&RunParams::default()),
+        Err(ParamError::HeaderTwice { .. })
+    ));
+}
