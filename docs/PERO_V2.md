@@ -33,3 +33,13 @@ With `X-Logits: true` the reply carries `alphabet` (the classes, once) and, per 
 - The matrix is tight-sliced: only the frames covering `[32, 32 + crop_width)` of the padded input, i.e. `process_lines(..., tight_crop_logits=True)` (`line_ocr_engine.py:151-155`, rows `32//4 .. (32+W)//4`), so no padding frames are sent and frame `t` of the reply is padded frame `t + 8`.
 - CTC only. The transformer engine (`model_type == "transformer"`, `line_ocr_engine.py:18`, `transformer_ocr_engine.py:14`) gives per-character logits, not per-frame, which cannot be aligned. For such a model the service sends no `logits` on any line and sets the page field `logits_unavailable: "model_type transformer"`.
 - Size: about 3 bytes per entry plus about 12 bytes per frame for `fx`, `fy` as JSON. A 500-frame line at k = 4 is 6 KB raw (8 KB base64) plus 6 KB of coordinates; a page of 100 lines is about 1.4 MB. k = 8 adds 0.4 MB.
+
+## Service notes
+
+- `services/models/pipeline/pero_compact.py` builds the reply from the `PageLayout`; no ALTO, no file, no lxml. Word boxes run the same code as `to_altoxml` (`align_text`, `get_line_confidence`, the 16-pixel-high cropper map), so they are equal to the v1 ALTO's; `tests/test_pero_compact.py` checks that on a synthetic page.
+- `baseline` is the two-point line `[[x, by], [x + w, by]]` over the line box, with `by` the ALTO `BASELINE` (the mean y of PERO's baseline, truncated and clamped): the ALTO reads the first point's y, so the curve itself is not sent. The frame coordinates `fx`, `fy` carry the real geometry.
+- `region.id` is the ALTO `TextBlock` ID (`block_<id>`). A line whose alignment fails keeps `to_altoxml`'s fallback (equal-width words) with `wc` 0 and `conf` 0; the ALTO writes no `WC` there.
+- `alphabet` is the engine's `characters`, whose last entry is the placeholder for the CTC blank: the blank index is `len(alphabet) - 1`.
+- The matrix is taken by wrapping the engine's `process_lines` (`DenseTap`): the network runs once, the dense output is kept before PERO's own sparse conversion, so the words are the ones the page gets without the header.
+- `X-Logits: true` on a transformer model answers `logits_unavailable`; a line whose crop failed gets no `logits`. `PERO_LOGITS_K` (default 4) sets k.
+- `/health`: `{"ok", "pages", "port", "api": [1, 2], "trim_every"}`. `gc.collect()` and `malloc_trim` run every `PERO_TRIM_EVERY` pages (default 8; 1 is the old every-page) and whenever RSS is over `PERO_RSS_MAX_GB`. `/page/v2` writes no file; `/page` makes its scratch directory on first use.
