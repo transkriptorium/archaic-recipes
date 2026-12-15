@@ -166,15 +166,23 @@ pub struct Keep {
     pub min_area: usize,
     /// Wider ones are rules or underlines.
     pub max_width: usize,
-    /// Rows `[core.0, core.1)` around the baseline: a component that touches the band's edge (or the crop's) counts only if it reaches them,
-    /// so the descenders of the line above and the ascenders of the line below stay out while this line's tall letters stay in.
+    /// Rows `[core.0, core.1)` around the baseline (the x-height zone).
     pub core: (usize, usize),
 }
 
-/// Columns covered by the 8-connected ink components `keep` lets through. `inside` is the band (`Strip::inside`).
-pub fn ink_columns(mask: &[bool], inside: &[bool], w: usize, keep: Keep) -> Vec<bool> {
+/// An 8-connected ink component: its columns `[lo, hi]`, whether it touches the band's edge (or the crop's), whether it reaches the core rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Comp {
+    pub lo: usize,
+    pub hi: usize,
+    pub edge: bool,
+    pub core: bool,
+}
+
+/// The ink components inside the band (`Strip::inside`), speckles and rules already left out.
+pub fn components(mask: &[bool], inside: &[bool], w: usize, keep: Keep) -> Vec<Comp> {
     let h = mask.len().checked_div(w).unwrap_or(0);
-    let (mut seen, mut cols, mut stack) = (vec![false; mask.len()], vec![false; w], vec![]);
+    let (mut seen, mut out, mut stack) = (vec![false; mask.len()], vec![], vec![]);
     for start in 0..mask.len() {
         if !mask[start] || !inside[start] || seen[start] {
             continue;
@@ -198,28 +206,48 @@ pub fn ink_columns(mask: &[bool], inside: &[bool], w: usize, keep: Keep) -> Vec<
                 }
             }
         }
-        if area >= keep.min_area && hi - lo < keep.max_width && (core || !edge) {
-            cols[lo..=hi].iter_mut().for_each(|c| *c = true);
+        if area >= keep.min_area && hi - lo < keep.max_width {
+            out.push(Comp { lo, hi, edge, core });
         }
     }
-    cols
+    out
 }
 
 /// Word spans `[x0, x1)` in columns (in order, not overlapping) moved to the ink: the left edge to the first ink column, the right edge past the
-/// last, searched within the span widened by `half` and never past the midpoint of the gap to a neighbour. A span with no ink there is kept.
-pub fn snap(spans: &[(f64, f64)], ink: &[bool], half: f64) -> Vec<(f64, f64)> {
-    let w = ink.len() as f64;
+/// last. Each edge moves at most `half` either way (growing or trimming) and never past the midpoint of the gap to a neighbour; an edge with no
+/// ink in its reach stays. For a word, a component is ink when it lies mostly inside the span; one mostly outside counts only if it does not
+/// touch the band's edge or reaches the core rows (so a neighbour line's descender beside the word stays out, an accented capital in it stays in).
+pub fn snap(spans: &[(f64, f64)], comps: &[Comp], w: usize, half: f64) -> Vec<(f64, f64)> {
     (0..spans.len())
         .map(|i| {
             let (x0, x1) = spans[i];
+            let mut ink = vec![false; w];
+            for c in comps {
+                let overlap = (c.hi as f64 + 1.0).min(x1) - (c.lo as f64).max(x0);
+                if 2.0 * overlap >= (c.hi - c.lo + 1) as f64 || c.core || !c.edge {
+                    ink[c.lo..=c.hi].iter_mut().for_each(|b| *b = true);
+                }
+            }
             let prev = i.checked_sub(1).map_or(0.0, |j| (spans[j].1 + x0) / 2.0);
-            let next = spans.get(i + 1).map_or(w, |s| (x1 + s.0) / 2.0);
-            let lo = (x0 - half).max(prev).max(0.0).ceil() as usize;
-            let hi = (x1 + half).min(next).min(w).floor() as usize;
-            let left = (lo..(x1.floor() as usize).min(hi)).find(|&c| ink[c]);
-            match left.and_then(|l| (l..hi).rev().find(|&c| ink[c]).map(|r| (l, r))) {
-                Some((l, r)) => (l as f64, (r + 1) as f64),
-                None => (x0, x1),
+            let next = spans.get(i + 1).map_or(w as f64, |s| (x1 + s.0) / 2.0);
+            let cl = |v: f64| v.clamp(0.0, w as f64);
+            let (l_lo, l_hi) = (
+                cl((x0 - half).max(prev)).ceil() as usize,
+                cl((x0 + half).min(x1)) as usize,
+            );
+            let (r_lo, r_hi) = (
+                cl((x1 - half).max(x0)) as usize,
+                cl((x1 + half).min(next)).floor() as usize,
+            );
+            let left = (l_lo..l_hi).find(|&c| ink[c]).map_or(x0, |c| c as f64);
+            let right = (r_lo..r_hi)
+                .rev()
+                .find(|&c| ink[c])
+                .map_or(x1, |c| (c + 1) as f64);
+            if left < right {
+                (left, right)
+            } else {
+                (x0, x1)
             }
         })
         .collect()
@@ -254,14 +282,10 @@ pub fn snap_line(
         // the x-height zone: about a third of the ascender height above the baseline
         core: (top.saturating_sub((0.35 * up).ceil() as usize), top + 1),
     };
-    let cols = ink_columns(
-        &binarize(&st.img, how),
-        &st.inside,
-        st.img.width() as usize,
-        keep,
-    );
+    let w = st.img.width() as usize;
+    let comps = components(&binarize(&st.img, how), &st.inside, w, keep);
     let in_cols: Vec<_> = words.iter().map(|&(a, b)| (a * s, b * s)).collect();
-    snap(&in_cols, &cols, half_char * s)
+    snap(&in_cols, &comps, w, half_char * s)
         .into_iter()
         .map(|(a, b)| (a / s, b / s))
         .collect()
@@ -271,25 +295,56 @@ pub fn snap_line(
 mod tests {
     use super::*;
 
-    fn cols(ranges: &[(usize, usize)], w: usize) -> Vec<bool> {
-        (0..w)
-            .map(|c| ranges.iter().any(|&(a, b)| (a..b).contains(&c)))
+    /// Components over columns `[a, b)` that reach the core rows.
+    fn comps(ranges: &[(usize, usize)]) -> Vec<Comp> {
+        ranges
+            .iter()
+            .map(|&(lo, b)| Comp {
+                lo,
+                hi: b - 1,
+                edge: false,
+                core: true,
+            })
             .collect()
     }
 
     #[test]
     fn a_right_edge_mid_glyph_moves_to_the_ink_end() {
         // the last letter's ink runs to 30; the alignment stopped at 22, mid-glyph
-        let ink = cols(&[(10, 14), (16, 30)], 60);
-        assert_eq!(snap(&[(12.0, 22.0)], &ink, 10.0), [(10.0, 30.0)]);
+        let ink = comps(&[(10, 14), (16, 30)]);
+        assert_eq!(snap(&[(12.0, 22.0)], &ink, 60, 10.0), [(10.0, 30.0)]);
         // half a character is the most it may move
-        assert_eq!(snap(&[(12.0, 22.0)], &ink, 4.0), [(10.0, 26.0)]);
+        assert_eq!(snap(&[(12.0, 22.0)], &ink, 60, 4.0), [(10.0, 26.0)]);
+    }
+
+    #[test]
+    fn trimming_is_bounded_like_growth() {
+        // only the last letter's ink survived: the left edge may not jump to it
+        let ink = comps(&[(36, 40)]);
+        assert_eq!(snap(&[(10.0, 40.0)], &ink, 60, 4.0), [(10.0, 40.0)]);
+        assert_eq!(
+            snap(&[(12.0, 40.0)], &comps(&[(9, 40)]), 60, 4.0),
+            [(9.0, 40.0)]
+        );
+    }
+
+    #[test]
+    fn a_component_touching_the_band_edge_counts_inside_the_word_only() {
+        let c = |lo, hi| Comp {
+            lo,
+            hi,
+            edge: true,
+            core: false,
+        };
+        // an accented capital inside the word, a descender of the line above just after it
+        let ink = [c(10, 19), c(20, 29), c(31, 36)];
+        assert_eq!(snap(&[(10.0, 28.0)], &ink, 60, 8.0), [(10.0, 30.0)]);
     }
 
     #[test]
     fn touching_words_meet_at_the_gap_midpoint() {
-        let ink = cols(&[(10, 50)], 60);
-        let s = snap(&[(10.0, 28.0), (32.0, 50.0)], &ink, 8.0);
+        let ink = comps(&[(10, 50)]);
+        let s = snap(&[(10.0, 28.0), (32.0, 50.0)], &ink, 60, 8.0);
         assert_eq!(s, [(10.0, 30.0), (30.0, 50.0)]);
     }
 
@@ -308,9 +363,9 @@ mod tests {
             max_width: 60,
             core: (0, h),
         };
-        let c = ink_columns(&m, &vec![true; w * h], w, keep);
-        assert_eq!(c, cols(&[(10, 20)], w));
-        assert_eq!(snap(&[(10.0, 16.0)], &c, 20.0), [(10.0, 20.0)]);
+        let c = components(&m, &vec![true; w * h], w, keep);
+        assert_eq!(c, comps(&[(10, 20)]));
+        assert_eq!(snap(&[(10.0, 16.0)], &c, w, 20.0), [(10.0, 20.0)]);
     }
 
     /// A white page, frame `t`'s centre at x 4t + 2 on a baseline `base(x)`; `ink(x, y)` paints black.
@@ -364,6 +419,47 @@ mod tests {
             Binarize::default(),
         );
         assert_eq!(s, [(10.0, 20.0)]);
+    }
+
+    #[test]
+    fn capitals_that_touch_the_band_top_keep_the_word_whole() {
+        // the capitals reach above the band (top row y 20) and stop short of the x-height zone, as a band set too low leaves them
+        let (page, fx, fy) = line(
+            |_| 50.0,
+            |x, y| (40..80).contains(&x) && (15..38).contains(&y),
+        );
+        let s = snap_line(
+            &page,
+            &fx,
+            &fy,
+            &BAND,
+            &[(10.5, 18.0)],
+            3.0,
+            Binarize::default(),
+        );
+        assert_eq!(s, [(10.0, 20.0)]);
+    }
+
+    #[test]
+    fn capitals_in_parentheses_keep_both_parentheses() {
+        // `(LXXI)`: tall parentheses through the whole band, capitals touching its top only
+        let (page, fx, fy) = line(
+            |_| 50.0,
+            |x, y| {
+                ((38..40).contains(&x) || (82..84).contains(&x)) && (20..60).contains(&y)
+                    || (42..80).contains(&x) && (15..38).contains(&y)
+            },
+        );
+        let s = snap_line(
+            &page,
+            &fx,
+            &fy,
+            &BAND,
+            &[(10.5, 20.5)],
+            3.0,
+            Binarize::default(),
+        );
+        assert_eq!(s, [(9.5, 21.0)]);
     }
 
     #[test]
