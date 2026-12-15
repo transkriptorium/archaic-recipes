@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PERO page, v2",
+  "type": "object",
+  "required": ["version", "page", "engine", "print_space", "regions"],
+  "properties": {
+    "version": {"const": 2},
+    "page": {
+      "type": "object",
+      "required": ["id", "w", "h"],
+      "properties": {
+        "id": {"type": "string"},
+        "w": {"type": "integer", "minimum": 1},
+        "h": {"type": "integer", "minimum": 1},
+        "format": {"type": "string"},
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "engine": {
+      "type": "object",
+      "required": ["creator", "name", "version", "processed_at"],
+      "properties": {
+        "creator": {"type": "string"},
+        "name": {"type": "string"},
+        "version": {"type": "string"},
+        "model": {"type": "string"},
+        "processed_at": {"type": "string"}
+      }
+    },
+    "print_space": {"$ref": "#/$defs/rect"},
+    "alphabet": {"type": "array", "items": {"type": "string"}},
+    "regions": {"type": "array", "items": {"$ref": "#/$defs/region"}}
+  },
+  "$defs": {
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": {"type": "integer"}, "y": {"type": "integer"},
+        "w": {"type": "integer", "minimum": 0}, "h": {"type": "integer", "minimum": 0}
+      }
+    },
+    "points": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}},
+    "region": {
+      "type": "object",
+      "required": ["id", "order", "polygon", "bbox", "lines"],
+      "properties": {
+        "id": {"type": "string"},
+        "order": {"type": "integer", "minimum": 0},
+        "polygon": {"$ref": "#/$defs/points"},
+        "bbox": {"$ref": "#/$defs/rect"},
+        "lines": {"type": "array", "items": {"$ref": "#/$defs/line"}}
+      }
+    },
+    "line": {
+      "type": "object",
+      "required": ["id", "order", "baseline", "polygon", "bbox", "text"],
+      "properties": {
+        "id": {"type": "string"},
+        "order": {"type": "integer", "minimum": 0},
+        "baseline": {"$ref": "#/$defs/points"},
+        "polygon": {"$ref": "#/$defs/points"},
+        "bbox": {"$ref": "#/$defs/rect"},
+        "text": {"type": "string"},
+        "conf": {"type": "number"},
+        "words": {"type": "array", "items": {"$ref": "#/$defs/word"}},
+        "char_conf": {"type": "array", "items": {"type": "number"}},
+        "logits": {"$ref": "#/$defs/logits"}
+      }
+    },
+    "logits": {
+      "type": "object",
+      "required": ["frames", "k", "stride", "crop_w", "crop_h", "transform", "idx", "lp"],
+      "properties": {
+        "frames": {"type": "integer", "minimum": 1},
+        "k": {"type": "integer", "minimum": 1},
+        "stride": {"type": "number", "exclusiveMinimum": 0},
+        "crop_w": {"type": "integer", "minimum": 1},
+        "crop_h": {"type": "integer", "minimum": 1},
+        "transform": {"type": "array", "items": {"type": "number"}, "minItems": 6, "maxItems": 6},
+        "idx": {"type": "string"},
+        "lp": {"type": "string"}
+      }
+    },
+    "word": {
+      "type": "object",
+      "required": ["text", "x", "y", "w", "h", "wc"],
+      "properties": {
+        "text": {"type": "string"},
+        "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"},
+        "wc": {"type": "number", "minimum": 0},
+        "chars": {"type": "array", "items": {"type": "number"}},
+        "x_end": {"type": "integer"}
+      }
+    }
+  }
+}

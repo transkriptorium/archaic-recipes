@@ -1,8 +1,10 @@
 pub mod catalogue;
 pub mod exec;
 pub mod layout_http;
+pub mod pero;
 pub mod service;
 pub mod transform;
+pub mod tree;
 pub mod usage;
 pub mod value;
 pub mod vllm_http;
