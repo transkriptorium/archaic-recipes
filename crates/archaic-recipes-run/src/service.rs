@@ -12,6 +12,8 @@ pub struct Pool {
     urls: Vec<Url>,
     inflight: Arc<Vec<AtomicUsize>>,
     next: Arc<AtomicUsize>,
+    /// The name the server serves its model under, when not the one the recipe declares.
+    pub served_as: Option<String>,
 }
 
 /// One URL picked from a pool; the call counts as in flight until it is dropped.
@@ -34,6 +36,7 @@ impl Pool {
             urls,
             inflight,
             next: Arc::default(),
+            served_as: None,
         }
     }
 
@@ -73,7 +76,8 @@ impl Pool {
     }
 }
 
-/// `services.yaml`: `name: url`, or `name: {urls: [url, ...]}` to spread the calls over several servers.
+/// `services.yaml`: `name: url`, or `name: {urls: [url, ...]}` to spread the calls over several servers. `vllm` may add `served_as: <name>` (with `url` or `urls`)
+/// when the server serves its model under a name other than the recipe's declared one.
 #[derive(Debug, Clone, Default)]
 pub struct ServiceMap(pub BTreeMap<String, Pool>);
 
@@ -81,7 +85,11 @@ pub struct ServiceMap(pub BTreeMap<String, Pool>);
 #[serde(untagged)]
 enum Entry {
     One(String),
-    Many { urls: Vec<String> },
+    Full {
+        url: Option<String>,
+        urls: Option<Vec<String>>,
+        served_as: Option<String>,
+    },
 }
 
 impl ServiceMap {
@@ -89,9 +97,16 @@ impl ServiceMap {
         let raw: BTreeMap<String, Entry> = serde_yaml::from_str(s).map_err(|e| e.to_string())?;
         raw.into_iter()
             .map(|(k, v)| {
-                let urls = match v {
-                    Entry::One(u) => vec![u],
-                    Entry::Many { urls } => urls,
+                let (urls, served_as) = match v {
+                    Entry::One(u) => (vec![u], None),
+                    Entry::Full {
+                        url,
+                        urls,
+                        served_as,
+                    } => (
+                        url.into_iter().chain(urls.into_iter().flatten()).collect(),
+                        served_as,
+                    ),
                 };
                 if urls.is_empty() {
                     return Err(format!("{k}: `urls` is empty"));
@@ -99,7 +114,11 @@ impl ServiceMap {
                 urls.iter()
                     .map(|u| Url::parse(u).map_err(|e| format!("{k}: {e}")))
                     .collect::<Result<Vec<_>, _>>()
-                    .map(|v| (k, Pool::new(v)))
+                    .map(|v| {
+                        let mut p = Pool::new(v);
+                        p.served_as = served_as;
+                        (k, p)
+                    })
             })
             .collect::<Result<_, _>>()
             .map(Self)

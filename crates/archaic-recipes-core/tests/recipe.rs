@@ -207,3 +207,42 @@ fn diamond_order() {
         .collect();
     assert_eq!(ids, ["a", "b", "c", "d"]);
 }
+
+fn model_cat() -> Catalogue {
+    let mut c = text_cat();
+    c.model_transforms.insert("one".into());
+    c
+}
+
+const MODEL_NODE: &str = "  - {id: a, name: one, inputs: {x: input.i}, outputs: {o: text}}\n";
+
+#[test]
+fn rejects_a_model_transform_without_a_declared_model() {
+    let r = text_recipe(MODEL_NODE);
+    assert_eq!(
+        check(&r, &model_cat()).unwrap_err(),
+        [CheckError::UndeclaredModel("a".into())]
+    );
+}
+
+#[test]
+fn declared_model_passes_and_is_exposed() {
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: i, type: text}}]\n\
+         models:\n  vllm: {{model: org/m, kind: openai-chat, min_context: 32768}}\nnodes:\n{MODEL_NODE}"
+    ))
+    .unwrap();
+    let plan = check(&r, &model_cat()).unwrap();
+    assert_eq!(plan.models["vllm"].model, "org/m");
+    let q = &r.model_requirements()["vllm"];
+    assert_eq!(
+        (q.kind.as_deref(), q.min_context),
+        (Some("openai-chat"), Some(32768))
+    );
+    // a recipe without models serializes without the key
+    assert!(
+        !serde_yaml::to_string(&text_recipe(MODEL_NODE))
+            .unwrap()
+            .contains("models")
+    );
+}

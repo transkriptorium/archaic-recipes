@@ -313,7 +313,7 @@ pub async fn run_with_timeout(
     let cx = Ctx {
         plan,
         services,
-        chat: transform::chat(services, &client, timeout),
+        chat: transform::chat(services, &plan.models, &client, timeout),
         set,
         client,
         timeout,
@@ -400,13 +400,12 @@ mod tests {
             chat: Option<&dyn archaic_recipes_core::chat::ChatClient>,
         ) -> Result<transform::Applied, String> {
             if name == "test.chat" {
-                chat.ok_or("no `vllm` service")?.chat(
-                    &archaic_recipes_core::chat::ChatRequest {
+                chat.ok_or("no `vllm` service or no declared `models: vllm`")?
+                    .chat(&archaic_recipes_core::chat::ChatRequest {
                         messages: vec![],
                         max_tokens: 1,
                         regex: None,
-                    },
-                )?;
+                    })?;
                 return Ok((
                     BTreeMap::from([("alto".to_string(), Value::Alto(Arc::new(String::new())))]),
                     None,
@@ -518,7 +517,15 @@ mod tests {
         };
         let mut cat = Catalogue::default();
         cat.transforms.insert("test.chat".into(), sig);
-        let plan = check(&r, &cat).unwrap();
+        let mut plan = check(&r, &cat).unwrap();
+        plan.models.insert(
+            "vllm".into(),
+            archaic_recipes_core::ModelReq {
+                model: "m".into(),
+                kind: None,
+                min_context: None,
+            },
+        );
         struct Keep(Mutex<Vec<UsageEvent>>);
         impl UsageSink for Keep {
             fn record(&self, e: UsageEvent) {

@@ -10,7 +10,7 @@ bytes = "1.12.2"
 image = { workspace = true, features = ["jpeg"] }
 futures = "0.3.34"
 nutype.workspace = true
-archaic-recipes-core = { version = "0.4.0", path = "../archaic-recipes-core" }
+archaic-recipes-core = { version = "0.4.1", path = "../archaic-recipes-core" }
 reqwest.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

@@ -279,3 +279,68 @@ async fn priority_is_in_the_body_only_when_set() {
     assert_eq!(s[1]["priority"], 0);
     assert!(s[2].get("priority").is_none() && s[3].get("priority").is_none());
 }
+
+/// The model name a run sends, for a services entry and the recipe's declared models.
+async fn sent_model(services: &str, declared: Option<&str>) -> String {
+    let seen = Seen::default();
+    let app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|State(s): State<Seen>, Json(b): Json<Value>| async move {
+                s.lock().unwrap().push(b);
+                Json(reply("token_id:5"))
+            }),
+        )
+        .with_state(seen.clone());
+    let url = serve(app).await;
+    let map = archaic_recipes_run::ServiceMap::from_yaml(&services.replace("URL", &url)).unwrap();
+    let models = declared
+        .map(|m| {
+            let r = archaic_recipes_core::recipe::ModelReq {
+                model: m.into(),
+                kind: None,
+                min_context: None,
+            };
+            [("vllm".to_string(), r)].into()
+        })
+        .unwrap_or_default();
+    let c = archaic_recipes_run::transform::chat(
+        &map,
+        &models,
+        &reqwest::Client::new(),
+        Duration::from_secs(10),
+    )
+    .expect("a chat client");
+    blocking(move || c.chat(&req())).await.unwrap();
+    let v = seen.lock().unwrap()[0]["model"].clone();
+    v.as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_declared_model_is_what_is_sent() {
+    assert_eq!(sent_model("vllm: URL", Some("org/m")).await, "org/m");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn served_as_overrides_the_declared_model() {
+    let y = "vllm: {url: URL, served_as: local-name}";
+    assert_eq!(sent_model(y, Some("org/m")).await, "local-name");
+    let y = "vllm: {urls: [URL], served_as: local-name}";
+    assert_eq!(sent_model(y, Some("org/m")).await, "local-name");
+}
+
+#[test]
+fn no_declared_model_and_no_served_as_gives_no_client() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _g = rt.enter();
+    let map = archaic_recipes_run::ServiceMap::from_yaml("vllm: http://h:1").unwrap();
+    assert!(
+        archaic_recipes_run::transform::chat(
+            &map,
+            &Default::default(),
+            &reqwest::Client::new(),
+            Duration::from_secs(1)
+        )
+        .is_none()
+    );
+}

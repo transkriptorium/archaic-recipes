@@ -60,6 +60,8 @@ enum Cmd {
         #[arg(long = "param")]
         params: Vec<String>,
     },
+    /// Print the models a recipe declares (`models:`) as JSON, for a deployer to provision or verify.
+    Requirements { recipe: PathBuf },
     /// Type-check a recipe against the node catalogue and the services file.
     Check {
         recipe: PathBuf,
@@ -478,6 +480,13 @@ pub fn main_with(set: Arc<dyn TransformSet>) -> ExitCode {
 
 async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
     let res = match cli.cmd {
+        Cmd::Requirements { recipe } => std::fs::read_to_string(&recipe)
+            .map_err(|e| format!("{}: {e}", recipe.display()))
+            .and_then(|s| Recipe::from_yaml(&s).map_err(|e| e.to_string()))
+            .map(|r| {
+                println!("{}", serde_json::json!({"models": r.model_requirements()}));
+                true
+            }),
         Cmd::Check {
             recipe,
             services,

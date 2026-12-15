@@ -39,13 +39,19 @@ impl HttpChat {
     pub fn with_pool(pool: Pool, client: reqwest::Client, timeout: Duration, conc: Conc) -> Self {
         HttpChat {
             pool,
-            model: "default".into(),
+            model: "default".into(), // replaced by `with_model`; the engine always sets it
             client,
             timeout,
             gate: Arc::new(Semaphore::new(*conc.as_ref())),
             rt: tokio::runtime::Handle::current(),
             backoff: |attempt| Duration::from_secs(5 * (u64::from(attempt) + 1)),
         }
+    }
+
+    /// The model name sent in every request.
+    pub fn with_model(mut self, model: String) -> Self {
+        self.model = model;
+        self
     }
 
     pub fn with_backoff(mut self, f: fn(u32) -> Duration) -> Self {
