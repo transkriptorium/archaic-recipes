@@ -34,7 +34,7 @@ impl Matrix<'_> {
     }
 }
 
-/// The Viterbi path of `labels` (`None` = outside the alphabet) through the 2L+1 blank-interleaved states: the state of every frame (`2i+1` is
+/// The Viterbi path of `labels` (`None` = outside the alphabet; two of them in a row are not a repeat, they need no blank between) through the 2L+1 blank-interleaved states: the state of every frame (`2i+1` is
 /// character `i`, even states are blanks). Moves: stay, advance, and skip the blank between two different symbols. Ties go as in PERO (the lowest
 /// predecessor state, then the second-to-last final state). `None` when the text is empty or cannot fit the frames.
 pub fn viterbi(m: &Matrix, labels: &[Option<u16>], blank: u16) -> Option<Vec<usize>> {
@@ -60,7 +60,10 @@ pub fn viterbi(m: &Matrix, labels: &[Option<u16>], blank: u16) -> Option<Vec<usi
     for t in 1..t_n {
         for i in 0..n {
             let c = cost(t, i);
-            let skip = i >= 3 && i % 2 == 1 && labels[i / 2 - 1] != labels[i / 2];
+            // two characters outside the alphabet have no class, so they are never a repeat
+            let skip = i >= 3
+                && i % 2 == 1
+                && (labels[i / 2].is_none() || labels[i / 2 - 1] != labels[i / 2]);
             let from = if skip { i - 2 } else { i.saturating_sub(1) };
             let (mut best, mut arg) = (f64::INFINITY, 0);
             for (j, &prev) in cur.iter().enumerate().take(i + 1).skip(from) {
@@ -235,6 +238,11 @@ mod tests {
         assert_eq!(m.1, [0, 2, 4]);
         // its cost is the floor everywhere, so it takes one frame
         assert_eq!(m.0.iter().filter(|&&s| s == 3).count(), 1);
+    }
+
+    #[test]
+    fn two_unknown_chars_in_a_row_need_no_blank_between() {
+        assert_eq!(run(&[C, C], &[None, None]).unwrap().0, [1, 3]);
     }
 
     #[test]

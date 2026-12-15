@@ -240,7 +240,7 @@ pub async fn call(
     let bytes = resp
         .bytes()
         .await
-        .map_err(|e| (format!("bad response body: {e}"), true))?;
+        .map_err(|e| (format!("bad response body: {e}"), false))?;
     let body: Json = if binary {
         crate::pero::read_binary(&bytes).map_err(|e| (e, false))?
     } else {

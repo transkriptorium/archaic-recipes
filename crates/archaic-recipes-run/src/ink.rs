@@ -51,20 +51,43 @@ pub fn normal_at(fx: &[i32], fy: &[i32], f: f64) -> (f64, f64) {
     (dy / len, -dx / len)
 }
 
-/// The line straightened: `SUB` columns per frame, `up` rows above the baseline and `down` below, nearest pixel, white outside the page.
-pub fn straighten(page: &GrayImage, fx: &[i32], fy: &[i32], up: u32, down: u32) -> GrayImage {
-    let (w, h) = (fx.len() * SUB, up + down);
-    GrayImage::from_fn(w as u32, h, |c, r| {
+/// A straightened line: `SUB` columns per frame, the baseline at row `top`; `inside` marks the pixels within the line's band.
+pub struct Strip {
+    pub img: GrayImage,
+    pub inside: Vec<bool>,
+    pub top: u32,
+}
+
+/// The line straightened along its baseline, each frame's column kept from `band[t].0` above the baseline to `band[t].1` below it (along the
+/// normal: the line polygon's extent at that frame), nearest pixel; outside the band or the page is white and not `inside`.
+pub fn straighten(page: &GrayImage, fx: &[i32], fy: &[i32], band: &[(f64, f64)]) -> Strip {
+    let top = band.iter().map(|b| b.0).fold(0.0, f64::max).ceil();
+    let bottom = band.iter().map(|b| b.1).fold(0.0, f64::max).ceil();
+    let (w, h) = (fx.len() * SUB, (top + bottom) as u32);
+    let mut inside = vec![false; w * h as usize];
+    let img = GrayImage::from_fn(w as u32, h, |c, r| {
         let f = f64::from(c) / SUB as f64;
+        let (up, down) = band[(c as usize / SUB).min(band.len() - 1)];
+        let o = top - f64::from(r) - 0.5;
         let ((x, y), (nx, ny)) = (point_at(fx, fy, f), normal_at(fx, fy, f));
-        let o = f64::from(up) - f64::from(r) - 0.5;
         let (px, py) = ((x + o * nx).round(), (y + o * ny).round());
-        if px < 0.0 || py < 0.0 || px >= f64::from(page.width()) || py >= f64::from(page.height()) {
-            image::Luma([255])
-        } else {
-            *page.get_pixel(px as u32, py as u32)
+        if o > up
+            || -o > down
+            || px < 0.0
+            || py < 0.0
+            || px >= f64::from(page.width())
+            || py >= f64::from(page.height())
+        {
+            return image::Luma([255]);
         }
-    })
+        inside[r as usize * w + c as usize] = true;
+        *page.get_pixel(px as u32, py as u32)
+    });
+    Strip {
+        img,
+        inside,
+        top: top as u32,
+    }
 }
 
 /// The ink mask (row-major, `true` = ink). A crop that comes out mostly ink is light text on a dark ground and is flipped.
@@ -136,31 +159,46 @@ pub fn binarize(g: &GrayImage, how: Binarize) -> Vec<bool> {
     ink
 }
 
-/// Columns covered by an 8-connected ink component of at least `min_area` pixels (smaller ones are speckles).
-pub fn ink_columns(mask: &[bool], w: usize, min_area: usize) -> Vec<bool> {
+/// Which ink components count when snapping.
+#[derive(Clone, Copy, Debug)]
+pub struct Keep {
+    /// Smaller components are speckles.
+    pub min_area: usize,
+    /// Wider ones are rules or underlines.
+    pub max_width: usize,
+    /// Rows `[core.0, core.1)` around the baseline: a component that touches the band's edge (or the crop's) counts only if it reaches them,
+    /// so the descenders of the line above and the ascenders of the line below stay out while this line's tall letters stay in.
+    pub core: (usize, usize),
+}
+
+/// Columns covered by the 8-connected ink components `keep` lets through. `inside` is the band (`Strip::inside`).
+pub fn ink_columns(mask: &[bool], inside: &[bool], w: usize, keep: Keep) -> Vec<bool> {
     let h = mask.len().checked_div(w).unwrap_or(0);
     let (mut seen, mut cols, mut stack) = (vec![false; mask.len()], vec![false; w], vec![]);
     for start in 0..mask.len() {
-        if !mask[start] || seen[start] {
+        if !mask[start] || !inside[start] || seen[start] {
             continue;
         }
         seen[start] = true;
         stack.push(start);
-        let (mut area, mut lo, mut hi) = (0, w, 0);
+        let (mut area, mut lo, mut hi, mut edge, mut core) = (0, w, 0, false, false);
         while let Some(i) = stack.pop() {
             let (x, y) = (i % w, i / w);
             (area, lo, hi) = (area + 1, lo.min(x), hi.max(x));
+            core |= (keep.core.0..keep.core.1).contains(&y);
+            edge |= y == 0 || y + 1 == h;
             for ny in y.saturating_sub(1)..(y + 2).min(h) {
                 for nx in x.saturating_sub(1)..(x + 2).min(w) {
                     let j = ny * w + nx;
-                    if mask[j] && !seen[j] {
+                    edge |= !inside[j];
+                    if mask[j] && inside[j] && !seen[j] {
                         seen[j] = true;
                         stack.push(j);
                     }
                 }
             }
         }
-        if area >= min_area {
+        if area >= keep.min_area && hi - lo < keep.max_width && (core || !edge) {
             cols[lo..=hi].iter_mut().for_each(|c| *c = true);
         }
     }
@@ -187,28 +225,41 @@ pub fn snap(spans: &[(f64, f64)], ink: &[bool], half: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// `snap` on one line of the page: word spans in frames in, ink-snapped spans in frames out. `up`/`down` are the rows kept above and below the
-/// baseline, `half_char` is half a mean character in frames.
+/// `snap` on one line of the page: word spans in frames in, ink-snapped spans in frames out. `band[t]` is how far the line reaches above and
+/// below the baseline at frame `t` (along the normal), `half_char` half a mean character in frames.
 pub fn snap_line(
     page: &GrayImage,
     fx: &[i32],
     fy: &[i32],
-    (up, down): (u32, u32),
+    band: &[(f64, f64)],
     words: &[(f64, f64)],
     half_char: f64,
     how: Binarize,
 ) -> Vec<(f64, f64)> {
-    if fx.is_empty() || fx.len() != fy.len() || up + down == 0 {
+    if fx.is_empty() || fx.len() != fy.len() || band.len() != fx.len() {
         return words.to_vec();
     }
-    let g = straighten(page, fx, fy, up, down);
-    let h = f64::from(g.height());
-    let cols = ink_columns(
-        &binarize(&g, how),
-        g.width() as usize,
-        ((0.04 * h).powi(2).round() as usize).max(3),
-    );
+    let st = straighten(page, fx, fy, band);
+    if st.img.height() == 0 {
+        return words.to_vec();
+    }
+    let mut ups: Vec<f64> = band.iter().map(|b| b.0).collect();
+    ups.sort_by(f64::total_cmp);
+    let (up, h) = (ups[ups.len() / 2], f64::from(st.img.height()));
+    let top = st.top as usize;
     let s = SUB as f64;
+    let keep = Keep {
+        min_area: ((0.04 * h).powi(2).round() as usize).max(3),
+        max_width: (6.0 * half_char * s).ceil() as usize,
+        // the x-height zone: about a third of the ascender height above the baseline
+        core: (top.saturating_sub((0.35 * up).ceil() as usize), top + 1),
+    };
+    let cols = ink_columns(
+        &binarize(&st.img, how),
+        &st.inside,
+        st.img.width() as usize,
+        keep,
+    );
     let in_cols: Vec<_> = words.iter().map(|&(a, b)| (a * s, b * s)).collect();
     snap(&in_cols, &cols, half_char * s)
         .into_iter()
@@ -252,27 +303,113 @@ mod tests {
             }
         }
         m[5 * w + 30] = true; // a one-pixel speckle after the word
-        let c = ink_columns(&m, w, 3);
+        let keep = Keep {
+            min_area: 3,
+            max_width: 60,
+            core: (0, h),
+        };
+        let c = ink_columns(&m, &vec![true; w * h], w, keep);
         assert_eq!(c, cols(&[(10, 20)], w));
         assert_eq!(snap(&[(10.0, 16.0)], &c, 20.0), [(10.0, 20.0)]);
     }
 
-    #[test]
-    fn a_line_is_snapped_in_frame_space() {
-        // white page, a word printed at x 40..80 over the baseline y 50; frame t's centre is x 4t + 2
-        let page = GrayImage::from_fn(200, 100, |x, y| {
-            image::Luma([if (40..80).contains(&x) && (30..50).contains(&y) {
-                0
-            } else {
-                255
-            }])
+    /// A white page, frame `t`'s centre at x 4t + 2 on a baseline `base(x)`; `ink(x, y)` paints black.
+    fn line(
+        base: impl Fn(f64) -> f64,
+        ink: impl Fn(u32, u32) -> bool,
+    ) -> (GrayImage, Vec<i32>, Vec<i32>) {
+        let page = GrayImage::from_fn(200, 120, |x, y| {
+            image::Luma([if ink(x, y) { 0 } else { 255 }])
         });
         let fx: Vec<i32> = (0..50).map(|t| 4 * t + 2).collect();
-        let fy = vec![50; 50];
+        let fy = fx
+            .iter()
+            .map(|&x| base(f64::from(x)).round() as i32)
+            .collect();
+        (page, fx, fy)
+    }
+
+    const BAND: [(f64, f64); 50] = [(30.0, 10.0); 50];
+
+    #[test]
+    fn a_line_is_snapped_in_frame_space() {
+        // a word printed at x 40..80 over the baseline y 50
+        let (page, fx, fy) = line(
+            |_| 50.0,
+            |x, y| (40..80).contains(&x) && (30..50).contains(&y),
+        );
         for how in [Binarize::default(), Binarize::Otsu] {
-            let s = snap_line(&page, &fx, &fy, (30, 10), &[(10.5, 18.0)], 3.0, how);
+            let s = snap_line(&page, &fx, &fy, &BAND, &[(10.5, 18.0)], 3.0, how);
             assert_eq!(s, [(10.0, 20.0)], "{how:?}");
         }
+    }
+
+    #[test]
+    fn a_descender_of_the_line_above_does_not_move_the_edge() {
+        // a tail from the line above enters the band (it starts 20 px above the baseline) right after the word
+        let (page, fx, fy) = line(
+            |_| 50.0,
+            |x, y| {
+                ((40..80).contains(&x) && (30..50).contains(&y))
+                    || ((80..90).contains(&x) && (5..26).contains(&y))
+            },
+        );
+        let s = snap_line(
+            &page,
+            &fx,
+            &fy,
+            &BAND,
+            &[(10.5, 18.0)],
+            3.0,
+            Binarize::default(),
+        );
+        assert_eq!(s, [(10.0, 20.0)]);
+    }
+
+    #[test]
+    fn an_underline_is_not_ink() {
+        let (page, fx, fy) = line(
+            |_| 50.0,
+            |x, y| {
+                ((40..80).contains(&x) && (30..50).contains(&y))
+                    || ((20..120).contains(&x) && (52..55).contains(&y))
+            },
+        );
+        let s = snap_line(
+            &page,
+            &fx,
+            &fy,
+            &BAND,
+            &[(10.5, 18.0)],
+            3.0,
+            Binarize::default(),
+        );
+        assert_eq!(s, [(10.0, 20.0)]);
+    }
+
+    #[test]
+    fn a_slanted_line_is_snapped_along_its_baseline() {
+        // the baseline runs down 1 px every 8; the word is printed rotated with it (its edges lie along the normal)
+        let base = |x: f64| 40.0 + x / 8.0;
+        let (page, fx, fy) = line(base, |x, y| {
+            let (px, py, l) = (f64::from(x) + 0.5, f64::from(y) + 0.5 - 40.0, 65f64.sqrt());
+            let along = (8.0 * px + py) / l * 8.0 / l; // the baseline x whose normal passes through the pixel
+            let up = (px - 8.0 * py) / l;
+            (40.0..80.0).contains(&along) && up > 0.0 && up < 20.0
+        });
+        let s = snap_line(
+            &page,
+            &fx,
+            &fy,
+            &BAND,
+            &[(10.5, 18.0)],
+            3.0,
+            Binarize::default(),
+        );
+        assert!(
+            (s[0].0 - 10.0).abs() <= 0.25 && (s[0].1 - 20.0).abs() <= 0.25,
+            "{s:?}"
+        );
     }
 
     #[test]
