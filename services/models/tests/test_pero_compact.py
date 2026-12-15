@@ -145,3 +145,65 @@ def test_binary_body_locates_each_line_matrix():
     body = pc.binary_body({'version': 2}, blob); n = struct.unpack('<I', body[:4])[0]
     assert json.loads(body[4:4 + n]) == {'version': 2} and body[4 + n:] == bytes(blob)
     assert np.frombuffer(bytes(blob[:2 * T * 3]), '<u2').max() < len(CHARS)
+
+
+def test_x_end_is_clamped_like_the_sp_hpos_at_the_right_edge():
+    mk = lambda: page(make_line('a', 'ab cd', x0=700, x1=1100, peak=3.0))   # the line runs past the right edge
+    root = ET.fromstring(mk().to_altoxml_string().encode())
+    sps = [s for s in root.iter('{*}SP')]
+    for sp in sps: _clamp_box(sp, W, H)
+    out = compact(mk())
+    ws = out['regions'][0]['lines'][0]['words']
+    assert [(w.get('x_end', w['x'] + w['w']), w['y']) for w in ws[:-1]] == [(int(sp.get('HPOS')), int(sp.get('VPOS'))) for sp in sps]
+    assert all(w.get('x_end', 0) <= W - 1 for w in ws)
+
+
+class FakeEngine:
+    characters = CHARS
+
+    def __init__(self, T): self.T = T
+
+    def process_lines(self, lines, sparse_logits=True, tight_crop_logits=False, no_logits=False):
+        rng = np.random.default_rng(3); lg = [rng.normal(size=(self.T + 40, len(CHARS))).astype(np.float32) for _ in lines]
+        co = [[8, 8 + self.T] for _ in lines]
+        if sparse_logits:
+            from pero_ocr.ocr_engine.softmax import softmax
+            for i, l in enumerate(lg): l[softmax(l, axis=1) < 0.0001] = 0; lg[i] = sparse.csc_matrix(l)
+        return ['x'] * len(lines), lg, co
+
+
+class FakePP:
+    def __init__(self, drop=0, cropper=True, ctc=True):
+        self.crop = EngineLineCropper(line_height=32, poly=2, scale=1); self.drop = drop; self.line_cropper = type('C', (), {'crop_engine': self.crop})() if cropper else None
+        T = (32 + self.crop.get_crop_inputs(make_line('a', 'ab').baseline, make_line('a', 'ab').heights, 32).shape[1]) // 4 - 8
+        self.ocr = type('O', (), {'ocr_engine': FakeEngine(T), 'provides_ctc_logits': ctc})()
+
+    def process_page(self, img, pl):
+        lines = [make_line('a', 'ab cd'), make_line('b', 'dd a', y=300)]
+        r = RegionLayout('r1', np.array([[90, 150], [710, 150], [710, 400], [90, 400]], float)); r.lines = lines; pl.regions = [r]
+        _, lg, co = self.ocr.ocr_engine.process_lines([None] * (len(lines) - self.drop))
+        for l, g, c in zip(lines, lg, co): l.logits, l.logit_coords = g, c
+        return pl
+
+
+def v2(pp, **kw): return pc.run_v2(pp, None, 'p', W, H, 'JPEG', False, 'm', **kw)
+
+
+def test_handler_work_with_matching_slices_sends_the_matrix_and_restores_the_engine():
+    pp = FakePP(); body, blob = v2(pp, want=True)
+    assert 'logits_unavailable' not in body and len(body['alphabet']) == len(CHARS) and blob
+    ls = [l for r in body['regions'] for l in r['lines']]
+    assert all('logits' in l for l in ls) and sum(l['logits']['len'] for l in ls) == len(blob)
+    assert 'process_lines' not in vars(pp.ocr.ocr_engine)   # the tap is removed
+    body, blob = v2(pp, want=False); assert blob is None and 'alphabet' not in body and all('logits' not in l for r in body['regions'] for l in r['lines'])
+
+
+def test_slice_count_mismatch_is_explicit_not_an_empty_matrix():
+    body, blob = v2(FakePP(drop=1), want=True)
+    assert body['logits_unavailable'] == 'line/slice count mismatch' and blob is None and 'alphabet' not in body
+    assert all('logits' not in l for r in body['regions'] for l in r['lines']) and body['regions'][0]['lines'][0]['words']
+
+
+def test_no_line_cropper_and_transformer_are_explicit():
+    assert v2(FakePP(cropper=False), want=True)[0]['logits_unavailable'] == 'no line cropper'
+    assert v2(FakePP(ctc=False), want=True)[0]['logits_unavailable'] == 'model_type transformer'
