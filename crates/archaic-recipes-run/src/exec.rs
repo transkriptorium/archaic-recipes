@@ -468,7 +468,13 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                             let r = if failed.load(Ordering::Relaxed) {
                                 Err("stopped: the page failed".to_string())
                             } else {
-                                match root.with_units(near, vec![]) {
+                                // nothing to put on: share the pool, a `with_units` copy per unit is quadratic in the page's lines
+                                let view = if near.is_empty() {
+                                    Ok(root)
+                                } else {
+                                    root.with_units(near, vec![])
+                                };
+                                match view {
                                     Ok(view) => {
                                         transform::apply_unit(
                                             cx.set.clone(),
