@@ -56,9 +56,15 @@ impl TransformSet for Units {
             inputs: [("page".to_string(), archaic_recipes_core::PortType::Pool)].into(),
             outputs: [("page".to_string(), archaic_recipes_core::PortType::Pool)].into(),
         };
+        let mut with_image = sig.clone();
+        with_image
+            .inputs
+            .insert("image".to_string(), archaic_recipes_core::PortType::Image);
         ["test.x", "test.y", "test.z", "test.r", "test.chat"]
             .map(|n| (n.to_string(), sig.clone()))
-            .into()
+            .into_iter()
+            .chain([("test.img".to_string(), with_image)])
+            .collect()
     }
     fn is_model(&self, name: &str) -> bool {
         name == "test.chat"
@@ -77,7 +83,7 @@ impl TransformSet for Units {
         &self,
         name: &str,
         unit: Unit<'_>,
-        _: &Ports,
+        ins: &Ports,
         params: &Json,
         deps: &Deps,
         chat: Option<&dyn ChatClient>,
@@ -121,7 +127,13 @@ impl TransformSet for Units {
                         regex: None,
                     })?;
                 }
+                // the shared image input, as its length
+                let image = match ins.get("image") {
+                    Some(Value::Image(b)) => b.len().to_string(),
+                    _ => String::new(),
+                };
                 let letter = match name {
+                    "test.img" => image.as_str(),
                     "test.y" => "y",
                     "test.z" => "z",
                     _ => "x",
@@ -645,4 +657,39 @@ async fn a_chain_of_three_streaming_nodes() {
             assert!(c[l].0 >= b[*n].1, "{l} started before b finished {n}");
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_unit_receives_the_other_inputs() {
+    let set = Arc::new(Units::default());
+    let r = Recipe::from_yaml(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{name: page, type: pool}, {name: img, type: image}]\nmodels: {vllm: {model: m}}\nnodes:\n\
+         - {id: a, name: test.img, each: line, concurrency: 2, inputs: {page: input.page, image: input.img}, outputs: {page: pool}}\n",
+    )
+    .unwrap();
+    let plan = check(&r, &catalogue(&*set)).unwrap();
+    let keep = Keep::default();
+    let page = PageInput {
+        id: "p1".into(),
+        inputs: [
+            ("page".to_string(), Value::Pool(pool(&["a", "b"], &[]))),
+            (
+                "img".to_string(),
+                Value::Image(Arc::new(vec![0u8; 7].into())),
+            ),
+        ]
+        .into(),
+    };
+    let s = run_with_timeout(
+        set,
+        &plan,
+        futures::stream::iter([page]),
+        &ServiceMap::default(),
+        Arc::new(Events::default()),
+        &keep,
+        Duration::from_secs(10),
+    )
+    .await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    assert_eq!(texts(&keep.0.lock().unwrap()[0].1["a.page"]), ["a7", "b7"]);
 }

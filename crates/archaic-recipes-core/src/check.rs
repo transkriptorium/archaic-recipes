@@ -119,17 +119,20 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
             why,
         };
         if n.each.is_some() {
-            let pool_in = n.inputs.len() == 1
-                && n.inputs
-                    .get("page")
-                    .and_then(|w| resolve(r, &w.from))
-                    .is_some_and(|(t, _)| t == PortType::Pool);
+            // the pool the units are cut from is the one input of type pool, and it is `page`; any others are shared with every unit
+            let pools: Vec<&String> = n
+                .inputs
+                .iter()
+                .filter(|(_, w)| resolve(r, &w.from).is_some_and(|(t, _)| t == PortType::Pool))
+                .map(|(p, _)| p)
+                .collect();
+            let pool_in = pools == ["page"];
             if !matches!(n.kind, NodeKind::Transform { .. })
                 || !pool_in
                 || n.outputs != BTreeMap::from([("page".to_string(), PortType::Pool)])
             {
                 errs.push(per_unit(
-                    "an `each` node is a transform with one input `page: pool` and one output `page: pool`",
+                    "an `each` node is a transform with one input `page: pool`, plus any others shared with every unit, and one output `page: pool`",
                 ));
             }
         } else if n.select.is_some() {

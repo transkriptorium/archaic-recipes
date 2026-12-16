@@ -1,6 +1,6 @@
 use crate::pool::{AnyPool, LineId, RegionId, UnitNotes, window};
 use crate::service::{self, ServiceMap};
-use crate::transform::{self, UnitId, UnitOut};
+use crate::transform::{self, Ports, UnitId, UnitOut};
 use crate::usage::{Kind, Outcome, UsageEvent, UsageSink};
 use crate::value::Value;
 use archaic_recipes_core::{Each, Node, NodeKind, Plan};
@@ -224,6 +224,8 @@ enum Event {
 struct UnitRun {
     /// The complete pool its results go on: its input, or the root of the `each: line` node it streams from.
     root: Arc<dyn AnyPool>,
+    /// The node's other inputs, shared read-only by every unit.
+    extra: Arc<Ports>,
     /// The `each: line` node it reads, if it reads one: its units see that node's results on their window only.
     from: Option<usize>,
     /// Units not started yet, in page order.
@@ -243,13 +245,18 @@ struct UnitRun {
 
 impl UnitRun {
     /// `input` is the complete input pool, or the `each: line` node streamed from.
-    fn new(n: &Node, input: Result<Arc<dyn AnyPool>, (usize, &UnitRun)>) -> Result<Self, String> {
+    fn new(
+        n: &Node,
+        input: Result<Arc<dyn AnyPool>, (usize, &UnitRun)>,
+        extra: Ports,
+    ) -> Result<Self, String> {
         let (root, from) = match input {
             Ok(p) => (p, None),
             Err((i, u)) => (u.root.clone(), Some(i)),
         };
         let mut run = UnitRun {
             root: root.clone(),
+            extra: Arc::new(extra),
             from,
             todo: vec![],
             passing: vec![],
@@ -365,6 +372,16 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                 }
                 if n.each.is_some() {
                     let from = &n.inputs["page"].from;
+                    // the other inputs are shared with every unit, so they must exist first
+                    let mut extra = Ports::new();
+                    for (p, w) in n.inputs.iter().filter(|(p, _)| *p != "page") {
+                        if let Some(v) = vals.get(&w.from) {
+                            extra.insert(p.clone(), v.clone());
+                        }
+                    }
+                    if extra.len() + 1 != n.inputs.len() {
+                        continue;
+                    }
                     // reading an `each: line` node always goes through its units, finished or not, so a unit's view never depends on timing
                     let producer = (n.each == Some(Each::Line))
                         .then(|| {
@@ -385,7 +402,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                     };
                     started[i] = true;
                     changed = true;
-                    match UnitRun::new(n, input) {
+                    match UnitRun::new(n, input, extra) {
                         Ok(u) => {
                             units.insert(i, u);
                         }
@@ -456,6 +473,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                             _ => vec![],
                         };
                         let root = u.root.clone();
+                        let extra = u.extra.clone();
                         let NodeKind::Transform { name } = &n.kind else {
                             unreachable!("the checker allows `each` on transforms only")
                         };
@@ -481,6 +499,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                                             name.clone(),
                                             view,
                                             id.clone(),
+                                            extra,
                                             n.params.clone(),
                                             cx.deps(name, page_id),
                                         )
