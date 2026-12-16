@@ -16,4 +16,4 @@ pub use exec::{DirWriter, OutputWriter, PageInput, RunSummary, run, run_with_tim
 pub use service::{Lease, Pool, ServiceMap};
 pub use transform::{NoTransforms, TransformSet};
 pub use usage::{JsonlSink, StatsSink, UsageEvent, UsageSink};
-pub use value::Value;
+pub use value::{Doc, Value};

@@ -303,3 +303,23 @@ fn an_optional_port_must_be_an_output_of_the_node() {
         }]
     );
 }
+
+#[test]
+fn alto_type_is_an_alias_of_doc() {
+    let mut c = cat();
+    c.transforms.get_mut("test.merge").unwrap().outputs =
+        [("alto".to_string(), PortType::Doc)].into();
+    let r = Recipe::from_yaml(OK).unwrap();
+    assert!(check(&r, &c).is_ok());
+    assert!(
+        check(
+            &Recipe::from_yaml(&OK.replace("type: alto", "type: doc")).unwrap(),
+            &cat()
+        )
+        .is_ok()
+    );
+    // an old recipe still lists its port as `alto`; a new one as `doc`
+    assert_eq!(serde_json::to_value(r.outputs[0].ty).unwrap(), "alto");
+    assert_eq!(serde_json::to_value(PortType::Doc).unwrap(), "doc");
+    assert_ne!(PortType::Doc, PortType::Text);
+}

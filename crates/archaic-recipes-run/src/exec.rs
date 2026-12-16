@@ -48,7 +48,7 @@ impl DirWriter {
         for (wire, v) in outputs {
             let (ext, body): (_, Bytes) = match v {
                 Value::Image(b) => ("bin", (**b).clone()),
-                Value::Alto(s) => ("xml", s.as_bytes().to_vec().into()),
+                Value::Alto(_) | Value::Doc(_) => ("xml", v.alto_xml().unwrap_or_default().into()),
                 Value::Text(s) => ("txt", s.as_bytes().to_vec().into()),
                 Value::Layout(_) | Value::Json(_) | Value::PeroResult(_) => {
                     ("json", serde_json::to_vec(&v.to_json())?.into())

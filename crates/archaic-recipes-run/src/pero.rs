@@ -1,6 +1,6 @@
 //! The PERO result as typed data: the compact v2 page (`docs/PERO_V2.md`), its conversion from the v1 shape (the whole PERO ALTO plus `raw` and `ids`),
 //! and the ALTO v2 tree PERO's own writer produced, rebuilt from it.
-use crate::tree::{El, parse};
+use crate::tree::{AltoTree as El, parse};
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value as Json};
 use std::collections::BTreeMap;

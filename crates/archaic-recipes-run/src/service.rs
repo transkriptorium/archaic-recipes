@@ -132,7 +132,8 @@ pub struct Reply {
 
 fn text_of(v: &Value) -> Option<String> {
     Some(match v {
-        Value::Alto(s) | Value::Text(s) => s.to_string(),
+        Value::Text(s) => s.to_string(),
+        Value::Alto(_) | Value::Doc(_) => v.alto_xml()?,
         Value::Layout(_) | Value::PeroResult(_) | Value::Json(_) => v.to_json()?.to_string(),
         Value::Image(_) => return None,
     })
@@ -145,7 +146,7 @@ fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
             .ok_or("expected a string")
     };
     Ok(match ty {
-        PortType::Alto => Value::Alto(s()?),
+        PortType::Alto | PortType::Doc => Value::Alto(s()?),
         PortType::Text => Value::Text(s()?),
         PortType::Json => Value::Json(Arc::new(j.clone())),
         PortType::PeroResult => Value::PeroResult(Arc::new(j.clone())),

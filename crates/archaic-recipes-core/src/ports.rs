@@ -1,15 +1,33 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PortType {
     Image,
     Layout,
     PeroResult,
+    /// The old name of `Doc`: equal to it, kept so a recipe declaring `alto` lists as `alto`.
     Alto,
+    /// A page document.
+    Doc,
     Json,
     Text,
+}
+
+impl PortType {
+    fn canonical(self) -> Self {
+        match self {
+            Self::Alto => Self::Doc,
+            t => t,
+        }
+    }
+}
+
+impl PartialEq for PortType {
+    fn eq(&self, other: &Self) -> bool {
+        std::mem::discriminant(&self.canonical()) == std::mem::discriminant(&other.canonical())
+    }
 }
 
 /// Port names to types, as a service or transform declares them.
