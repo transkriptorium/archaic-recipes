@@ -34,6 +34,9 @@ pub struct Engine {
     pub version: String,
     pub model: String,
     pub processed_at: String,
+    /// The character LM the line texts were decoded with (`ctc_lm`, set by `pero.lm`); the ALTO header names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lm: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,6 +53,16 @@ pub struct Word {
     /// Where the ALTO `SP` after this word starts (its right edge rounded from the unrounded box, which can differ by one pixel from `x + w`). Absent: `x + w`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x_end: Option<i64>,
+    /// Other readings of the word, written as its ALTO `ALTERNATIVE`s (`ctc_lm` gives the LM beam's runners-up).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<Alternative>,
+}
+
+/// One `ALTERNATIVE`: its text and its `PURPOSE` (`<source> WC=<x>`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Alternative {
+    pub text: String,
+    pub purpose: String,
 }
 
 /// PERO's CTC recognition matrix for one line, pruned (opt-in: request header `X-Logits: true`; see `docs/PERO_V2.md`). The numbers are not in the JSON: the reply
@@ -271,6 +284,7 @@ impl PeroPage {
                                 wc: wc.ok_or("bad WC")?,
                                 chars: vec![],
                                 x_end: None,
+                                alternatives: vec![],
                             });
                         }
                         "SP" => {
@@ -326,6 +340,7 @@ impl PeroPage {
                 version: text("softwareVersion"),
                 model: String::new(),
                 processed_at: text("processingDateTime"),
+                lm: None,
             },
             print_space: rect(&ps)?,
             alphabet: vec![],
@@ -505,7 +520,7 @@ pub fn pero_to_tree(p: &PeroPage) -> El {
                     clamp_box(&mut sp, w, h);
                     tl.kids.push(sp);
                 }
-                tl.kids.push(el(
+                let mut s = el(
                     "String",
                     &[
                         ("CONTENT", wd.text.clone()),
@@ -515,7 +530,13 @@ pub fn pero_to_tree(p: &PeroPage) -> El {
                         ("HPOS", wd.x.to_string()),
                         ("WC", wc_text(&wd.wc)),
                     ],
-                ));
+                );
+                for a in &wd.alternatives {
+                    let mut alt = el("ALTERNATIVE", &[("PURPOSE", a.purpose.clone())]);
+                    alt.text = a.text.clone();
+                    s.kids.push(alt);
+                }
+                tl.kids.push(s);
             }
             clamp_box(&mut tl, w, h);
             block.kids.push(tl);
@@ -539,7 +560,16 @@ pub fn pero_to_tree(p: &PeroPage) -> El {
     let mut ocr = el("OCRProcessing", &[("ID", "IdOcr".into())]);
     ocr.kids = vec![with(
         El::new("ocrProcessingStep"),
-        vec![leaf("processingDateTime", &e.processed_at), software],
+        [leaf("processingDateTime", &e.processed_at)]
+            .into_iter()
+            .chain(e.lm.as_ref().map(|lm| {
+                leaf(
+                    "processingStepSettings",
+                    &format!("line text: CTC prefix beam search on the recognition matrix with the character LM {lm}"),
+                )
+            }))
+            .chain([software])
+            .collect(),
     )];
     let description = with(
         El::new("Description"),

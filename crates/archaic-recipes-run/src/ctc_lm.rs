@@ -2,28 +2,91 @@
 //! decoder the fast tier was measured with (same arithmetic in f32 natural log, same hash map, so ties break the same way). `relabel`
 //! puts the decoded text on every line of a PERO result, its words cut from the CTC alignment of that text (`align`).
 use crate::align::{self, FLOOR, Matrix};
-use crate::pero::{self, Line, PeroPage, Word};
+use crate::pero::{self, Alternative, Line, PeroPage, Word};
 use rustc_hash::FxHashMap;
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 const NEG_INF: f32 = f32::NEG_INFINITY;
 const LN10: f32 = std::f32::consts::LN_10;
 /// LM id of a token the LM does not know.
 const UNK: u32 = u32::MAX;
+/// LM "id" of a class the LM lacks but must not penalise: no LM cost, the context unchanged.
+const NEUTRAL: u32 = u32::MAX - 1;
 /// How a space is written in the LM's text (the PyLaia/Kaldi convention).
 pub const SPACE: &str = "<space>";
 
+/// N-gram keys: the ids packed a byte each (id + 1) into a u64 while every id is below 255 and no n-gram is longer than 8, else a vector per key
+/// (a char LM's vocabulary is usually small, and a `Vec` key costs a heap block per n-gram).
+enum Grams {
+    Packed(FxHashMap<u64, f32>),
+    Wide(FxHashMap<Vec<u32>, f32>),
+}
+
+fn pack(g: &[u32]) -> Option<u64> {
+    if g.len() > 8 {
+        return None;
+    }
+    g.iter()
+        .try_fold(0u64, |k, &i| (i < 255).then(|| k << 8 | (u64::from(i) + 1)))
+}
+
+fn unpack(mut k: u64) -> Vec<u32> {
+    let mut g = vec![];
+    while k > 0 {
+        g.push((k & 0xff) as u32 - 1);
+        k >>= 8;
+    }
+    g.reverse();
+    g
+}
+
+impl Grams {
+    fn get(&self, g: &[u32]) -> Option<f32> {
+        match self {
+            Grams::Packed(m) => m.get(&pack(g)?).copied(),
+            Grams::Wide(m) => m.get(g).copied(),
+        }
+    }
+
+    fn insert(&mut self, g: Vec<u32>, v: f32) {
+        if let Grams::Packed(m) = self {
+            match pack(&g) {
+                Some(k) => {
+                    m.insert(k, v);
+                    return;
+                }
+                // the first id or n-gram that does not fit: every key becomes a vector
+                None => *self = Grams::Wide(m.drain().map(|(k, v)| (unpack(k), v)).collect()),
+            }
+        }
+        if let Grams::Wide(m) = self {
+            m.insert(g, v);
+        }
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        match self {
+            Grams::Packed(m) => m.len(),
+            Grams::Wide(m) => m.len(),
+        }
+    }
+}
+
 /// Back-off n-gram LM read from ARPA text (any order); scores are natural-log probabilities.
 pub struct ArpaLm {
+    name: String,
     vocab: FxHashMap<String, u32>,
-    prob: FxHashMap<Vec<u32>, f32>, // log10
-    bow: FxHashMap<Vec<u32>, f32>,  // log10
+    prob: Grams, // log10
+    bow: Grams,  // log10
     order: usize,
     unk_logp: f32,
+    /// The classes it lacks are logged once.
+    warned: Once,
 }
 
 impl ArpaLm {
@@ -42,11 +105,14 @@ impl ArpaLm {
         }
     }
 
-    /// ARPA text from any reader (`name` is for the error messages).
+    /// ARPA text from any reader (`name` is for the messages).
     pub fn from_reader(r: impl BufRead, name: &str) -> Result<Self, String> {
         let bad = |what: &str, line: &str| format!("{name}: bad {what}: {line}");
         let mut vocab: FxHashMap<String, u32> = FxHashMap::default();
-        let (mut prob, mut bow) = (FxHashMap::default(), FxHashMap::default());
+        let (mut prob, mut bow) = (
+            Grams::Packed(FxHashMap::default()),
+            Grams::Packed(FxHashMap::default()),
+        );
         let (mut n, mut order) = (0usize, 0usize);
         for line in r.lines() {
             let line = line.map_err(|e| format!("{name}: {e}"))?;
@@ -88,14 +154,16 @@ impl ArpaLm {
         }
         let unk_logp = vocab
             .get("<unk>")
-            .and_then(|&u| prob.get(&vec![u]).copied())
+            .and_then(|&u| prob.get(&[u]))
             .unwrap_or(-99.0);
         Ok(ArpaLm {
+            name: name.into(),
             vocab,
             prob,
             bow,
             order,
             unk_logp,
+            warned: Once::new(),
         })
     }
 
@@ -117,7 +185,7 @@ impl ArpaLm {
             if h.is_empty() {
                 return LN10 * (back + self.unk_logp);
             }
-            back += self.bow.get(h).copied().unwrap_or(0.0);
+            back += self.bow.get(h).unwrap_or(0.0);
             h = &h[1..];
         }
     }
@@ -179,10 +247,42 @@ pub struct Fusion<'a> {
 }
 
 impl<'a> Fusion<'a> {
-    /// `symbols[c]` is class `c`'s token as the LM writes it (the space as [`SPACE`]).
-    pub fn new(lm: &'a ArpaLm, symbols: &[&str]) -> Self {
-        let sym2lm = symbols.iter().map(|w| lm.id(w).unwrap_or(UNK)).collect();
+    /// `symbols[c]` is class `c`'s token as the LM writes it (the space as [`SPACE`]); `blank` is never scored. A class the LM lacks is scored as
+    /// `<unk>`, except one in `neutral`, which costs nothing and leaves the context as it was (a sign the LM text never had, such as `¬`, is then
+    /// not banned). The classes the LM lacks are logged once per LM.
+    pub fn new(lm: &'a ArpaLm, symbols: &[&str], blank: usize, neutral: &[&str]) -> Self {
+        let mut missing = vec![];
+        let sym2lm = symbols
+            .iter()
+            .enumerate()
+            .map(|(c, w)| match lm.id(w) {
+                Some(id) => id,
+                None if c == blank => UNK,
+                None => {
+                    missing.push(*w);
+                    if neutral.contains(w) { NEUTRAL } else { UNK }
+                }
+            })
+            .collect();
+        if !missing.is_empty() {
+            lm.warned.call_once(|| {
+                eprintln!(
+                    "warning: the char LM {} lacks {} classes, scored as <unk> except the neutral ones {:?}: {missing:?}",
+                    lm.name,
+                    missing.len(),
+                    neutral
+                )
+            });
+        }
         Fusion { lm, sym2lm }
+    }
+
+    /// The LM context and log-probability after class `k`.
+    fn step(&self, state: &[u32], k: usize) -> (Vec<u32>, f32) {
+        match self.sym2lm[k] {
+            NEUTRAL => (state.to_vec(), 0.0),
+            w => (self.lm.push(state, w), self.lm.score(state, w)),
+        }
     }
 }
 
@@ -203,14 +303,15 @@ fn lse(a: f32, b: f32) -> f32 {
     a.max(b) + (-(a - b).abs()).exp().ln_1p()
 }
 
-/// The best labelling (class ids, blanks and repeats removed) of a dense `frames x c` matrix of natural-log posteriors, row-major.
+/// The final beam (class ids, blanks and repeats removed, with its total score), best first, of a dense `frames x c` matrix of natural-log
+/// posteriors, row-major: at most `p.beam` labellings.
 pub fn beam_search(
     lp: &[f32],
     c: usize,
     blank: usize,
     p: Beam,
     fusion: Option<&Fusion>,
-) -> Vec<u32> {
+) -> Vec<(Vec<u32>, f32)> {
     let alpha = if fusion.is_some() { p.alpha } else { 0.0 };
     let ids = |w: &str| fusion.map_or(UNK, |f| f.lm.id(w).unwrap_or(UNK));
     let (bos, eos) = (ids("<s>"), ids("</s>"));
@@ -254,11 +355,8 @@ pub fn beam_search(
                     None => {
                         let (lm_state, lm_score) = match fusion {
                             Some(f) => {
-                                let w = f.sym2lm[k];
-                                (
-                                    f.lm.push(&b.lm_state, w),
-                                    b.lm_score + f.lm.score(&b.lm_state, w),
-                                )
+                                let (st, sc) = f.step(&b.lm_state, k);
+                                (st, b.lm_score + sc)
                             }
                             None => (vec![], 0.0),
                         };
@@ -293,7 +391,7 @@ pub fn beam_search(
         })
         .collect();
     out.sort_by(|a, b| b.1.total_cmp(&a.1));
-    out.into_iter().next().map(|h| h.0).unwrap_or_default()
+    out
 }
 
 /// One line's pruned matrix as dense natural-log rows (a class outside a frame's top k at `-FLOOR`), cut to the frames from the first to the last
@@ -320,8 +418,9 @@ pub fn dense_rows(m: &Matrix, classes: usize, blank: usize) -> Option<Vec<f32>> 
     Some(d[lo * classes..hi * classes].to_vec())
 }
 
-/// The words of `text` cut from its CTC alignment on the line's matrix: a word's box spans the page x of its frames (`align::spans`) and the line's
-/// height, its WC the mean of its characters' PERO confidences. `None` when the text does not fit the frames.
+/// The words of `text` (split at `' '`) cut from its CTC alignment on the line's matrix: a word's box spans the page x of its frames
+/// (`align::spans`) and the line's height; `chars` holds PERO's confidence per character. WC is left at 0 for the caller. `None` when the text
+/// does not fit the frames.
 fn words(
     m: &Matrix,
     l: &Line,
@@ -353,26 +452,100 @@ fn words(
                 .map(|&x| i64::from(x))
         };
         let (x0, x1) = (xs().min()?, xs().max()?);
-        let wc = conf[a..b].iter().sum::<f64>() / (b - a) as f64;
         out.push(Word {
             text: chars[a..b].iter().collect(),
             x: x0,
             y: l.bbox.y,
             w: (x1 - x0).max(1),
             h: l.bbox.h,
-            wc: serde_json::Number::from_f64((wc * 1e4).round() / 1e4)?,
+            wc: 0.into(),
             chars: conf[a..b].to_vec(),
             x_end: None,
+            alternatives: vec![],
         });
         a = b;
     }
     Some(out)
 }
 
-/// Every line of a PERO v2 result (read with its blob) that has a matrix gets the LM decode as its text, its words cut from the alignment of that
-/// text, its `char_conf` emptied (it was PERO's text's). A line whose decode is PERO's own text, or does not fit the frames, is left as
-/// it is. A result without a matrix is left as it is (stats `no_matrix` say why).
-pub fn relabel(pero: &mut Json, lm: &ArpaLm, p: Beam) -> Result<Json, String> {
+fn split(t: &str) -> Vec<&str> {
+    t.split(' ').filter(|w| !w.is_empty()).collect()
+}
+
+/// For each word of `best`, the index of the word of `other` a word-level edit-distance alignment puts on it (a match or a substitution), if any.
+fn align_words(best: &[&str], other: &[&str]) -> Vec<Option<usize>> {
+    let (n, m) = (best.len(), other.len());
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    d[0] = (0..=m).collect();
+    for i in 1..=n {
+        for j in 1..=m {
+            let sub = d[i - 1][j - 1] + usize::from(best[i - 1] != other[j - 1]);
+            d[i][j] = sub.min(d[i - 1][j] + 1).min(d[i][j - 1] + 1);
+        }
+    }
+    let mut out = vec![None; n];
+    let (mut i, mut j) = (n, m);
+    while i > 0 {
+        if j > 0 && d[i][j] == d[i - 1][j - 1] + usize::from(best[i - 1] != other[j - 1]) {
+            out[i - 1] = Some(j - 1);
+            (i, j) = (i - 1, j - 1);
+        } else if d[i][j] == d[i - 1][j] + 1 {
+            i -= 1;
+        } else {
+            j -= 1;
+        }
+    }
+    out
+}
+
+/// Per word of the best hypothesis: its WC, the summed posterior of the hypotheses that have that word at its place, and the other words
+/// hypotheses put there with their summed posteriors, likeliest first. `texts` are the beam's labellings, best first, `post` their posteriors.
+pub fn word_posteriors(texts: &[String], post: &[f64]) -> Vec<(f64, Vec<(String, f64)>)> {
+    let best = split(&texts[0]);
+    let mut out: Vec<(f64, Vec<(String, f64)>)> = vec![(0.0, vec![]); best.len()];
+    for (t, &p) in texts.iter().zip(post) {
+        let other = split(t);
+        for (i, j) in align_words(&best, &other).into_iter().enumerate() {
+            let Some(j) = j else { continue };
+            let o = &mut out[i];
+            if other[j] == best[i] {
+                o.0 += p;
+            } else if let Some(a) = o.1.iter_mut().find(|a| a.0 == other[j]) {
+                a.1 += p;
+            } else {
+                o.1.push((other[j].to_string(), p));
+            }
+        }
+    }
+    for o in &mut out {
+        o.1.sort_by(|a, b| b.1.total_cmp(&a.1));
+    }
+    out
+}
+
+fn wc4(v: f64) -> f64 {
+    (v * 1e4).round() / 1e4
+}
+
+/// Every line of a PERO v2 result (read with its blob) that has a matrix gets the LM decode as its text. The words are cut from the alignment of
+/// that text (PERO's own words when the text is PERO's, word for word), each word's WC is its posterior over the final beam (the beam's scores
+/// softmaxed, summed over the hypotheses with the same word at that place, so never 0), and the other words of the beam at that place become
+/// its alternatives (`lm WC=<x>`, rounded to 4 decimals, those that round to 0 dropped). A changed line's `char_conf` is emptied (it was PERO's
+/// text's); an empty decode empties the line (the merge then drops it). A line whose decode does not fit the frames is left as it is. A result
+/// without a matrix is left as it is (stats `no_matrix` say why).
+///
+/// `map` turns a PERO class into the LM's token (identity for the classes it does not name; the space is [`SPACE`] unless mapped); `neutral`
+/// lists tokens the LM may lack without being banned (`Fusion::new`).
+pub fn relabel(
+    pero: &mut Json,
+    lm: &ArpaLm,
+    p: Beam,
+    map: &HashMap<String, String>,
+    neutral: &[&str],
+) -> Result<Json, String> {
     let page = PeroPage::from_value(pero)?;
     let blob = pero::blob(pero)?;
     if page.alphabet.is_empty() || blob.is_empty() {
@@ -386,9 +559,13 @@ pub fn relabel(pero: &mut Json, lm: &ArpaLm, p: Beam) -> Result<Json, String> {
     let symbols: Vec<&str> = page
         .alphabet
         .iter()
-        .map(|s| if s == " " { SPACE } else { s.as_str() })
+        .map(|s| match map.get(s) {
+            Some(m) => m.as_str(),
+            None if s == " " => SPACE,
+            None => s.as_str(),
+        })
         .collect();
-    let fusion = Fusion::new(lm, &symbols);
+    let fusion = Fusion::new(lm, &symbols, blank, neutral);
     let alphabet: HashMap<char, u16> = page.alphabet[..blank]
         .iter()
         .enumerate()
@@ -412,27 +589,53 @@ pub fn relabel(pero: &mut Json, lm: &ArpaLm, p: Beam) -> Result<Json, String> {
             let Some(rows) = dense_rows(&m, classes, blank) else {
                 continue;
             };
-            let text: String = beam_search(&rows, classes, blank, p, Some(&fusion))
-                .into_iter()
-                .map(|c| page.alphabet[c as usize].as_str())
+            let hyps = beam_search(&rows, classes, blank, p, Some(&fusion));
+            let texts: Vec<String> = hyps
+                .iter()
+                .map(|(q, _)| {
+                    q.iter()
+                        .map(|&c| page.alphabet[c as usize].as_str())
+                        .collect()
+                })
                 .collect();
-            if text == l.text {
-                continue;
-            }
-            // an empty decode empties the line (the merge then drops it)
-            let ws = match text.trim().is_empty() {
-                true => Some(vec![]),
-                false => words(&m, l, &text, &alphabet, classes),
+            let top = hyps[0].1;
+            let e: Vec<f64> = hyps.iter().map(|h| f64::from(h.1 - top).exp()).collect();
+            let post: Vec<f64> = e.iter().map(|x| x / e.iter().sum::<f64>()).collect();
+            let text = &texts[0];
+            let best = split(text);
+            let same = text == &l.text;
+            let ws = if same
+                && l.words.len() == best.len()
+                && l.words.iter().zip(&best).all(|(w, b)| w.text == *b)
+            {
+                Some(l.words.clone())
+            } else if best.is_empty() {
+                Some(vec![])
+            } else {
+                words(&m, l, text, &alphabet, classes)
             };
-            let Some(ws) = ws else {
+            let Some(mut ws) = ws else {
                 unaligned += 1;
                 continue;
             };
+            for (w, (wc, alts)) in ws.iter_mut().zip(word_posteriors(&texts, &post)) {
+                w.wc = serde_json::Number::from_f64(wc4(wc)).ok_or("WC is not finite")?;
+                w.alternatives = alts
+                    .into_iter()
+                    .filter(|a| wc4(a.1) > 0.0)
+                    .map(|(text, v)| Alternative {
+                        text,
+                        purpose: format!("lm WC={:.4}", wc4(v)),
+                    })
+                    .collect();
+            }
             let at = &mut pero["regions"][ri]["lines"][li];
-            at["text"] = text.into();
             at["words"] = serde_json::to_value(ws).map_err(|e| e.to_string())?;
-            at["char_conf"] = json!([]);
-            changed += 1;
+            if !same {
+                at["text"] = text.as_str().into();
+                at["char_conf"] = json!([]);
+                changed += 1;
+            }
         }
     }
     Ok(json!({"lines": lines, "changed": changed, "unaligned": unaligned}))
@@ -455,7 +658,7 @@ mod tests {
     fn without_an_lm_a_peaked_matrix_decodes_as_its_best_path() {
         // classes: blank 0, a 1, b 2
         let m = peaked(&[1, 1, 0, 1, 2], 3);
-        assert_eq!(beam_search(&m, 3, 0, Beam::default(), None), [1, 1, 2]);
+        assert_eq!(beam_search(&m, 3, 0, Beam::default(), None)[0].0, [1, 1, 2]);
     }
 
     #[test]
@@ -480,12 +683,68 @@ mod tests {
         let (h, l) = (0.49f32.ln(), 0.02f32.ln());
         let rows = [[0.98f32.ln(), l, l], [l, l, 0.98f32.ln()], [h, h, l]].concat();
         let lm = ArpaLm::from_reader(ARPA.as_bytes(), "t").unwrap();
-        let f = Fusion::new(&lm, &["a", "b", "<blank>"]);
+        let f = Fusion::new(&lm, &["a", "b", "<blank>"], 2, &[]);
         let p = Beam {
             beta: 0.0,
             ..Beam::default()
         };
-        assert_eq!(beam_search(&rows, 3, 2, p, Some(&f)), [0, 1]);
+        let hyps = beam_search(&rows, 3, 2, p, Some(&f));
+        assert_eq!(hyps[0].0, [0, 1]);
+        assert!(hyps.len() > 1 && hyps.windows(2).all(|w| w[0].1 >= w[1].1));
+    }
+
+    #[test]
+    fn a_neutral_sign_the_lm_lacks_is_not_banned() {
+        // classes: a 0, ¬ 1, blank 2; the LM has no `¬`: as <unk> it costs ln 10^-99 and the beam drops it, neutral it costs nothing
+        let (h, l) = (0.9f32.ln(), 0.05f32.ln());
+        let rows = [[h, l, l], [l, l, h], [l, h, l]].concat();
+        let lm = ArpaLm::from_reader(ARPA.as_bytes(), "t").unwrap();
+        let syms = ["a", "¬", "<blank>"];
+        let decode = |neutral: &[&str]| {
+            let f = Fusion::new(&lm, &syms, 2, neutral);
+            beam_search(&rows, 3, 2, Beam::default(), Some(&f))[0]
+                .0
+                .clone()
+        };
+        assert_eq!(decode(&["¬"]), [0, 1]);
+        assert!(!decode(&[]).contains(&1));
+    }
+
+    #[test]
+    fn word_posteriors_sum_the_hypotheses_that_agree_at_each_place() {
+        let texts = ["ab cd", "ab ce", "xb cd", "ab zz cd"].map(String::from);
+        let got = word_posteriors(&texts, &[0.4, 0.3, 0.2, 0.1]);
+        // the inserted `zz` lines up with no word of the best; `ab` and `cd` still count it
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(close(got[0].0, 0.8) && close(got[1].0, 0.7), "{got:?}");
+        assert_eq!(got[0].1.len(), 1);
+        assert_eq!(got[0].1[0].0, "xb");
+        assert!(close(got[0].1[0].1, 0.2));
+        assert_eq!(got[1].1[0].0, "ce");
+        assert_eq!(
+            align_words(&["a", "b"], &["a", "x", "b"]),
+            [Some(0), Some(2)]
+        );
+        assert_eq!(align_words(&["a", "b"], &["b"]), [None, Some(0)]);
+    }
+
+    #[test]
+    fn keys_pack_into_a_u64_until_a_word_does_not_fit() {
+        let lm = ArpaLm::from_reader(ARPA.as_bytes(), "t").unwrap();
+        assert!(matches!(lm.prob, Grams::Packed(_)));
+        assert_eq!(unpack(pack(&[0, 7, 254]).unwrap()), [0, 7, 254]);
+        assert_eq!(pack(&[255]), None);
+        // 300 unigrams: the table turns into vectors and scores the same
+        let mut big = String::from("\\data\\\n\n\\1-grams:\n");
+        for i in 0..300 {
+            big += &format!("-2.5\tw{i}\t-0.1\n");
+        }
+        big += "\n\\2-grams:\n-0.2\tw299 w0\n\n\\end\\\n";
+        let lm = ArpaLm::from_reader(big.as_bytes(), "big").unwrap();
+        assert!(matches!(lm.prob, Grams::Wide(_)));
+        let (a, b) = (lm.id("w299").unwrap(), lm.id("w0").unwrap());
+        assert!((lm.score(&[a], b) - LN10 * -0.2).abs() < 1e-6);
+        assert!((lm.score(&[b], a) - LN10 * (-0.1 - 2.5)).abs() < 1e-6);
     }
 
     #[test]

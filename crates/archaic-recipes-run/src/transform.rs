@@ -4,7 +4,7 @@ use crate::value::Value;
 use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_core::TransformSig;
 use archaic_recipes_core::chat::{ChatClient, ChatReply, ChatRequest};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -166,13 +166,25 @@ fn pero_to_doc(ins: &Ports, params: &serde_json::Value) -> Result<Applied, Strin
 }
 
 /// `pero.lm`, the public line decoder: every line of a PERO v2 result with a matrix gets the text of a CTC beam search with the character LM
-/// `params.name` (`ctc_lm::relabel`), read from `$CHAR_LM_DIR/<name>.arpa.gz` or `.arpa` once per process.
+/// `params.name` (`ctc_lm::relabel`), read from `$CHAR_LM_DIR/<name>.arpa.gz` or `.arpa` once per process. Optional: `map` (an object, PERO class
+/// to LM token, for an LM written with other characters) and `neutral` (a list of tokens the LM may lack without being banned).
 fn pero_lm(ins: &Ports, params: &serde_json::Value) -> Result<Applied, String> {
-    let name = params
-        .get("name")
-        .and_then(|v| v.as_str())
-        .filter(|_| params.as_object().is_some_and(|m| m.len() == 1))
-        .ok_or("pero.lm takes one param, `name` (a string)")?;
+    let bad = "pero.lm takes `name` (a string), `map` (an object of strings) and `neutral` (a list of strings)";
+    let m = params.as_object().ok_or(bad)?;
+    if m.keys()
+        .any(|k| !["name", "map", "neutral"].contains(&k.as_str()))
+    {
+        return Err(bad.into());
+    }
+    let name = m.get("name").and_then(|v| v.as_str()).ok_or(bad)?;
+    let map: HashMap<String, String> = match m.get("map") {
+        None => HashMap::new(),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad)?,
+    };
+    let neutral: Vec<String> = match m.get("neutral") {
+        None => vec![],
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad)?,
+    };
     // the name becomes a file name: no path in it
     if name.is_empty()
         || name.starts_with('.')
@@ -199,7 +211,18 @@ fn pero_lm(ins: &Ports, params: &serde_json::Value) -> Result<Applied, String> {
         return Err("input `pero` is not a PERO result".into());
     };
     let mut pero = (**pero).clone();
-    let stats = crate::ctc_lm::relabel(&mut pero, &lm, crate::ctc_lm::Beam::default())?;
+    let neutral: Vec<&str> = neutral.iter().map(String::as_str).collect();
+    let stats = crate::ctc_lm::relabel(
+        &mut pero,
+        &lm,
+        crate::ctc_lm::Beam::default(),
+        &map,
+        &neutral,
+    )?;
+    if stats.get("no_matrix").is_none() {
+        // the ALTO header names the LM
+        pero["engine"]["lm"] = name.into();
+    }
     Ok((
         BTreeMap::from([("pero".to_string(), Value::PeroResult(Arc::new(pero)))]),
         None,
