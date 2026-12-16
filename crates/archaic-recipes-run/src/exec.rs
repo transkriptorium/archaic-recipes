@@ -53,6 +53,12 @@ impl DirWriter {
                 Value::Layout(_) | Value::Json(_) | Value::PeroResult(_) => {
                     ("json", serde_json::to_vec(&v.to_json())?.into())
                 }
+                // the checker refuses a pool output; this guards a hand-built plan
+                Value::Pool(_) => {
+                    return Err(std::io::Error::other(
+                        "pool is an internal wire, not an output",
+                    ));
+                }
             };
             std::fs::write(self.0.join(format!("{page_id}.{wire}.{ext}")), body)?;
         }

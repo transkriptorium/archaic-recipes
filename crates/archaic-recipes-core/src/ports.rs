@@ -13,6 +13,8 @@ pub enum PortType {
     Doc,
     Json,
     Text,
+    /// A page as a pool of lines, between per-unit nodes; never a recipe output.
+    Pool,
 }
 
 impl PortType {
