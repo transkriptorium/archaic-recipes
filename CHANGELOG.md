@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `archaic_recipes_run::ctc_lm`: CTC prefix beam search with a character n-gram LM fused in (an ARPA file, gzipped or not, read once per process), the same algorithm and arithmetic as the decoder the fast tier was measured with; `relabel` gives every line of a PERO v2 result its decode as text, the words cut from the CTC alignment of that text. The public transform `pero.lm` (`params: {name}`, the LM at `$CHAR_LM_DIR/<name>.arpa.gz` or `.arpa`) runs it on a PERO result.
+- `headers_when` also takes `{if: <condition>, then: "<value>"}`: the value is sent when the condition holds, no header otherwise. `when` also takes `{any: [<condition>, ...]}`.
+
 - PERO v2 service: a line's matrix and word alignment reach PERO's last greedy character when it falls past `logit_coords[1]` (2.5% of lines on a 500-page set, nearly always a final `.`), at most the line's 8 frames of right padding; `fx`/`fy` continue along the baseline. Same file as archaic-deploy's image copy.
 
 - `archaic_recipes_run::align`: CTC forced alignment on the PERO v2 matrix (Viterbi over the blank-interleaved states), PERO's peak frame per character and `get_line_confidence`, equal to pero-ocr 0.7.0 on recorded synthetic cases (`tests/data/align_parity.py`), and full frame spans per character for word boxes that cover their last letter.

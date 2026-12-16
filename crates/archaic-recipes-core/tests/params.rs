@@ -298,6 +298,20 @@ fn a_header_condition_resolves_to_true_or_false() {
 }
 
 #[test]
+fn an_if_then_header_is_sent_only_when_its_condition_holds() {
+    let r = Recipe::from_yaml(&R.replace(
+        "  - {id: last,",
+        "  - {id: svc, service: s, path: /p, headers_when: {X-K: {if: {any: [{eq: [\"${params.mode}\", fancy]}, false]}, then: \"8\"}}, inputs: {image: input.page}, outputs: {alto: alto}}\n  - {id: last,",
+    ))
+    .unwrap();
+    let hdr = |m: &str| {
+        let r = r.resolve(&RunParams::default().set("mode", m)).unwrap();
+        node(&r, "svc").headers.get("X-K").cloned()
+    };
+    assert_eq!((hdr("plain"), hdr("fancy")), (None, Some("8".into())));
+}
+
+#[test]
 fn a_header_set_twice_is_an_error() {
     let r = Recipe::from_yaml(&R.replace(
         "  - {id: last,",

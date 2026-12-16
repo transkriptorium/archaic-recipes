@@ -9,7 +9,7 @@ fn sig(i: &[(&str, PortType)], o: &[(&str, PortType)]) -> ServiceSig {
     }
 }
 
-/// What a recipe may name: the services (`layout`, `pero`), the public `pero.to_doc` and the transforms of the set, with their port types. `check` and `run` type-check against it.
+/// What a recipe may name: the services (`layout`, `pero`), the public `pero.to_doc` and `pero.lm`, and the transforms of the set, with their port types. `check` and `run` type-check against it.
 pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
     use PortType::{Doc, Image, Layout, PeroResult};
     let mut c = Catalogue::default();
@@ -33,6 +33,10 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
         "pero.to_doc".into(),
         sig(&[("pero", PeroResult)], &[("alto", Doc)]),
     );
+    c.transforms.insert(
+        "pero.lm".into(),
+        sig(&[("pero", PeroResult)], &[("pero", PeroResult)]),
+    );
     c
 }
 
@@ -42,7 +46,7 @@ mod tests {
     fn names_the_services_and_the_public_transform() {
         let c = super::catalogue(&crate::transform::NoTransforms);
         assert!(c.services.contains_key("layout") && c.services.contains_key("pero"));
-        assert_eq!(c.transforms.len(), 1);
+        assert_eq!(c.transforms.len(), 2);
         assert!(c.transforms["pero.to_doc"].outputs.contains_key("alto"));
     }
 }
