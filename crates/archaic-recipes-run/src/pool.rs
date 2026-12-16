@@ -380,19 +380,48 @@ pub fn window<'a>(order: &'a [LineId], id: &LineId, radius: usize) -> &'a [LineI
     &order[i.saturating_sub(radius)..order.len().min(i + radius + 1)]
 }
 
+/// A hash of everything `ChatRequest`'s equality compares (texts, roles, image sizes and pixels, `max_tokens`, `regex`): equal requests hash equal.
+fn request_key(r: &ChatRequest) -> u64 {
+    use archaic_recipes_core::chat::{Content, Part};
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    (r.max_tokens, &r.regex, r.messages.len()).hash(&mut h);
+    for m in &r.messages {
+        std::mem::discriminant(&m.role).hash(&mut h);
+        match &m.content {
+            Content::Text(t) => (0u8, t).hash(&mut h),
+            Content::Parts(ps) => {
+                (1u8, ps.len()).hash(&mut h);
+                for p in ps {
+                    match p {
+                        Part::Text(t) => (0u8, t).hash(&mut h),
+                        Part::Image(i) => (1u8, i.dimensions(), i.as_raw()).hash(&mut h),
+                    }
+                }
+            }
+        }
+    }
+    h.finish()
+}
+
 /// A chat client that answers an equal request from the prefetched replies and sends any other to `inner`.
+/// The replies are indexed by a hash of their request; a hit is confirmed by full equality, and among equal requests the first given answers.
 pub struct PrefetchChat<'a> {
     inner: Option<&'a dyn ChatClient>,
-    ready: Vec<&'a Prefetched>,
+    ready: HashMap<u64, Vec<&'a Prefetched>>,
     hits: AtomicU64,
     misses: AtomicU64,
 }
 
 impl<'a> PrefetchChat<'a> {
     pub fn new(inner: Option<&'a dyn ChatClient>, ready: Vec<&'a Prefetched>) -> Self {
+        let mut index: HashMap<u64, Vec<&'a Prefetched>> = HashMap::new();
+        for p in ready {
+            index.entry(request_key(&p.req)).or_default().push(p);
+        }
         PrefetchChat {
             inner,
-            ready,
+            ready: index,
             hits: AtomicU64::new(0),
             misses: AtomicU64::new(0),
         }
@@ -418,7 +447,11 @@ impl ChatClient for PrefetchChat<'_> {
         let mut out: Vec<Option<Result<ChatReply, String>>> = reqs
             .iter()
             .map(|r| {
-                let p = self.ready.iter().find(|p| p.req == *r)?;
+                let p = self
+                    .ready
+                    .get(&request_key(r))?
+                    .iter()
+                    .find(|p| p.req == *r)?;
                 Some(Ok(p.reply.clone()))
             })
             .collect();
@@ -528,6 +561,28 @@ mod tests {
         assert_eq!((pc.hits(), pc.misses()), (1, 5));
         // only the miss reaches the model, with the caller's priority
         assert_eq!(model.0.lock().unwrap().last(), Some(&(1, Some(7))));
+    }
+
+    #[test]
+    fn prefetch_finds_each_request_among_many_and_the_first_of_equal_ones() {
+        let ready: Vec<Prefetched> = (0..300u32)
+            .map(|i| Prefetched {
+                req: req(&format!("line {i}"), (i % 7) as u8, 10, Some("x")),
+                reply: reply(&format!("r{i}")),
+            })
+            .chain([Prefetched {
+                req: req("line 5", 5, 10, Some("x")),
+                reply: reply("second"),
+            }])
+            .collect();
+        let pc = PrefetchChat::new(None, ready.iter().collect());
+        for i in (0..300u32).rev() {
+            let got = pc.chat(&req(&format!("line {i}"), (i % 7) as u8, 10, Some("x")));
+            assert_eq!(got.unwrap().text, format!("r{i}"));
+        }
+        // equal text, another pixel: a miss
+        assert!(pc.chat(&req("line 5", 6, 10, Some("x"))).is_err());
+        assert_eq!((pc.hits(), pc.misses()), (300, 1));
     }
 
     #[test]
