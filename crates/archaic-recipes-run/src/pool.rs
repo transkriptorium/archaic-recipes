@@ -67,39 +67,194 @@ pub struct UnitNotes {
     pub prefetched: Vec<Prefetched>,
 }
 
-/// A page as lines keyed by id plus a shell `S` (the page without its lines). Cloning shares every line, note and the shell.
-#[derive(Debug)]
-pub struct Pool<L, S> {
-    pub shell: Arc<S>,
-    pub lines: HashMap<LineId, Arc<L>>,
-    /// Page line order.
+/// Why a pool cannot be built or changed: a broken invariant, named with its ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PoolError {
+    /// In `order` (or a unit result) but not in `lines`.
+    UnknownLine(LineId),
+    /// In `lines` but not in `order`.
+    LineNotInOrder(LineId),
+    DuplicateInOrder(LineId),
+    /// A `members` key or a unit result for a region the pool does not have.
+    UnknownRegion(RegionId),
+    MemberNotALine {
+        region: RegionId,
+        line: LineId,
+    },
+    LineInTwoRegions {
+        line: LineId,
+        first: RegionId,
+        second: RegionId,
+    },
+    MembersOutOfOrder(RegionId),
+    CellLineUnknown {
+        cell: CellId,
+        line: LineId,
+    },
+    /// A unit result whose line is not the pool's line type.
+    WrongLineType {
+        line: LineId,
+        expected: &'static str,
+    },
+}
+
+impl std::fmt::Display for PoolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownLine(l) => write!(f, "line {l} is not in the pool"),
+            Self::LineNotInOrder(l) => write!(f, "line {l} is in the pool but not in the order"),
+            Self::DuplicateInOrder(l) => write!(f, "line {l} is twice in the order"),
+            Self::UnknownRegion(r) => write!(f, "region {r} is not in the pool"),
+            Self::MemberNotALine { region, line } => {
+                write!(
+                    f,
+                    "region {region} lists line {line}, which is not in the pool"
+                )
+            }
+            Self::LineInTwoRegions {
+                line,
+                first,
+                second,
+            } => write!(f, "line {line} is in regions {first} and {second}"),
+            Self::MembersOutOfOrder(r) => write!(f, "region {r}'s lines are not in page order"),
+            Self::CellLineUnknown { cell, line } => {
+                write!(f, "cell {cell} lists line {line}, which is not in the pool")
+            }
+            Self::WrongLineType { line, expected } => {
+                write!(f, "line {line} is not a {expected} line")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PoolError {}
+
+/// What a pool is built from; `Pool::try_new` checks it.
+pub struct PoolParts<L, S> {
+    pub shell: S,
+    pub lines: HashMap<LineId, L>,
+    /// Page line order: every line once.
     pub order: Vec<LineId>,
     pub regions: HashMap<RegionId, RegionInfo>,
-    /// Each region's lines, in line order.
+    /// Each region's lines, in page order; a line is in at most one region.
     pub members: HashMap<RegionId, Vec<LineId>>,
     pub cells: HashMap<CellId, Vec<LineId>>,
     pub score: HashMap<LineId, f32>,
-    pub line_notes: HashMap<LineId, Arc<UnitNotes>>,
+}
+
+/// A page as lines keyed by id plus a shell `S` (the page without its lines). Cloning shares every line, note and the shell.
+/// Its fields are private so the invariants `validate` checks hold for every pool there is.
+pub struct Pool<L, S> {
+    shell: Arc<S>,
+    lines: HashMap<LineId, Arc<L>>,
+    order: Vec<LineId>,
+    regions: HashMap<RegionId, RegionInfo>,
+    members: HashMap<RegionId, Vec<LineId>>,
+    cells: HashMap<CellId, Vec<LineId>>,
+    score: HashMap<LineId, f32>,
+    line_notes: HashMap<LineId, Arc<UnitNotes>>,
     /// Per-region results (figure descriptions, table structure).
-    pub results: HashMap<RegionId, Arc<UnitNotes>>,
+    results: HashMap<RegionId, Arc<UnitNotes>>,
     /// Named line selections, as a policy node writes them.
-    pub select: BTreeMap<String, BTreeSet<LineId>>,
+    select: BTreeMap<String, BTreeSet<LineId>>,
 }
 
 impl<L, S> Pool<L, S> {
-    pub fn new(shell: S) -> Self {
-        Pool {
-            shell: Arc::new(shell),
-            lines: HashMap::new(),
-            order: vec![],
-            regions: HashMap::new(),
-            members: HashMap::new(),
-            cells: HashMap::new(),
-            score: HashMap::new(),
+    pub fn try_new(parts: PoolParts<L, S>) -> Result<Self, PoolError> {
+        let p = Pool {
+            shell: Arc::new(parts.shell),
+            lines: parts
+                .lines
+                .into_iter()
+                .map(|(k, v)| (k, Arc::new(v)))
+                .collect(),
+            order: parts.order,
+            regions: parts.regions,
+            members: parts.members,
+            cells: parts.cells,
+            score: parts.score,
             line_notes: HashMap::new(),
             results: HashMap::new(),
             select: BTreeMap::new(),
+        };
+        p.validate()?;
+        Ok(p)
+    }
+
+    /// Order and lines are the same set, once each; members are known regions holding known lines in page order, no line in two;
+    /// cells hold known lines.
+    pub fn validate(&self) -> Result<(), PoolError> {
+        let mut pos = HashMap::with_capacity(self.order.len());
+        for (i, id) in self.order.iter().enumerate() {
+            if !self.lines.contains_key(id) {
+                return Err(PoolError::UnknownLine(id.clone()));
+            }
+            if pos.insert(id, i).is_some() {
+                return Err(PoolError::DuplicateInOrder(id.clone()));
+            }
         }
+        if let Some(id) = self.lines.keys().filter(|k| !pos.contains_key(k)).min() {
+            return Err(PoolError::LineNotInOrder(id.clone()));
+        }
+        // sorted, so the error names the same regions on every run
+        let mut regions: Vec<_> = self.members.iter().collect();
+        regions.sort_by_key(|(r, _)| *r);
+        let mut owner: HashMap<&LineId, &RegionId> = HashMap::new();
+        for (r, members) in regions {
+            if !self.regions.contains_key(r) {
+                return Err(PoolError::UnknownRegion(r.clone()));
+            }
+            let mut last = None;
+            for l in members {
+                let Some(&i) = pos.get(l) else {
+                    return Err(PoolError::MemberNotALine {
+                        region: r.clone(),
+                        line: l.clone(),
+                    });
+                };
+                if let Some(first) = owner.insert(l, r) {
+                    return Err(PoolError::LineInTwoRegions {
+                        line: l.clone(),
+                        first: first.clone(),
+                        second: r.clone(),
+                    });
+                }
+                if last.is_some_and(|j| j >= i) {
+                    return Err(PoolError::MembersOutOfOrder(r.clone()));
+                }
+                last = Some(i);
+            }
+        }
+        let mut cells: Vec<_> = self.cells.iter().collect();
+        cells.sort_by_key(|(c, _)| *c);
+        for (c, ls) in cells {
+            if let Some(l) = ls.iter().find(|l| !pos.contains_key(l)) {
+                return Err(PoolError::CellLineUnknown {
+                    cell: c.clone(),
+                    line: l.clone(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn shell(&self) -> &Arc<S> {
+        &self.shell
+    }
+    pub fn lines(&self) -> &HashMap<LineId, Arc<L>> {
+        &self.lines
+    }
+    pub fn members(&self) -> &HashMap<RegionId, Vec<LineId>> {
+        &self.members
+    }
+    pub fn cells(&self) -> &HashMap<CellId, Vec<LineId>> {
+        &self.cells
+    }
+    pub fn line_notes(&self) -> &HashMap<LineId, Arc<UnitNotes>> {
+        &self.line_notes
+    }
+    pub fn results(&self) -> &HashMap<RegionId, Arc<UnitNotes>> {
+        &self.results
     }
 }
 
@@ -117,6 +272,20 @@ impl<L, S> Clone for Pool<L, S> {
             results: self.results.clone(),
             select: self.select.clone(),
         }
+    }
+}
+
+impl<L, S> std::fmt::Debug for Pool<L, S> {
+    // counts only: a page's lines would flood any log
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pool")
+            .field("lines", &self.lines.len())
+            .field("regions", &self.regions.len())
+            .field("cells", &self.cells.len())
+            .field("line_notes", &self.line_notes.len())
+            .field("results", &self.results.len())
+            .field("selections", &self.select.keys().collect::<Vec<_>>())
+            .finish()
     }
 }
 
@@ -167,17 +336,21 @@ where
         let mut p = self.clone();
         for (id, line, notes) in lines {
             if !p.lines.contains_key(&id) {
-                return Err(format!("line {id} is not in the pool"));
+                return Err(PoolError::UnknownLine(id).to_string());
             }
-            let line = line
-                .downcast::<L>()
-                .map_err(|_| format!("line {id} is not a {} line", std::any::type_name::<L>()))?;
+            let line = line.downcast::<L>().map_err(|_| {
+                PoolError::WrongLineType {
+                    line: id.clone(),
+                    expected: std::any::type_name::<L>(),
+                }
+                .to_string()
+            })?;
             p.lines.insert(id.clone(), line);
             p.line_notes.insert(id, Arc::new(notes));
         }
         for (id, notes) in regions {
             if !p.regions.contains_key(&id) {
-                return Err(format!("region {id} is not in the pool"));
+                return Err(PoolError::UnknownRegion(id).to_string());
             }
             p.results.insert(id, Arc::new(notes));
         }
@@ -254,8 +427,14 @@ impl ChatClient for PrefetchChat<'_> {
                     c.chat_many_priority(&sent, priority)
                 }
             };
-            for (i, a) in miss.into_iter().zip(answers) {
-                out[i] = Some(a);
+            let (n, mut answers) = (answers.len(), answers.into_iter());
+            for &i in &miss {
+                out[i] = Some(answers.next().unwrap_or_else(|| {
+                    Err(format!(
+                        "the model server answered {n} of {} requests",
+                        miss.len()
+                    ))
+                }));
             }
         }
         out.into_iter()
@@ -355,6 +534,26 @@ mod tests {
         assert_eq!((pc.hits(), pc.misses()), (1, 1));
     }
 
+    /// Answers only the first request of a batch.
+    struct Short;
+
+    impl ChatClient for Short {
+        fn chat_many(&self, _: &[ChatRequest]) -> Vec<Result<ChatReply, String>> {
+            vec![Ok(reply("one"))]
+        }
+    }
+
+    #[test]
+    fn prefetch_turns_a_short_model_answer_into_errors() {
+        let pc = PrefetchChat::new(Some(&Short), vec![]);
+        let out = pc.chat_many(&[req("a", 1, 1, None), req("b", 1, 1, None)]);
+        assert_eq!(out[0].as_ref().unwrap().text, "one");
+        assert_eq!(
+            out[1].as_ref().unwrap_err(),
+            "the model server answered 1 of 2 requests"
+        );
+    }
+
     #[test]
     fn line_ids_refuse_empty_and_inner_whitespace() {
         assert_eq!(
@@ -372,39 +571,141 @@ mod tests {
         LineId::try_new(s).unwrap()
     }
 
-    fn page() -> Pool<String, String> {
-        let mut p = Pool::new("shell".to_string());
-        for l in ["l1", "l2", "l3"] {
-            p.lines.insert(id(l), Arc::new(format!("text of {l}")));
-            p.order.push(id(l));
+    fn rid(s: &str) -> RegionId {
+        RegionId::try_new(s).unwrap()
+    }
+
+    /// Lines l1..l3 in region r1, l4 in no region; cell c1 holds l2.
+    fn parts() -> PoolParts<String, String> {
+        let ls = ["l1", "l2", "l3", "l4"];
+        let info = RegionInfo {
+            kind: "text".into(),
+            class: None,
+            bbox: [0, 0, 10, 10],
+        };
+        PoolParts {
+            shell: "shell".into(),
+            lines: ls.map(|l| (id(l), format!("text of {l}"))).into(),
+            order: ls.map(id).to_vec(),
+            regions: [(rid("r1"), info.clone()), (rid("r2"), info)].into(),
+            members: [(rid("r1"), ["l1", "l2", "l3"].map(id).to_vec())].into(),
+            cells: [(CellId::try_new("c1").unwrap(), vec![id("l2")])].into(),
+            score: [(id("l1"), 0.5)].into(),
         }
-        let r = RegionId::try_new("r1").unwrap();
-        p.regions.insert(
-            r.clone(),
-            RegionInfo {
-                kind: "text".into(),
-                class: None,
-                bbox: [0, 0, 10, 10],
-            },
+    }
+
+    fn page() -> Pool<String, String> {
+        Pool::try_new(parts()).unwrap()
+    }
+
+    fn refused(edit: impl FnOnce(&mut PoolParts<String, String>)) -> PoolError {
+        let mut p = parts();
+        edit(&mut p);
+        Pool::try_new(p).unwrap_err()
+    }
+
+    #[test]
+    fn pool_invariants_are_checked_at_construction() {
+        assert_eq!(
+            refused(|p| p.order.push(id("l9"))),
+            PoolError::UnknownLine(id("l9"))
         );
-        p.members.insert(r, p.order.clone());
-        p.score.insert(id("l1"), 0.5);
-        p
+        assert_eq!(
+            refused(|p| {
+                p.lines.insert(id("l9"), "x".into());
+            }),
+            PoolError::LineNotInOrder(id("l9"))
+        );
+        assert_eq!(
+            refused(|p| p.order.push(id("l2"))),
+            PoolError::DuplicateInOrder(id("l2"))
+        );
+        assert_eq!(
+            refused(|p| {
+                p.members.insert(rid("r2"), vec![id("l3"), id("l4")]);
+            }),
+            PoolError::LineInTwoRegions {
+                line: id("l3"),
+                first: rid("r1"),
+                second: rid("r2")
+            }
+        );
+        assert_eq!(
+            refused(|p| {
+                p.members.insert(rid("r2"), vec![id("l4"), id("l4")]);
+            }),
+            PoolError::LineInTwoRegions {
+                line: id("l4"),
+                first: rid("r2"),
+                second: rid("r2")
+            }
+        );
+        assert_eq!(
+            refused(|p| p.members.get_mut(&rid("r1")).unwrap().swap(0, 2)),
+            PoolError::MembersOutOfOrder(rid("r1"))
+        );
+        assert_eq!(
+            refused(|p| {
+                p.members.insert(rid("r2"), vec![id("l9")]);
+            }),
+            PoolError::MemberNotALine {
+                region: rid("r2"),
+                line: id("l9")
+            }
+        );
+        assert_eq!(
+            refused(|p| {
+                p.members.insert(rid("r9"), vec![id("l4")]);
+            }),
+            PoolError::UnknownRegion(rid("r9"))
+        );
+        let e = refused(|p| {
+            p.cells
+                .insert(CellId::try_new("c2").unwrap(), vec![id("l9")]);
+        });
+        assert_eq!(
+            e,
+            PoolError::CellLineUnknown {
+                cell: CellId::try_new("c2").unwrap(),
+                line: id("l9")
+            }
+        );
+        assert!(e.to_string().contains("c2") && e.to_string().contains("l9"));
+        // an empty page is a valid pool
+        let empty = PoolParts::<String, String> {
+            shell: String::new(),
+            lines: HashMap::new(),
+            order: vec![],
+            regions: HashMap::new(),
+            members: HashMap::new(),
+            cells: HashMap::new(),
+            score: HashMap::new(),
+        };
+        assert!(Pool::try_new(empty).is_ok());
+    }
+
+    #[test]
+    fn pool_debug_counts_and_hides_lines() {
+        let d = format!("{:?}", page());
+        assert!(d.contains("lines: 4") && !d.contains("text of"), "{d}");
     }
 
     #[test]
     fn pool_clone_shares_lines() {
         let p = page();
         let q = p.clone();
-        assert!(Arc::ptr_eq(&p.shell, &q.shell));
-        assert!(Arc::ptr_eq(&p.lines[&id("l2")], &q.lines[&id("l2")]));
+        assert!(Arc::ptr_eq(p.shell(), q.shell()));
+        assert!(Arc::ptr_eq(&p.lines()[&id("l2")], &q.lines()[&id("l2")]));
         // a selection makes a new pool over the same lines
         let any: &dyn AnyPool = &p;
         let s = any.with_selection("low", [id("l1")].into());
         assert_eq!(s.selection("low").unwrap().len(), 1);
         assert!(any.selection("low").is_none());
         let typed = s.as_any().downcast_ref::<Pool<String, String>>().unwrap();
-        assert!(Arc::ptr_eq(&p.lines[&id("l2")], &typed.lines[&id("l2")]));
+        assert!(Arc::ptr_eq(
+            &p.lines()[&id("l2")],
+            &typed.lines()[&id("l2")]
+        ));
         assert_eq!(any.score(&id("l1")), Some(0.5));
         assert_eq!(any.score(&id("l2")), None);
     }
@@ -426,16 +727,21 @@ mod tests {
             .with_units(vec![(id("l9"), unknown, notes())], vec![])
             .unwrap_err();
         assert!(e.contains("l9"), "{e}");
+        let e = p
+            .with_units(vec![], vec![(rid("r9"), notes())])
+            .unwrap_err();
+        assert_eq!(e, PoolError::UnknownRegion(rid("r9")).to_string());
         // the right type replaces the line and keeps its notes; the original pool is unchanged
         let good: Arc<dyn Any + Send + Sync> = Arc::new("new".to_string());
-        let r = RegionId::try_new("r1").unwrap();
+        let r = rid("r1");
         let q = p
             .with_units(vec![(id("l2"), good, notes())], vec![(r.clone(), notes())])
             .unwrap();
         let q = q.as_any().downcast_ref::<Pool<String, String>>().unwrap();
-        assert_eq!(*q.lines[&id("l2")], "new");
-        assert!(q.line_notes.contains_key(&id("l2")) && q.results.contains_key(&r));
-        assert_eq!(*p.lines[&id("l2")], "text of l2");
+        assert_eq!(*q.lines()[&id("l2")], "new");
+        assert!(q.line_notes().contains_key(&id("l2")) && q.results().contains_key(&r));
+        assert_eq!(*p.lines()[&id("l2")], "text of l2");
+        assert_eq!(q.validate(), Ok(()));
     }
 
     #[test]
