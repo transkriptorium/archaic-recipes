@@ -17,6 +17,8 @@ pub type Ports = BTreeMap<String, Value>;
 pub type Applied = (Ports, Option<(u64, u64)>, Option<serde_json::Value>);
 
 /// One unit of a per-unit node (`each: line | region`): the pool as the unit sees it and the unit's id in it.
+/// A line unit of a node reading another `each: line` node sees that node's results only on the lines of `window(order, id, window)`; every other
+/// line is as it was before that node ran, whether or not that node has finished it. A node reading any other pool sees it whole.
 pub enum Unit<'a> {
     Line {
         pool: &'a dyn AnyPool,
@@ -55,7 +57,8 @@ pub trait TransformSet: Send + Sync {
         deps: &Deps,
         chat: Option<&dyn ChatClient>,
     ) -> Result<Applied, String>;
-    /// One unit of an `each` node, run like `apply` (blocking pool, counting client). `ins` holds the unit's view of the pool as `page`.
+    /// One unit of an `each` node, run like `apply` (blocking pool, counting client). `ins` holds the unit's view of the pool as `page`; see `Unit`
+    /// for which lines in it are current.
     fn apply_unit(
         &self,
         name: &str,
@@ -291,12 +294,12 @@ fn lines_policy(ins: &Ports, params: &serde_json::Value) -> Result<Applied, Stri
         Some("on") => order.cloned().collect(),
         Some("off") => BTreeSet::new(),
         Some("below") => {
-            let below = below.ok_or("lines.policy: `mode: below` needs `below`")?;
+            // compared in f32, the scores' own precision: widened to f64, 0.7f32 would count as below 0.7
+            let below = below
+                .ok_or("lines.policy: `mode: below` needs `below`")?
+                .into_inner() as f32;
             order
-                .filter(|l| {
-                    pool.score(l)
-                        .is_none_or(|s| f64::from(s) < below.into_inner())
-                })
+                .filter(|l| pool.score(l).is_none_or(|s| s < below))
                 .cloned()
                 .collect()
         }

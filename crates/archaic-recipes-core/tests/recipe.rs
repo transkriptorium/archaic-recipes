@@ -370,11 +370,11 @@ fn per_unit(node: &str, extra: &str) -> Result<Plan, Vec<CheckError>> {
 
 #[test]
 fn each_node_needs_one_pool_port() {
-    let p = per_unit("u", "name: unit, each: line, select: low, window: 2").unwrap();
+    let p = per_unit("u", "name: unit, each: line, select: low").unwrap();
     let u = p.nodes.iter().find(|n| n.id == "u").unwrap();
     assert_eq!(
         (u.each, u.select.as_deref(), u.window),
-        (Some(Each::Line), Some("low"), 2)
+        (Some(Each::Line), Some("low"), 0)
     );
     assert!(per_unit("u", "name: unit, each: region, select: table").is_ok());
     let bad = |e: Vec<CheckError>| {
@@ -420,4 +420,17 @@ fn window_needs_each_line() {
         );
     }
     assert!(per_unit("u", "name: unit, each: line, window: 0").is_ok());
+    // a window over a pool no `each: line` node made has no neighbours to wait for
+    assert_eq!(
+        per_unit("u", "name: unit, each: line, window: 1").unwrap_err(),
+        [CheckError::PerUnit {
+            node: "u".into(),
+            why: "`window` needs an input from an `each: line` node"
+        }]
+    );
+    let r = text_recipe(
+        "  - {id: s, name: src, inputs: {page: input.i}, outputs: {page: pool}}\n  - {id: a, name: unit, each: line, inputs: {page: s.page}, outputs: {page: pool}}\n  - {id: b, name: unit, each: line, window: 2, inputs: {page: a.page}, outputs: {page: pool}}\n",
+    );
+    let p = check(&r, &pool_cat()).unwrap();
+    assert_eq!(p.nodes.iter().find(|n| n.id == "b").unwrap().window, 2);
 }

@@ -12,6 +12,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
@@ -205,7 +206,7 @@ async fn run_node(
 }
 
 /// A line unit's result, kept until the node's output pool is built.
-type LineOut = (Arc<dyn Any + Send + Sync>, UnitNotes);
+type LineOut = (Arc<dyn Any + Send + Sync>, Arc<UnitNotes>);
 
 /// What finished on a page: a whole node, or one unit of an `each` node (with when it started and ended).
 enum Event {
@@ -223,7 +224,7 @@ enum Event {
 struct UnitRun {
     /// The complete pool its results go on: its input, or the root of the `each: line` node it streams from.
     root: Arc<dyn AnyPool>,
-    /// The `each: line` node it streams from, when that node's output did not exist yet.
+    /// The `each: line` node it reads, if it reads one: its units see that node's results on their window only.
     from: Option<usize>,
     /// Units not started yet, in page order.
     todo: Vec<UnitId>,
@@ -232,7 +233,7 @@ struct UnitRun {
     /// Lines as of this node's output, over `root`, and the lines it has finished.
     lines: HashMap<LineId, LineOut>,
     done: HashSet<LineId>,
-    regions: Vec<(RegionId, UnitNotes)>,
+    regions: Vec<(RegionId, Arc<UnitNotes>)>,
     running: usize,
     span: Option<(Instant, Instant)>,
     tokens: Option<(u64, u64)>,
@@ -293,7 +294,8 @@ impl UnitRun {
     }
 }
 
-/// The usage line of an `each` node on a page: its units' span, their tokens summed.
+/// The usage line of an `each` node on a page: its units' span, their tokens summed. A node whose setup failed (an unknown selection) has no `UnitRun`
+/// and so writes none.
 fn record_units(cx: &Ctx<'_>, page_id: &str, n: &Node, u: &UnitRun, outcome: Outcome) -> u64 {
     let ms = u.span.map_or(0, |(a, b)| (b - a).as_millis() as u64);
     cx.sink.record(UsageEvent {
@@ -327,6 +329,8 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
     let mut absent: BTreeSet<String> = BTreeSet::new();
     // `each` nodes by index, from when their input exists (or, streaming, when the `each: line` node they read has started)
     let mut units: BTreeMap<usize, UnitRun> = BTreeMap::new();
+    // set once the page has failed: a unit that gets its permit after that does not run
+    let failed = AtomicBool::new(false);
     let mut running: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
     loop {
         // Start what can start until nothing changes: a skipped node or a finished `each` node may ready others. None after a failure: what runs finishes,
@@ -361,26 +365,23 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                 }
                 if n.each.is_some() {
                     let from = &n.inputs["page"].from;
-                    let input = match vals.get(from) {
-                        Some(Value::Pool(p)) => Ok(p.clone()),
-                        Some(_) => {
+                    // reading an `each: line` node always goes through its units, finished or not, so a unit's view never depends on timing
+                    let producer = (n.each == Some(Each::Line))
+                        .then(|| {
+                            nodes.iter().position(|m| {
+                                m.each == Some(Each::Line) && *from == format!("{}.page", m.id)
+                            })
+                        })
+                        .flatten()
+                        .and_then(|p| units.get(&p).map(|u| (p, u)));
+                    let input = match (producer, vals.get(from)) {
+                        (Some(pu), _) => Err(pu),
+                        (None, Some(Value::Pool(p))) => Ok(p.clone()),
+                        (None, Some(_)) => {
                             result = Err(format!("{}: input `page` is not a pool", n.id));
                             break;
                         }
-                        None => {
-                            let producer = (n.each == Some(Each::Line))
-                                .then(|| {
-                                    nodes.iter().position(|m| {
-                                        m.each == Some(Each::Line)
-                                            && *from == format!("{}.page", m.id)
-                                    })
-                                })
-                                .flatten();
-                            match producer.and_then(|p| units.get(&p).map(|u| (p, u))) {
-                                Some(pu) => Err(pu),
-                                None => continue,
-                            }
-                        }
+                        (None, None) => continue,
                     };
                     started[i] = true;
                     changed = true;
@@ -442,44 +443,46 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                         });
                     u.todo = wait;
                     for id in ready {
-                        // the unit sees the streamed node's results on its window
-                        let view = match (&id, from) {
-                            (UnitId::Line(l), Some(f)) => {
-                                let near = window(order, l, n.window as usize)
-                                    .iter()
-                                    .filter_map(|w| {
-                                        f.lines
-                                            .get(w)
-                                            .map(|(v, notes)| (w.clone(), v.clone(), notes.clone()))
-                                    })
-                                    .collect();
-                                match u.root.with_units(near, vec![]) {
-                                    Ok(p) => p,
-                                    Err(e) => {
-                                        result = Err(format!("{}: {e}", n.id));
-                                        break;
-                                    }
-                                }
-                            }
-                            _ => u.root.clone(),
+                        // the streamed node's results on the unit's window: the only lines it sees as that node left them
+                        let near: Vec<_> = match (&id, from) {
+                            (UnitId::Line(l), Some(f)) => window(order, l, n.window as usize)
+                                .iter()
+                                .filter_map(|w| {
+                                    f.lines
+                                        .get(w)
+                                        .map(|(v, notes)| (w.clone(), v.clone(), notes.clone()))
+                                })
+                                .collect(),
+                            _ => vec![],
                         };
+                        let root = u.root.clone();
                         let NodeKind::Transform { name } = &n.kind else {
                             unreachable!("the checker allows `each` on transforms only")
                         };
                         u.running += 1;
+                        let failed = &failed;
                         running.push(Box::pin(async move {
                             let start = Instant::now();
                             // taken once the unit is ready, so a unit waiting on its window holds no permit
                             let _permit = cx.sems[&n.id].acquire().await.unwrap();
-                            let r = transform::apply_unit(
-                                cx.set.clone(),
-                                name.clone(),
-                                view,
-                                id.clone(),
-                                n.params.clone(),
-                                cx.deps(name, page_id),
-                            )
-                            .await;
+                            let r = if failed.load(Ordering::Relaxed) {
+                                Err("stopped: the page failed".to_string())
+                            } else {
+                                match root.with_units(near, vec![]) {
+                                    Ok(view) => {
+                                        transform::apply_unit(
+                                            cx.set.clone(),
+                                            name.clone(),
+                                            view,
+                                            id.clone(),
+                                            n.params.clone(),
+                                            cx.deps(name, page_id),
+                                        )
+                                        .await
+                                    }
+                                    Err(e) => Err(e),
+                                }
+                            };
                             Event::Unit(i, id, r, start, Instant::now())
                         }));
                     }
@@ -511,6 +514,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                 units.insert(i, u);
             }
         }
+        failed.store(result.is_err(), Ordering::Relaxed);
         let Some(ev) = running.next().await else {
             break;
         };
@@ -549,11 +553,11 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                     match (id, out) {
                         (UnitId::Line(l), UnitOut::Line(v, notes)) => {
                             u.done.insert(l.clone());
-                            u.lines.insert(l, (v, notes));
+                            u.lines.insert(l, (v, Arc::new(notes)));
                             Ok(())
                         }
                         (UnitId::Region(r), UnitOut::Region(notes)) => {
-                            u.regions.push((r, notes));
+                            u.regions.push((r, Arc::new(notes)));
                             Ok(())
                         }
                         _ => Err("a line unit answered for a region, or the reverse".to_string()),

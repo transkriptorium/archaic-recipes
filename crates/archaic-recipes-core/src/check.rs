@@ -137,6 +137,18 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         }
         if n.window > 0 && n.each != Some(Each::Line) {
             errs.push(per_unit("`window` needs `each: line`"));
+        } else if n.window > 0 {
+            let from_each_line = n
+                .inputs
+                .get("page")
+                .and_then(|w| resolve(r, &w.from))
+                .and_then(|(_, from)| r.nodes.iter().find(|m| Some(m.id.as_str()) == from))
+                .is_some_and(|m| m.each == Some(Each::Line));
+            if !from_each_line {
+                errs.push(per_unit(
+                    "`window` needs an input from an `each: line` node",
+                ));
+            }
         }
         let d = deps.entry(n.id.as_str()).or_default();
         for (port, wire) in &n.inputs {

@@ -311,8 +311,8 @@ pub trait AnyPool: Send + Sync + std::fmt::Debug {
     #[allow(clippy::type_complexity)]
     fn with_units(
         &self,
-        lines: Vec<(LineId, Arc<dyn Any + Send + Sync>, UnitNotes)>,
-        regions: Vec<(RegionId, UnitNotes)>,
+        lines: Vec<(LineId, Arc<dyn Any + Send + Sync>, Arc<UnitNotes>)>,
+        regions: Vec<(RegionId, Arc<UnitNotes>)>,
     ) -> Result<Arc<dyn AnyPool>, String>;
     fn as_any(&self) -> &dyn Any;
 }
@@ -341,8 +341,8 @@ where
     }
     fn with_units(
         &self,
-        lines: Vec<(LineId, Arc<dyn Any + Send + Sync>, UnitNotes)>,
-        regions: Vec<(RegionId, UnitNotes)>,
+        lines: Vec<(LineId, Arc<dyn Any + Send + Sync>, Arc<UnitNotes>)>,
+        regions: Vec<(RegionId, Arc<UnitNotes>)>,
     ) -> Result<Arc<dyn AnyPool>, String> {
         let mut p = self.clone();
         for (id, line, notes) in lines {
@@ -357,13 +357,13 @@ where
                 .to_string()
             })?;
             p.lines.insert(id.clone(), line);
-            p.line_notes.insert(id, Arc::new(notes));
+            p.line_notes.insert(id, notes);
         }
         for (id, notes) in regions {
             if !p.regions.contains_key(&id) {
                 return Err(PoolError::UnknownRegion(id).to_string());
             }
-            p.results.insert(id, Arc::new(notes));
+            p.results.insert(id, notes);
         }
         Ok(Arc::new(p))
     }
@@ -724,9 +724,11 @@ mod tests {
     #[test]
     fn with_units_refuses_a_line_of_another_type() {
         let p = page();
-        let notes = || UnitNotes {
-            notes: serde_json::Map::new(),
-            prefetched: vec![],
+        let notes = || {
+            Arc::new(UnitNotes {
+                notes: serde_json::Map::new(),
+                prefetched: vec![],
+            })
         };
         let wrong: Arc<dyn Any + Send + Sync> = Arc::new(42u32);
         let e = p

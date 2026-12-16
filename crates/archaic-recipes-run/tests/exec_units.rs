@@ -20,8 +20,9 @@ type P = Pool<String, ()>;
 /// One unit as it ran: page, node name, unit id, start, end.
 type Ran = (String, String, String, Instant, Instant);
 
-/// `test.x` and `test.y` append their letter to a line after sleeping `params.sleep[<line>]` ms; a line `boom` panics; `params.window` makes
-/// `test.y` check that its neighbours already carry the `x`. `test.r` notes the region it saw. `test.chat` makes one model call per line.
+/// `test.x`, `test.y` and `test.z` append their letter to a line after sleeping `params.sleep[<line>]` ms; a line `boom` panics; `params.window`
+/// makes them check that the lines of their window already carry `params.needs` (default `x`); `params.count` appends how many lines of the
+/// whole view carry an `x`. `test.r` notes the region it saw. `test.chat` makes one model call per line.
 #[derive(Default)]
 struct Units {
     ran: Mutex<Vec<Ran>>,
@@ -55,7 +56,7 @@ impl TransformSet for Units {
             inputs: [("page".to_string(), archaic_recipes_core::PortType::Pool)].into(),
             outputs: [("page".to_string(), archaic_recipes_core::PortType::Pool)].into(),
         };
-        ["test.x", "test.y", "test.r", "test.chat"]
+        ["test.x", "test.y", "test.z", "test.r", "test.chat"]
             .map(|n| (n.to_string(), sig.clone()))
             .into()
     }
@@ -106,9 +107,10 @@ impl TransformSet for Units {
                     std::thread::sleep(Duration::from_millis(ms));
                 }
                 if let Some(w) = params["window"].as_u64() {
+                    let needs = params["needs"].as_str().unwrap_or("x");
                     for n in window(pool.order(), id, w as usize) {
-                        if !p.lines()[n].ends_with('x') {
-                            return Err(format!("{id} ran before {n} had its x"));
+                        if !p.lines()[n].contains(needs) {
+                            return Err(format!("{id} ran before {n} had its {needs}"));
                         }
                     }
                 }
@@ -119,9 +121,19 @@ impl TransformSet for Units {
                         regex: None,
                     })?;
                 }
-                let letter = if name == "test.y" { "y" } else { "x" };
+                let letter = match name {
+                    "test.y" => "y",
+                    "test.z" => "z",
+                    _ => "x",
+                };
+                let count = if params["count"] == true {
+                    let n = p.lines().values().filter(|l| l.contains('x')).count();
+                    n.to_string()
+                } else {
+                    String::new()
+                };
                 let line: Arc<dyn std::any::Any + Send + Sync> =
-                    Arc::new(format!("{text}{letter}"));
+                    Arc::new(format!("{text}{letter}{count}"));
                 Ok((id.to_string(), UnitOut::Line(line, UnitNotes::default())))
             }
         })();
@@ -412,14 +424,21 @@ async fn a_failing_unit_fails_only_its_page() {
     let set = Arc::new(Units::default());
     let plan = plan(
         &set,
-        "- {id: a, name: test.x, each: line, concurrency: 2, inputs: {page: input.page}, outputs: {page: pool}}\n",
+        "- {id: a, name: test.x, each: line, concurrency: 1, inputs: {page: input.page}, outputs: {page: pool}}\n",
     );
     let pages = vec![
         ("p1", pool(&["a", "b"], &[])),
         ("p2", pool(&["a", "boom", "c"], &[])),
         ("p3", pool(&["a"], &[])),
     ];
-    let (s, keep, events) = run_on(set, &plan, pages, &ServiceMap::default()).await;
+    let (s, keep, events) = run_on(set.clone(), &plan, pages, &ServiceMap::default()).await;
+    // with one permit, p2's `c` waits behind `boom` and must not run once the page has failed
+    let p2_ran = set.ran("p2", "test.x");
+    assert!(
+        p2_ran.contains_key("l1") && !p2_ran.contains_key("l3"),
+        "{:?}",
+        p2_ran.keys()
+    );
     assert_eq!(s.pages_ok, 2);
     assert_eq!(s.pages_failed.len(), 1);
     assert_eq!(s.pages_failed[0].0, "p2");
@@ -484,9 +503,8 @@ async fn policy_modes() {
         &["a", "b", "c"],
         &[("l1", 0.4), ("l2", 0.6)], // l3 has no score
     );
-    let picked = |mode: &str| {
+    let picked_on = |mode: &str, input: Arc<dyn AnyPool>| {
         let set = set.clone();
-        let input = input.clone();
         let plan = plan(
             &set,
             &format!(
@@ -509,6 +527,7 @@ async fn policy_modes() {
                 .collect::<Vec<_>>())
         }
     };
+    let picked = |mode: &str| picked_on(mode, input.clone());
     assert_eq!(picked("mode: on").await.unwrap(), ["l1", "l2", "l3"]);
     assert!(picked("mode: off").await.unwrap().is_empty());
     assert_eq!(
@@ -519,4 +538,111 @@ async fn policy_modes() {
     assert!(e.starts_with("pol: ") && e.contains("below"), "{e}");
     assert!(picked("mode: below").await.unwrap_err().contains("below"));
     assert!(picked("mode: sometimes").await.is_err());
+    // the threshold is compared at the scores' f32 precision: 0.7f32 is not below 0.7 (widened to f64 it would be)
+    let edge = pool(&["a", "b"], &[("l1", 0.7), ("l2", 0.699)]);
+    assert_eq!(
+        picked_on("mode: below, below: 0.7", edge).await.unwrap(),
+        ["l2"]
+    );
+}
+
+/// `b` counts the lines carrying an `x` in its view: only its window, so the count is the same whether `a` is slow or already done.
+#[tokio::test(flavor = "multi_thread")]
+async fn views_do_not_depend_on_the_producers_timing() {
+    let expected = ["axy2", "bxy3", "cxy3", "dxy3", "exy3", "fxy2"];
+    for (a, b) in [
+        // a slow producer: b's units stream behind it
+        (
+            "concurrency: 8, params: {sleep: {l3: 150, l5: 150}}",
+            "concurrency: 8, params: {window: 1, count: true}",
+        ),
+        // a producer long finished when most of b's units start
+        (
+            "concurrency: 8",
+            "concurrency: 1, params: {window: 1, count: true, sleep: {l1: 150}}",
+        ),
+    ] {
+        let set = Arc::new(Units::default());
+        let plan = plan(
+            &set,
+            &format!(
+                "- {{id: a, name: test.x, each: line, inputs: {{page: input.page}}, outputs: {{page: pool}}, {a}}}\n\
+                 - {{id: b, name: test.y, each: line, window: 1, inputs: {{page: a.page}}, outputs: {{page: pool}}, {b}}}\n"
+            ),
+        );
+        let (s, keep, _) = run_on(
+            set,
+            &plan,
+            vec![("p1", pool(&["a", "b", "c", "d", "e", "f"], &[]))],
+            &ServiceMap::default(),
+        )
+        .await;
+        assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+        assert_eq!(
+            texts(&keep.0.lock().unwrap()[0].1["b.page"]),
+            expected,
+            "{a}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn streaming_with_a_selection_passes_the_producers_lines_through() {
+    let set = Arc::new(Units::default());
+    let plan = plan(
+        &set,
+        "- {id: pol, name: lines.policy, inputs: {page: input.page}, outputs: {page: pool}, params: {name: low, mode: below, below: 0.5}}\n\
+         - {id: a, name: test.x, each: line, concurrency: 4, inputs: {page: pol.page}, outputs: {page: pool}, params: {sleep: {l2: 100}}}\n\
+         - {id: b, name: test.y, each: line, select: low, window: 1, concurrency: 4, inputs: {page: a.page}, outputs: {page: pool}, params: {window: 1}}\n",
+    );
+    let input = pool(
+        &["a", "b", "c", "d"],
+        &[("l1", 0.9), ("l2", 0.9), ("l3", 0.1), ("l4", 0.9)],
+    );
+    let (s, keep, _) = run_on(
+        set.clone(),
+        &plan,
+        vec![("p1", input)],
+        &ServiceMap::default(),
+    )
+    .await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    // unselected lines carry a's result, not the input's line
+    assert_eq!(
+        texts(&keep.0.lock().unwrap()[0].1["b.page"]),
+        ["ax", "bx", "cxy", "dx"]
+    );
+    let b = set.ran("p1", "test.y");
+    assert_eq!(b.len(), 1);
+    // l3's window holds the slow l2
+    assert!(b["l3"].0 >= set.ran("p1", "test.x")["l2"].1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_of_three_streaming_nodes() {
+    let set = Arc::new(Units::default());
+    let plan = plan(
+        &set,
+        "- {id: a, name: test.x, each: line, concurrency: 8, inputs: {page: input.page}, outputs: {page: pool}, params: {sleep: {l2: 80, l5: 40}}}\n\
+         - {id: b, name: test.y, each: line, window: 1, concurrency: 8, inputs: {page: a.page}, outputs: {page: pool}, params: {window: 1, sleep: {l4: 60}}}\n\
+         - {id: c, name: test.z, each: line, window: 1, concurrency: 8, inputs: {page: b.page}, outputs: {page: pool}, params: {window: 1, needs: y}}\n",
+    );
+    let (s, keep, _) = run_on(
+        set.clone(),
+        &plan,
+        vec![("p1", pool(&["a", "b", "c", "d", "e", "f"], &[]))],
+        &ServiceMap::default(),
+    )
+    .await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    assert_eq!(
+        texts(&keep.0.lock().unwrap()[0].1["c.page"]),
+        ["axyz", "bxyz", "cxyz", "dxyz", "exyz", "fxyz"]
+    );
+    let (b, c) = (set.ran("p1", "test.y"), set.ran("p1", "test.z"));
+    for (l, near) in [("l1", ["l1", "l2"].as_slice()), ("l4", &["l3", "l4", "l5"])] {
+        for n in near {
+            assert!(c[l].0 >= b[*n].1, "{l} started before b finished {n}");
+        }
+    }
 }
