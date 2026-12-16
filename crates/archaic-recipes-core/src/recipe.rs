@@ -39,6 +39,14 @@ pub enum NodeKind {
     Transform { name: String },
 }
 
+/// What a per-unit node runs once for, inside a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Each {
+    Line,
+    Region,
+}
+
 fn one() -> u32 {
     1
 }
@@ -75,6 +83,19 @@ pub struct Node {
     /// `${params.<name>}` or a boolean: when false the node is left out of the run (see `Recipe::resolve`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<serde_json::Value>,
+    /// Run once per line or per region of the input pool instead of once per page; `concurrency` then counts units in flight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub each: Option<Each>,
+    /// The units to run: a line selection's name (`each: line`), or a region kind or class (`each: region`). All without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select: Option<String>,
+    /// `each: line` reading another `each: line` node: lines on each side, in page order, that node must have finished before a line runs.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub window: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A model a recipe needs from a service (`models: vllm: {model: ...}`). The deployer reads it (`Recipe::model_requirements`); the runtime sends `model`

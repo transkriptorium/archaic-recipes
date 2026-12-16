@@ -1,15 +1,18 @@
+use crate::pool::{AnyPool, LineId, RegionId, UnitNotes, window};
 use crate::service::{self, ServiceMap};
-use crate::transform;
+use crate::transform::{self, UnitId, UnitOut};
 use crate::usage::{Kind, Outcome, UsageEvent, UsageSink};
 use crate::value::Value;
-use archaic_recipes_core::{NodeKind, Plan};
+use archaic_recipes_core::{Each, Node, NodeKind, Plan};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use futures::stream::FuturesUnordered;
 use futures::{Stream, StreamExt};
-use std::collections::{BTreeMap, BTreeSet};
+use std::any::Any;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
@@ -88,6 +91,20 @@ struct Ctx<'a> {
     set: Arc<dyn transform::TransformSet>,
 }
 
+impl Ctx<'_> {
+    fn deps(&self, name: &str, page_id: &str) -> transform::Deps {
+        transform::Deps {
+            layout: self
+                .set
+                .needs_layout(name)
+                .then(|| transform::layout_client(self.services, &self.client))
+                .flatten(),
+            chat: self.chat.clone(),
+            page_id: page_id.to_string(),
+        }
+    }
+}
+
 struct PageDone {
     seq: usize,
     id: String,
@@ -115,15 +132,7 @@ async fn run_node(
                     name.clone(),
                     ins.clone(),
                     n.params.clone(),
-                    transform::Deps {
-                        layout: cx
-                            .set
-                            .needs_layout(name)
-                            .then(|| transform::layout_client(cx.services, &cx.client))
-                            .flatten(),
-                        chat: cx.chat.clone(),
-                        page_id: page_id.to_string(),
-                    },
+                    cx.deps(name, page_id),
                 )
                 .await
                 .map(|(ports, tokens, st)| {
@@ -196,6 +205,114 @@ async fn run_node(
     (res, t.elapsed().as_millis() as u64)
 }
 
+/// A line unit's result, kept until the node's output pool is built.
+type LineOut = (Arc<dyn Any + Send + Sync>, Arc<UnitNotes>);
+
+/// What finished on a page: a whole node, or one unit of an `each` node (with when it started and ended).
+enum Event {
+    Node(usize, (Result<BTreeMap<String, Value>, String>, u64)),
+    Unit(
+        usize,
+        UnitId,
+        Result<(UnitOut, Option<(u64, u64)>), String>,
+        Instant,
+        Instant,
+    ),
+}
+
+/// An `each` node's progress on one page.
+struct UnitRun {
+    /// The complete pool its results go on: its input, or the root of the `each: line` node it streams from.
+    root: Arc<dyn AnyPool>,
+    /// The `each: line` node it reads, if it reads one: its units see that node's results on their window only.
+    from: Option<usize>,
+    /// Units not started yet, in page order.
+    todo: Vec<UnitId>,
+    /// Unselected lines waiting for `from` to finish them.
+    passing: Vec<LineId>,
+    /// Lines as of this node's output, over `root`, and the lines it has finished.
+    lines: HashMap<LineId, LineOut>,
+    done: HashSet<LineId>,
+    regions: Vec<(RegionId, Arc<UnitNotes>)>,
+    running: usize,
+    span: Option<(Instant, Instant)>,
+    tokens: Option<(u64, u64)>,
+    err: Option<String>,
+    finished: bool,
+}
+
+impl UnitRun {
+    /// `input` is the complete input pool, or the `each: line` node streamed from.
+    fn new(n: &Node, input: Result<Arc<dyn AnyPool>, (usize, &UnitRun)>) -> Result<Self, String> {
+        let (root, from) = match input {
+            Ok(p) => (p, None),
+            Err((i, u)) => (u.root.clone(), Some(i)),
+        };
+        let mut run = UnitRun {
+            root: root.clone(),
+            from,
+            todo: vec![],
+            passing: vec![],
+            lines: HashMap::new(),
+            done: HashSet::new(),
+            regions: vec![],
+            running: 0,
+            span: None,
+            tokens: None,
+            err: None,
+            finished: false,
+        };
+        let sel = n.select.as_deref();
+        if n.each == Some(Each::Region) {
+            let mut ids: Vec<&RegionId> = root
+                .regions()
+                .iter()
+                .filter(|(_, r)| sel.is_none_or(|s| r.kind == s || r.class.as_deref() == Some(s)))
+                .map(|(id, _)| id)
+                .collect();
+            ids.sort();
+            run.todo = ids.into_iter().cloned().map(UnitId::Region).collect();
+            return Ok(run);
+        }
+        let picked = match sel {
+            None => None,
+            Some(s) => Some(
+                root.selection(s)
+                    .ok_or(format!("{}: no selection {s} on the page", n.id))?,
+            ),
+        };
+        for l in root.order() {
+            if picked.is_none_or(|p| p.contains(l)) {
+                run.todo.push(UnitId::Line(l.clone()));
+            } else if from.is_some() {
+                run.passing.push(l.clone());
+            } else {
+                run.done.insert(l.clone());
+            }
+        }
+        Ok(run)
+    }
+}
+
+/// The usage line of an `each` node on a page: its units' span, their tokens summed. A node whose setup failed (an unknown selection) has no `UnitRun`
+/// and so writes none.
+fn record_units(cx: &Ctx<'_>, page_id: &str, n: &Node, u: &UnitRun, outcome: Outcome) -> u64 {
+    let ms = u.span.map_or(0, |(a, b)| (b - a).as_millis() as u64);
+    cx.sink.record(UsageEvent {
+        run_id: cx.run_id.clone(),
+        page_id: page_id.to_string(),
+        node: n.id.clone(),
+        kind: Kind::Transform,
+        ms,
+        outcome,
+        url: None,
+        stats: None,
+        tokens_in: u.tokens.map(|t| t.0),
+        tokens_out: u.tokens.map(|t| t.1),
+    });
+    ms
+}
+
 async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<String>) -> PageDone {
     let mut vals: BTreeMap<String, Value> = page
         .inputs
@@ -205,68 +322,275 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
     let mut ms = BTreeMap::new();
     let mut result = Ok(());
     let nodes = &cx.plan.nodes;
+    let page_id = page.id.as_str();
     let mut started = vec![false; nodes.len()];
     // Wires a node finished without a value (an `optional` output a transform left out). A node reading one is skipped, and passes on the inputs that
-    // share a name with its outputs. `nodes` is in dependency order, so one pass readies everything a skip unblocks.
+    // share a name with its outputs.
     let mut absent: BTreeSet<String> = BTreeSet::new();
-    let mut running = FuturesUnordered::new();
+    // `each` nodes by index, from when their input exists (or, streaming, when the `each: line` node they read has started)
+    let mut units: BTreeMap<usize, UnitRun> = BTreeMap::new();
+    // set once the page has failed: a unit that gets its permit after that does not run
+    let failed = AtomicBool::new(false);
+    let mut running: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
     loop {
-        // start every node whose inputs exist (none after a failure: what runs finishes, nothing new starts)
-        for (i, n) in nodes.iter().enumerate().filter(|_| result.is_ok()) {
-            if started[i]
-                || !n
+        // Start what can start until nothing changes: a skipped node or a finished `each` node may ready others. None after a failure: what runs finishes,
+        // nothing new starts.
+        let mut changed = true;
+        while changed && result.is_ok() {
+            changed = false;
+            for (i, n) in nodes.iter().enumerate() {
+                if started[i] {
+                    continue;
+                }
+                let ready = n
                     .inputs
                     .values()
-                    .all(|w| vals.contains_key(&w.from) || absent.contains(&w.from))
-            {
-                continue;
-            }
-            started[i] = true;
-            if n.inputs.values().any(|w| absent.contains(&w.from)) {
-                for port in n.outputs.keys() {
-                    let out = format!("{}.{port}", n.id);
-                    match n.inputs.get(port).and_then(|w| vals.get(&w.from)) {
-                        Some(v) => {
-                            let v = v.clone();
-                            vals.insert(out, v);
+                    .all(|w| vals.contains_key(&w.from) || absent.contains(&w.from));
+                if ready && n.inputs.values().any(|w| absent.contains(&w.from)) {
+                    started[i] = true;
+                    changed = true;
+                    for port in n.outputs.keys() {
+                        let out = format!("{}.{port}", n.id);
+                        match n.inputs.get(port).and_then(|w| vals.get(&w.from)) {
+                            Some(v) => {
+                                let v = v.clone();
+                                vals.insert(out, v);
+                            }
+                            None => {
+                                absent.insert(out);
+                            }
                         }
-                        None => {
-                            absent.insert(out);
+                    }
+                    continue;
+                }
+                if n.each.is_some() {
+                    let from = &n.inputs["page"].from;
+                    // reading an `each: line` node always goes through its units, finished or not, so a unit's view never depends on timing
+                    let producer = (n.each == Some(Each::Line))
+                        .then(|| {
+                            nodes.iter().position(|m| {
+                                m.each == Some(Each::Line) && *from == format!("{}.page", m.id)
+                            })
+                        })
+                        .flatten()
+                        .and_then(|p| units.get(&p).map(|u| (p, u)));
+                    let input = match (producer, vals.get(from)) {
+                        (Some(pu), _) => Err(pu),
+                        (None, Some(Value::Pool(p))) => Ok(p.clone()),
+                        (None, Some(_)) => {
+                            result = Err(format!("{}: input `page` is not a pool", n.id));
+                            break;
+                        }
+                        (None, None) => continue,
+                    };
+                    started[i] = true;
+                    changed = true;
+                    match UnitRun::new(n, input) {
+                        Ok(u) => {
+                            units.insert(i, u);
+                        }
+                        Err(e) => {
+                            result = Err(e);
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                if !ready {
+                    continue;
+                }
+                started[i] = true;
+                let ins: BTreeMap<String, Value> = n
+                    .inputs
+                    .iter()
+                    .map(|(p, w)| (p.clone(), vals[&w.from].clone()))
+                    .collect();
+                running.push(Box::pin(async move {
+                    Event::Node(i, run_node(cx, n, page_id, ins).await)
+                }));
+            }
+            let ids: Vec<usize> = units.keys().copied().collect();
+            for i in ids {
+                if result.is_err() {
+                    break;
+                }
+                let n = &nodes[i];
+                let mut u = units.remove(&i).expect("listed");
+                if !u.finished {
+                    let from = u.from.map(|p| &units[&p]);
+                    if let Some(f) = from {
+                        let before = u.passing.len();
+                        u.passing.retain(|l| {
+                            if !f.done.contains(l) {
+                                return true;
+                            }
+                            if let Some(v) = f.lines.get(l) {
+                                u.lines.insert(l.clone(), v.clone());
+                            }
+                            u.done.insert(l.clone());
+                            false
+                        });
+                        changed |= u.passing.len() != before;
+                    }
+                    let order = u.root.order();
+                    let (ready, wait): (Vec<UnitId>, Vec<UnitId>) = std::mem::take(&mut u.todo)
+                        .into_iter()
+                        .partition(|id| match (id, from) {
+                            (UnitId::Line(l), Some(f)) => window(order, l, n.window as usize)
+                                .iter()
+                                .all(|w| f.done.contains(w)),
+                            _ => true,
+                        });
+                    u.todo = wait;
+                    for id in ready {
+                        // the streamed node's results on the unit's window: the only lines it sees as that node left them
+                        let near: Vec<_> = match (&id, from) {
+                            (UnitId::Line(l), Some(f)) => window(order, l, n.window as usize)
+                                .iter()
+                                .filter_map(|w| {
+                                    f.lines
+                                        .get(w)
+                                        .map(|(v, notes)| (w.clone(), v.clone(), notes.clone()))
+                                })
+                                .collect(),
+                            _ => vec![],
+                        };
+                        let root = u.root.clone();
+                        let NodeKind::Transform { name } = &n.kind else {
+                            unreachable!("the checker allows `each` on transforms only")
+                        };
+                        u.running += 1;
+                        let failed = &failed;
+                        running.push(Box::pin(async move {
+                            let start = Instant::now();
+                            // taken once the unit is ready, so a unit waiting on its window holds no permit
+                            let _permit = cx.sems[&n.id].acquire().await.unwrap();
+                            let r = if failed.load(Ordering::Relaxed) {
+                                Err("stopped: the page failed".to_string())
+                            } else {
+                                // nothing to put on: share the pool, a `with_units` copy per unit is quadratic in the page's lines
+                                let view = if near.is_empty() {
+                                    Ok(root)
+                                } else {
+                                    root.with_units(near, vec![])
+                                };
+                                match view {
+                                    Ok(view) => {
+                                        transform::apply_unit(
+                                            cx.set.clone(),
+                                            name.clone(),
+                                            view,
+                                            id.clone(),
+                                            n.params.clone(),
+                                            cx.deps(name, page_id),
+                                        )
+                                        .await
+                                    }
+                                    Err(e) => Err(e),
+                                }
+                            };
+                            Event::Unit(i, id, r, start, Instant::now())
+                        }));
+                    }
+                    if result.is_ok() && u.todo.is_empty() && u.passing.is_empty() && u.running == 0
+                    {
+                        u.finished = true;
+                        changed = true;
+                        // kept: a node streaming from this one still reads them
+                        let lines = u
+                            .lines
+                            .iter()
+                            .map(|(l, (v, notes))| (l.clone(), v.clone(), notes.clone()))
+                            .collect();
+                        let regions = std::mem::take(&mut u.regions);
+                        let out = u.root.with_units(lines, regions);
+                        let outcome = match &out {
+                            Ok(_) => Outcome::Ok,
+                            Err(e) => Outcome::Failed(e.clone()),
+                        };
+                        ms.insert(n.id.clone(), record_units(cx, page_id, n, &u, outcome));
+                        match out {
+                            Ok(p) => {
+                                vals.insert(format!("{}.page", n.id), Value::Pool(p));
+                            }
+                            Err(e) => result = Err(format!("{}: {e}", n.id)),
                         }
                     }
                 }
-                continue;
+                units.insert(i, u);
             }
-            let ins: BTreeMap<String, Value> = n
-                .inputs
-                .iter()
-                .map(|(p, w)| (p.clone(), vals[&w.from].clone()))
-                .collect();
-            let page_id = page.id.as_str();
-            running.push(async move { (i, run_node(cx, n, page_id, ins).await) });
         }
-        let Some((i, (res, elapsed))) = running.next().await else {
+        failed.store(result.is_err(), Ordering::Relaxed);
+        let Some(ev) = running.next().await else {
             break;
         };
-        *ms.entry(nodes[i].id.clone()).or_insert(0) += elapsed;
-        match res {
-            Ok(outs) => {
-                absent.extend(
-                    nodes[i]
-                        .optional
-                        .iter()
-                        .filter(|p| !outs.contains_key(*p))
-                        .map(|p| format!("{}.{p}", nodes[i].id)),
-                );
-                for (port, v) in outs {
-                    vals.insert(format!("{}.{port}", nodes[i].id), v);
+        match ev {
+            Event::Node(i, (res, elapsed)) => {
+                *ms.entry(nodes[i].id.clone()).or_insert(0) += elapsed;
+                match res {
+                    Ok(outs) => {
+                        absent.extend(
+                            nodes[i]
+                                .optional
+                                .iter()
+                                .filter(|p| !outs.contains_key(*p))
+                                .map(|p| format!("{}.{p}", nodes[i].id)),
+                        );
+                        for (port, v) in outs {
+                            vals.insert(format!("{}.{port}", nodes[i].id), v);
+                        }
+                    }
+                    Err(e) if result.is_ok() => result = Err(e),
+                    Err(_) => {}
                 }
             }
-            Err(e) if result.is_ok() => result = Err(e),
-            Err(_) => {}
+            Event::Unit(i, id, res, start, end) => {
+                let u = units.get_mut(&i).expect("a unit's node is listed");
+                u.running -= 1;
+                u.span = Some(
+                    u.span
+                        .map_or((start, end), |(a, b)| (a.min(start), b.max(end))),
+                );
+                let res = res.and_then(|(out, t)| {
+                    if let Some((a, b)) = t {
+                        let (x, y) = u.tokens.unwrap_or_default();
+                        u.tokens = Some((x + a, y + b));
+                    }
+                    match (id, out) {
+                        (UnitId::Line(l), UnitOut::Line(v, notes)) => {
+                            u.done.insert(l.clone());
+                            u.lines.insert(l, (v, Arc::new(notes)));
+                            Ok(())
+                        }
+                        (UnitId::Region(r), UnitOut::Region(notes)) => {
+                            u.regions.push((r, Arc::new(notes)));
+                            Ok(())
+                        }
+                        _ => Err("a line unit answered for a region, or the reverse".to_string()),
+                    }
+                });
+                if let Err(e) = res {
+                    let e = format!("{}: {e}", nodes[i].id);
+                    u.err.get_or_insert(e.clone());
+                    if result.is_ok() {
+                        result = Err(e);
+                    }
+                }
+            }
         }
     }
     drop(running);
+    // an `each` node the page's failure stopped still gets its one usage line
+    for (i, u) in units.iter().filter(|(_, u)| !u.finished) {
+        let why = u
+            .err
+            .clone()
+            .unwrap_or_else(|| "stopped: the page failed".to_string());
+        ms.insert(
+            nodes[*i].id.clone(),
+            record_units(cx, page_id, &nodes[*i], u, Outcome::Failed(why)),
+        );
+    }
     if result.is_ok()
         && let Some(i) = started.iter().position(|s| !s)
     {

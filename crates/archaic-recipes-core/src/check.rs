@@ -1,5 +1,5 @@
 use crate::ports::{Catalogue, PortType};
-use crate::recipe::{Node, NodeKind, PortDecl, Recipe};
+use crate::recipe::{Each, Node, NodeKind, PortDecl, Recipe};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +31,11 @@ pub enum CheckError {
     /// A recipe output of a type that only flows between nodes.
     NotAnOutput {
         output: String,
+        why: &'static str,
+    },
+    /// A misused `each`, `select` or `window`.
+    PerUnit {
+        node: String,
         why: &'static str,
     },
 }
@@ -107,6 +112,42 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                     node: n.id.clone(),
                     port: port.clone(),
                 });
+            }
+        }
+        let per_unit = |why| CheckError::PerUnit {
+            node: n.id.clone(),
+            why,
+        };
+        if n.each.is_some() {
+            let pool_in = n.inputs.len() == 1
+                && n.inputs
+                    .get("page")
+                    .and_then(|w| resolve(r, &w.from))
+                    .is_some_and(|(t, _)| t == PortType::Pool);
+            if !matches!(n.kind, NodeKind::Transform { .. })
+                || !pool_in
+                || n.outputs != BTreeMap::from([("page".to_string(), PortType::Pool)])
+            {
+                errs.push(per_unit(
+                    "an `each` node is a transform with one input `page: pool` and one output `page: pool`",
+                ));
+            }
+        } else if n.select.is_some() {
+            errs.push(per_unit("`select` needs `each`"));
+        }
+        if n.window > 0 && n.each != Some(Each::Line) {
+            errs.push(per_unit("`window` needs `each: line`"));
+        } else if n.window > 0 {
+            let from_each_line = n
+                .inputs
+                .get("page")
+                .and_then(|w| resolve(r, &w.from))
+                .and_then(|(_, from)| r.nodes.iter().find(|m| Some(m.id.as_str()) == from))
+                .is_some_and(|m| m.each == Some(Each::Line));
+            if !from_each_line {
+                errs.push(per_unit(
+                    "`window` needs an input from an `each: line` node",
+                ));
             }
         }
         let d = deps.entry(n.id.as_str()).or_default();

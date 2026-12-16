@@ -346,3 +346,91 @@ fn pool_is_not_a_recipe_output() {
         }]
     );
 }
+
+/// `src` makes a pool from text; `unit` maps a pool to a pool.
+fn pool_cat() -> Catalogue {
+    let mut c = text_cat();
+    let sig = |i: PortType| ServiceSig {
+        inputs: [("page".to_string(), i)].into(),
+        outputs: [("page".to_string(), PortType::Pool)].into(),
+    };
+    c.transforms.insert("src".into(), sig(PortType::Text));
+    c.transforms.insert("unit".into(), sig(PortType::Pool));
+    c
+}
+
+fn per_unit(node: &str, extra: &str) -> Result<Plan, Vec<CheckError>> {
+    check(
+        &text_recipe(&format!(
+            "  - {{id: s, name: src, inputs: {{page: input.i}}, outputs: {{page: pool}}}}\n  - {{id: {node}, inputs: {{page: s.page}}, outputs: {{page: pool}}, {extra}}}\n"
+        )),
+        &pool_cat(),
+    )
+}
+
+#[test]
+fn each_node_needs_one_pool_port() {
+    let p = per_unit("u", "name: unit, each: line, select: low").unwrap();
+    let u = p.nodes.iter().find(|n| n.id == "u").unwrap();
+    assert_eq!(
+        (u.each, u.select.as_deref(), u.window),
+        (Some(Each::Line), Some("low"), 0)
+    );
+    assert!(per_unit("u", "name: unit, each: region, select: table").is_ok());
+    let bad = |e: Vec<CheckError>| {
+        e.iter()
+            .any(|e| matches!(e, CheckError::PerUnit { node, why } if node == "u" && why.contains("one input `page: pool`")))
+    };
+    // a text input, not a pool
+    let r = text_recipe(
+        "  - {id: u, name: src, each: line, inputs: {page: input.i}, outputs: {page: pool}}\n",
+    );
+    assert!(bad(check(&r, &pool_cat()).unwrap_err()));
+    // a service is not a per-unit node
+    let mut c = pool_cat();
+    c.services
+        .insert("svc".into(), c.transforms["unit"].clone());
+    let r = text_recipe(
+        "  - {id: s, name: src, inputs: {page: input.i}, outputs: {page: pool}}\n  - {id: u, service: svc, path: /, each: line, inputs: {page: s.page}, outputs: {page: pool}}\n",
+    );
+    assert!(bad(check(&r, &c).unwrap_err()));
+    // `select` alone is refused
+    assert_eq!(
+        per_unit("u", "name: unit, select: low").unwrap_err(),
+        [CheckError::PerUnit {
+            node: "u".into(),
+            why: "`select` needs `each`"
+        }]
+    );
+}
+
+#[test]
+fn window_needs_each_line() {
+    for extra in [
+        "name: unit, window: 1",
+        "name: unit, each: region, window: 1",
+    ] {
+        assert_eq!(
+            per_unit("u", extra).unwrap_err(),
+            [CheckError::PerUnit {
+                node: "u".into(),
+                why: "`window` needs `each: line`"
+            }],
+            "{extra}"
+        );
+    }
+    assert!(per_unit("u", "name: unit, each: line, window: 0").is_ok());
+    // a window over a pool no `each: line` node made has no neighbours to wait for
+    assert_eq!(
+        per_unit("u", "name: unit, each: line, window: 1").unwrap_err(),
+        [CheckError::PerUnit {
+            node: "u".into(),
+            why: "`window` needs an input from an `each: line` node"
+        }]
+    );
+    let r = text_recipe(
+        "  - {id: s, name: src, inputs: {page: input.i}, outputs: {page: pool}}\n  - {id: a, name: unit, each: line, inputs: {page: s.page}, outputs: {page: pool}}\n  - {id: b, name: unit, each: line, window: 2, inputs: {page: a.page}, outputs: {page: pool}}\n",
+    );
+    let p = check(&r, &pool_cat()).unwrap();
+    assert_eq!(p.nodes.iter().find(|n| n.id == "b").unwrap().window, 2);
+}
