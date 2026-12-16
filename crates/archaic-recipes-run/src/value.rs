@@ -4,6 +4,9 @@ use bytes::Bytes;
 use serde_json::Value as Json;
 use std::sync::{Arc, OnceLock};
 
+/// The declaration lxml writes and every ALTO transform puts before its root.
+pub const XML_DECL: &str = "<?xml version='1.0' encoding='UTF-8'?>\n";
+
 /// A page document between nodes; Stage 4 adds the TSDO page.
 #[derive(Debug, Clone)]
 pub enum Doc {
@@ -81,13 +84,13 @@ impl Value {
         }
     }
 
-    /// The ALTO XML of a document value, as the writers store it.
+    /// The ALTO XML of a document value, as the writers store it (a tree gets the declaration every transform wrote before it).
     pub fn alto_xml(&self) -> Option<String> {
         match self {
             Value::Alto(s) => Some(s.text.clone()),
             Value::Doc(d) => match &**d {
                 Doc::Alto(t) => {
-                    let mut out = String::new();
+                    let mut out = String::from(XML_DECL);
                     tree::ser(t, &mut out);
                     Some(out)
                 }
@@ -121,7 +124,10 @@ mod tests {
             &v.as_tree().unwrap(),
             &v.clone().as_tree().unwrap()
         ));
-        assert_eq!(v.alto_xml().as_deref(), Some("<alto/>"));
+        assert_eq!(
+            v.alto_xml().as_deref(),
+            Some("<?xml version='1.0' encoding='UTF-8'?>\n<alto/>")
+        );
         assert!(v.to_json().is_none());
     }
 }
