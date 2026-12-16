@@ -36,6 +36,17 @@ pub struct RegionId(String);
 )]
 pub struct CellId(String);
 
+fn unit_interval(f: &f64) -> bool {
+    (0.0..=1.0).contains(f)
+}
+
+/// A score threshold, in 0..=1.
+#[nutype::nutype(
+    validate(finite, predicate = unit_interval),
+    derive(Debug, Clone, Copy, PartialEq, PartialOrd)
+)]
+pub struct Threshold(f64);
+
 /// What the scheduler knows of a region: its kind and class (data, never interpreted here) and its box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegionInfo {

@@ -1,10 +1,12 @@
 use crate::layout_http::HttpLayout;
+use crate::pool::{AnyPool, LineId, RegionId, Threshold, UnitNotes};
 use crate::service::{Pool, ServiceMap};
 use crate::value::Value;
 use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_core::TransformSig;
 use archaic_recipes_core::chat::{ChatClient, ChatReply, ChatRequest};
-use std::collections::{BTreeMap, HashMap};
+use std::any::Any;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -14,7 +16,25 @@ pub type Ports = BTreeMap<String, Value>;
 /// A transform's output ports, the tokens its model calls used, and its own stats (the counters it computes, when it has any).
 pub type Applied = (Ports, Option<(u64, u64)>, Option<serde_json::Value>);
 
-/// The transforms a host brings: the engine runs recipes made of services and the set it is given (plus the public `pero.to_doc` and `pero.lm`).
+/// One unit of a per-unit node (`each: line | region`): the pool as the unit sees it and the unit's id in it.
+pub enum Unit<'a> {
+    Line {
+        pool: &'a dyn AnyPool,
+        id: &'a LineId,
+    },
+    Region {
+        pool: &'a dyn AnyPool,
+        id: &'a RegionId,
+    },
+}
+
+/// A unit's result: a line unit gives its new line (of the pool's line type) and its notes, a region unit its notes.
+pub enum UnitOut {
+    Line(Arc<dyn Any + Send + Sync>, UnitNotes),
+    Region(UnitNotes),
+}
+
+/// The transforms a host brings: the engine runs recipes made of services and the set it is given (plus the public `pero.to_doc`, `pero.lm` and `lines.policy`).
 pub trait TransformSet: Send + Sync {
     /// Name to port types, for the recipe check.
     fn signatures(&self) -> BTreeMap<String, TransformSig>;
@@ -35,6 +55,18 @@ pub trait TransformSet: Send + Sync {
         deps: &Deps,
         chat: Option<&dyn ChatClient>,
     ) -> Result<Applied, String>;
+    /// One unit of an `each` node, run like `apply` (blocking pool, counting client). `ins` holds the unit's view of the pool as `page`.
+    fn apply_unit(
+        &self,
+        name: &str,
+        _unit: Unit<'_>,
+        _ins: &Ports,
+        _params: &serde_json::Value,
+        _deps: &Deps,
+        _chat: Option<&dyn ChatClient>,
+    ) -> Result<(UnitOut, Option<(u64, u64)>), String> {
+        Err(format!("`{name}` is not a per-unit transform"))
+    }
 }
 
 /// The empty set: the engine alone.
@@ -230,6 +262,56 @@ fn pero_lm(ins: &Ports, params: &serde_json::Value) -> Result<Applied, String> {
     ))
 }
 
+/// `lines.policy`, the public line policy: the pool with the selection `params.name` set to every line (`mode: on`), none (`off`), or the lines
+/// scoring under `params.below` plus the lines without a score (`below`).
+fn lines_policy(ins: &Ports, params: &serde_json::Value) -> Result<Applied, String> {
+    let bad = "lines.policy takes `name` (a string), `mode` (on, off or below) and `below` (a number in 0..=1, needed by `mode: below`)";
+    let m = params.as_object().ok_or(bad)?;
+    if m.keys()
+        .any(|k| !["name", "mode", "below"].contains(&k.as_str()))
+    {
+        return Err(bad.into());
+    }
+    let name = m.get("name").and_then(|v| v.as_str()).ok_or(bad)?;
+    let below = match m.get("below") {
+        None => None,
+        Some(v) => Some(
+            v.as_f64()
+                .and_then(|f| Threshold::try_new(f).ok())
+                .ok_or(format!(
+                    "lines.policy: `below` must be a number in 0..=1, not {v}"
+                ))?,
+        ),
+    };
+    let Some(Value::Pool(pool)) = ins.get("page") else {
+        return Err("input `page` is not a pool".into());
+    };
+    let order = pool.order().iter();
+    let picked: BTreeSet<LineId> = match m.get("mode").and_then(|v| v.as_str()) {
+        Some("on") => order.cloned().collect(),
+        Some("off") => BTreeSet::new(),
+        Some("below") => {
+            let below = below.ok_or("lines.policy: `mode: below` needs `below`")?;
+            order
+                .filter(|l| {
+                    pool.score(l)
+                        .is_none_or(|s| f64::from(s) < below.into_inner())
+                })
+                .cloned()
+                .collect()
+        }
+        _ => return Err(bad.into()),
+    };
+    Ok((
+        BTreeMap::from([(
+            "page".to_string(),
+            Value::Pool(pool.with_selection(name, picked)),
+        )]),
+        None,
+        None,
+    ))
+}
+
 /// The model-calling transforms take an optional integer `priority` (the vLLM request priority, lower first); it is not one of their own knobs, so it is taken out before they read their params.
 fn split_priority(
     set: &dyn TransformSet,
@@ -260,8 +342,23 @@ fn apply_sync(
     match name {
         "pero.to_doc" => return pero_to_doc(ins, params),
         "pero.lm" => return pero_lm(ins, params),
+        "lines.policy" => return lines_policy(ins, params),
         _ => {}
     }
+    let ((ports, _, stats), tokens) = counted(set, name, params, deps, |params, chat| {
+        set.apply(name, ins, params, deps, chat)
+    })?;
+    Ok((ports, tokens, stats))
+}
+
+/// Runs `f` with the counting client (priority taken out of the params) and returns its answer with the tokens its calls used.
+fn counted<T>(
+    set: &dyn TransformSet,
+    name: &str,
+    params: &serde_json::Value,
+    deps: &Deps,
+    f: impl FnOnce(&serde_json::Value, Option<&dyn ChatClient>) -> Result<T, String>,
+) -> Result<(T, Option<(u64, u64)>), String> {
     let (params, priority) = split_priority(set, name, params)?;
     let counting = deps.chat.as_deref().map(|c| Counting {
         inner: c,
@@ -273,17 +370,42 @@ fn apply_sync(
     if set.is_model(name) && counting.is_none() {
         return Err("no `vllm` service or no declared `models: vllm`".into());
     }
-    let (ports, _, stats) = set.apply(
-        name,
-        ins,
-        &params,
-        deps,
-        counting.as_ref().map(|c| c as &dyn ChatClient),
-    )?;
+    let out = f(&params, counting.as_ref().map(|c| c as &dyn ChatClient))?;
     let tokens = counting
         .filter(|c| c.calls.load(Ordering::Relaxed) > 0)
         .map(|c| (c.tokens_in.into_inner(), c.tokens_out.into_inner()));
-    Ok((ports, tokens, stats))
+    Ok((out, tokens))
+}
+
+/// Which unit of a pool an `each` node runs.
+#[derive(Clone)]
+pub(crate) enum UnitId {
+    Line(LineId),
+    Region(RegionId),
+}
+
+/// One unit of the set's per-unit transform on the blocking pool, as `apply` runs a transform: a panic fails only its page. The tokens are the engine's count.
+pub(crate) async fn apply_unit(
+    set: Arc<dyn TransformSet>,
+    name: String,
+    pool: Arc<dyn AnyPool>,
+    id: UnitId,
+    params: serde_json::Value,
+    deps: Deps,
+) -> Result<(UnitOut, Option<(u64, u64)>), String> {
+    tokio::task::spawn_blocking(move || {
+        let unit = match &id {
+            UnitId::Line(id) => Unit::Line { pool: &*pool, id },
+            UnitId::Region(id) => Unit::Region { pool: &*pool, id },
+        };
+        let ins = Ports::from([("page".to_string(), Value::Pool(pool.clone()))]);
+        let ((out, _), tokens) = counted(&*set, &name, &params, &deps, |params, chat| {
+            set.apply_unit(&name, unit, &ins, params, &deps, chat)
+        })?;
+        Ok((out, tokens))
+    })
+    .await
+    .map_err(|e| format!("transform panicked: {e}"))?
 }
 
 #[cfg(test)]
