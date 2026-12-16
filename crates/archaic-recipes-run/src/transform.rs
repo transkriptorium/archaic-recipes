@@ -4,7 +4,7 @@ use crate::value::Value;
 use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_core::TransformSig;
 use archaic_recipes_core::chat::{ChatClient, ChatReply, ChatRequest};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -14,7 +14,7 @@ pub type Ports = BTreeMap<String, Value>;
 /// A transform's output ports, the tokens its model calls used, and its own stats (the counters it computes, when it has any).
 pub type Applied = (Ports, Option<(u64, u64)>, Option<serde_json::Value>);
 
-/// The transforms a host brings: the engine runs recipes made of services and the set it is given (plus the public `pero.to_doc`).
+/// The transforms a host brings: the engine runs recipes made of services and the set it is given (plus the public `pero.to_doc` and `pero.lm`).
 pub trait TransformSet: Send + Sync {
     /// Name to port types, for the recipe check.
     fn signatures(&self) -> BTreeMap<String, TransformSig>;
@@ -165,6 +165,71 @@ fn pero_to_doc(ins: &Ports, params: &serde_json::Value) -> Result<Applied, Strin
     ))
 }
 
+/// `pero.lm`, the public line decoder: every line of a PERO v2 result with a matrix gets the text of a CTC beam search with the character LM
+/// `params.name` (`ctc_lm::relabel`), read from `$CHAR_LM_DIR/<name>.arpa.gz` or `.arpa` once per process. Optional: `map` (an object, PERO class
+/// to LM token, for an LM written with other characters) and `neutral` (a list of tokens the LM may lack without being banned).
+fn pero_lm(ins: &Ports, params: &serde_json::Value) -> Result<Applied, String> {
+    let bad = "pero.lm takes `name` (a string), `map` (an object of strings) and `neutral` (a list of strings)";
+    let m = params.as_object().ok_or(bad)?;
+    if m.keys()
+        .any(|k| !["name", "map", "neutral"].contains(&k.as_str()))
+    {
+        return Err(bad.into());
+    }
+    let name = m.get("name").and_then(|v| v.as_str()).ok_or(bad)?;
+    let map: HashMap<String, String> = match m.get("map") {
+        None => HashMap::new(),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad)?,
+    };
+    let neutral: Vec<String> = match m.get("neutral") {
+        None => vec![],
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| bad)?,
+    };
+    // the name becomes a file name: no path in it
+    if name.is_empty()
+        || name.starts_with('.')
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    {
+        return Err(format!("pero.lm: bad LM name `{name}`"));
+    }
+    let dir = std::env::var_os("CHAR_LM_DIR")
+        .filter(|d| !d.is_empty())
+        .ok_or("pero.lm: set CHAR_LM_DIR to the directory of the LM files")?;
+    let dir = std::path::Path::new(&dir);
+    let path = [".arpa.gz", ".arpa"]
+        .iter()
+        .map(|ext| dir.join(format!("{name}{ext}")))
+        .find(|p| p.is_file())
+        .ok_or(format!(
+            "pero.lm: no {name}.arpa.gz or {name}.arpa in {}",
+            dir.display()
+        ))?;
+    let lm = crate::ctc_lm::load(&path)?;
+    let Some(Value::PeroResult(pero)) = ins.get("pero") else {
+        return Err("input `pero` is not a PERO result".into());
+    };
+    let mut pero = (**pero).clone();
+    let neutral: Vec<&str> = neutral.iter().map(String::as_str).collect();
+    let stats = crate::ctc_lm::relabel(
+        &mut pero,
+        &lm,
+        crate::ctc_lm::Beam::default(),
+        &map,
+        &neutral,
+    )?;
+    if stats.get("no_matrix").is_none() {
+        // the ALTO header names the LM
+        pero["engine"]["lm"] = name.into();
+    }
+    Ok((
+        BTreeMap::from([("pero".to_string(), Value::PeroResult(Arc::new(pero)))]),
+        None,
+        Some(stats),
+    ))
+}
+
 /// The model-calling transforms take an optional integer `priority` (the vLLM request priority, lower first); it is not one of their own knobs, so it is taken out before they read their params.
 fn split_priority(
     set: &dyn TransformSet,
@@ -192,8 +257,10 @@ fn apply_sync(
     params: &serde_json::Value,
     deps: &Deps,
 ) -> Result<Applied, String> {
-    if name == "pero.to_doc" {
-        return pero_to_doc(ins, params);
+    match name {
+        "pero.to_doc" => return pero_to_doc(ins, params),
+        "pero.lm" => return pero_lm(ins, params),
+        _ => {}
     }
     let (params, priority) = split_priority(set, name, params)?;
     let counting = deps.chat.as_deref().map(|c| Counting {

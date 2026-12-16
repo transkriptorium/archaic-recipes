@@ -65,6 +65,7 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
     /// Headers whose value is a `when` condition (`{ne: ["${params.x}", y]}`): `Recipe::resolve` sends `true` or `false` as the header's value.
+    /// `{if: <condition>, then: "<value>"}` sends that value when the condition holds and no header otherwise.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers_when: BTreeMap<String, serde_json::Value>,
     /// Output ports a transform may leave out of its answer. A node reading one is skipped for that page and passes on its same-named inputs; any other output

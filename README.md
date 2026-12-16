@@ -14,7 +14,7 @@ You need a Rust toolchain (edition 2024).
 cargo install --git https://github.com/transkriptorium/archaic-recipes archaic-recipes-cli
 ```
 
-The installed binary runs recipes made of services and the public transform `pero.to_doc`. A host that brings more transforms calls `archaic_recipes_cli::main_with(set)` with its `TransformSet`.
+The installed binary runs recipes made of services and the public transforms `pero.to_doc` and `pero.lm` (line text from PERO's matrix with a character LM, `CHAR_LM_DIR`). A host that brings more transforms calls `archaic_recipes_cli::main_with(set)` with its `TransformSet`.
 
 ### Services
 

@@ -208,6 +208,9 @@ fn eval_when(w: &Value, node: &str) -> Result<bool, ParamError> {
             match (op.as_str(), p.as_array()) {
                 ("eq", Some(p)) if p.len() == 2 => Ok(p[0] == p[1]),
                 ("ne", Some(p)) if p.len() == 2 => Ok(p[0] != p[1]),
+                ("any", Some(p)) => p
+                    .iter()
+                    .try_fold(false, |acc, x| Ok(acc || eval_when(x, node)?)),
                 _ => Err(bad()),
             }
         }
@@ -255,7 +258,13 @@ impl Recipe {
             substitute(&mut n.params, &n.id, &vals)?;
             for (k, mut w) in std::mem::take(&mut n.headers_when) {
                 substitute(&mut w, &n.id, &vals)?;
-                let v = eval_when(&w, &n.id)?.to_string();
+                // `{if: <when>, then: "<value>"}` sends the value only when the condition holds; a bare condition sends `true` or `false`
+                let then = w.get("then").and_then(Value::as_str).map(String::from);
+                let v = match (w.as_object().map(|m| m.len()), w.get("if"), then) {
+                    (Some(2), Some(c), Some(then)) => eval_when(c, &n.id)?.then_some(then),
+                    _ => Some(eval_when(&w, &n.id)?.to_string()),
+                };
+                let Some(v) = v else { continue };
                 if n.headers.insert(k.clone(), v).is_some() {
                     return Err(ParamError::HeaderTwice {
                         node: n.id.clone(),

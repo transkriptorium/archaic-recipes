@@ -1,5 +1,6 @@
 pub mod align;
 pub mod catalogue;
+pub mod ctc_lm;
 pub mod exec;
 pub mod ink;
 pub mod layout_http;
