@@ -156,7 +156,10 @@ fn pero_to_doc(ins: &Ports, params: &serde_json::Value) -> Result<Applied, Strin
         .as_str()
         .ok_or("PERO result has no usable `alto`")?;
     Ok((
-        BTreeMap::from([("alto".to_string(), Value::Alto(Arc::new(alto.to_string())))]),
+        BTreeMap::from([(
+            "alto".to_string(),
+            Value::Alto(Arc::new(alto.to_string().into())),
+        )]),
         None,
         None,
     ))

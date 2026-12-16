@@ -38,7 +38,7 @@ impl TransformSet for V4 {
         };
         let a = a.replace("ns-v2#", "ns-v4#");
         Ok((
-            [("alto".to_string(), Value::Alto(Arc::new(a)))].into(),
+            [("alto".to_string(), Value::Alto(Arc::new(a.into())))].into(),
             None,
             None,
         ))

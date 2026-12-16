@@ -647,6 +647,7 @@ mod tests {
             (s["pages_ok"].clone(), s["skipped"].clone()),
             (json!(3), json!(0))
         );
+        // this run writes the ALTO string as it came: no tree is parsed, and other tests share the process counters
         assert!(s["stats"]["parses"].is_u64() && s["stats"]["serialises"].is_u64());
         assert!(exists(&out, "a.alto.xml").await && exists(&out, "b.alto.xml").await);
         assert!(exists(&out, "página-ñ.alto.xml").await, "non-ASCII key");

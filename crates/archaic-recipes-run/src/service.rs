@@ -140,14 +140,10 @@ fn text_of(v: &Value) -> Option<String> {
 }
 
 fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
-    let s = || {
-        j.as_str()
-            .map(|s| Arc::new(s.to_string()))
-            .ok_or("expected a string")
-    };
+    let s = || j.as_str().map(str::to_string).ok_or("expected a string");
     Ok(match ty {
-        PortType::Alto | PortType::Doc => Value::Alto(s()?),
-        PortType::Text => Value::Text(s()?),
+        PortType::Alto | PortType::Doc => Value::Alto(Arc::new(s()?.into())),
+        PortType::Text => Value::Text(Arc::new(s()?)),
         PortType::Json => Value::Json(Arc::new(j.clone())),
         PortType::PeroResult => Value::PeroResult(Arc::new(j.clone())),
         PortType::Layout => Value::Layout(Arc::new(
@@ -283,7 +279,10 @@ mod tests {
     #[test]
     fn multipart_body_has_every_part_and_a_closing_boundary() {
         let ins = BTreeMap::from([
-            ("alto".to_string(), Value::Alto(Arc::new("<a/>".into()))),
+            (
+                "alto".to_string(),
+                Value::Alto(Arc::new(String::from("<a/>").into())),
+            ),
             (
                 "image".to_string(),
                 Value::Image(Arc::new(Bytes::from_static(b"\xff\x00img"))),

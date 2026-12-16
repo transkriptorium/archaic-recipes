@@ -444,7 +444,10 @@ mod tests {
                         regex: None,
                     })?;
                 return Ok((
-                    BTreeMap::from([("alto".to_string(), Value::Alto(Arc::new(String::new())))]),
+                    BTreeMap::from([(
+                        "alto".to_string(),
+                        Value::Alto(Arc::new(String::new().into())),
+                    )]),
                     None,
                     None,
                 ));

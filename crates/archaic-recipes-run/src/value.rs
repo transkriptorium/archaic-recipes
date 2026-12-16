@@ -2,7 +2,7 @@ use crate::tree::{self, AltoTree};
 use archaic_recipes_core::LayoutRegion;
 use bytes::Bytes;
 use serde_json::Value as Json;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, OnceLock};
 
 /// A page document between nodes; Stage 4 adds the TSDO page.
 #[derive(Debug, Clone)]
@@ -17,15 +17,34 @@ pub enum Value {
     Layout(Arc<Vec<LayoutRegion>>),
     PeroResult(Arc<Json>),
     /// An ALTO string, until every transform reads and writes `Doc`.
-    Alto(Arc<String>),
+    Alto(Arc<AltoText>),
     Doc(Arc<Doc>),
     Json(Arc<Json>),
     Text(Arc<String>),
 }
 
-/// Trees parsed from `Value::Alto` strings, kept while their string lives, so the consumers of one wire share one parse.
-/// shortcut: a process-wide list scanned per call; goes away with `Value::Alto`.
-static PARSED: Mutex<Vec<(Weak<String>, Arc<AltoTree>)>> = Mutex::new(Vec::new());
+/// An ALTO string and its tree, parsed on first use, so the consumers of one wire share one parse.
+#[derive(Debug)]
+pub struct AltoText {
+    text: String,
+    tree: OnceLock<Arc<AltoTree>>,
+}
+
+impl From<String> for AltoText {
+    fn from(text: String) -> Self {
+        AltoText {
+            text,
+            tree: OnceLock::new(),
+        }
+    }
+}
+
+impl std::ops::Deref for AltoText {
+    type Target = String;
+    fn deref(&self) -> &String {
+        &self.text
+    }
+}
 
 impl Value {
     /// JSON form of a structured value (LayoutRegion has no Serialize; transforms is not ours to edit here).
@@ -51,14 +70,12 @@ impl Value {
                 Doc::Alto(t) => Ok(t.clone()),
             },
             Value::Alto(s) => {
-                let mut parsed = PARSED.lock().unwrap_or_else(|e| e.into_inner());
-                parsed.retain(|(w, _)| w.strong_count() > 0);
-                if let Some((_, t)) = parsed.iter().find(|(w, _)| w.as_ptr() == Arc::as_ptr(s)) {
+                if let Some(t) = s.tree.get() {
                     return Ok(t.clone());
                 }
                 let t = Arc::new(tree::parse(s)?);
-                parsed.push((Arc::downgrade(s), t.clone()));
-                Ok(t)
+                // a racing consumer may have set it first; both get the stored tree
+                Ok(s.tree.get_or_init(|| t).clone())
             }
             _ => Err("not a document".into()),
         }
@@ -67,7 +84,7 @@ impl Value {
     /// The ALTO XML of a document value, as the writers store it.
     pub fn alto_xml(&self) -> Option<String> {
         match self {
-            Value::Alto(s) => Some((**s).clone()),
+            Value::Alto(s) => Some(s.text.clone()),
             Value::Doc(d) => match &**d {
                 Doc::Alto(t) => {
                     let mut out = String::new();
@@ -86,14 +103,14 @@ mod tests {
 
     #[test]
     fn value_alto_string_parses_once_and_shares() {
-        let v = Value::Alto(Arc::new("<alto><Layout/></alto>".into()));
+        let v = Value::Alto(Arc::new(String::from("<alto><Layout/></alto>").into()));
         let (a, b) = (v.clone(), v);
         let (ta, tb) = (a.as_tree().unwrap(), b.as_tree().unwrap());
         // one tree for both consumers is one parse
         assert!(Arc::ptr_eq(&ta, &tb));
         assert_eq!(ta.kids[0].name, "Layout");
         // a different string with the same text is a different document
-        let c = Value::Alto(Arc::new("<alto><Layout/></alto>".into()));
+        let c = Value::Alto(Arc::new(String::from("<alto><Layout/></alto>").into()));
         assert!(!Arc::ptr_eq(&ta, &c.as_tree().unwrap()));
     }
 
