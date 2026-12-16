@@ -1,19 +1,26 @@
 //! The ALTO element tree as lxml holds it (text and tail per element), with its parse and serialise: what `pero_to_tree` builds and a merge edits.
+//! Every element is itself an `AltoTree` (its subtree); a document is its root.
+
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+/// Whole-document parses and serialisations in this process: how a run shows it is not parsing and writing per node.
+pub static PARSES: AtomicUsize = AtomicUsize::new(0);
+pub static SERIALISES: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct El {
+pub struct AltoTree {
     pub name: String,
     pub attrs: Vec<(String, String)>,
     pub text: String,
     pub tail: String,
-    pub kids: Vec<El>,
+    pub kids: Vec<AltoTree>,
     /// lxml writes `<a></a>` for a text set to the empty string (not `<a/>`).
     pub open: bool,
 }
 
-impl El {
+impl AltoTree {
     pub fn new(name: &str) -> Self {
-        El {
+        AltoTree {
             name: name.into(),
             attrs: vec![],
             text: String::new(),
@@ -41,10 +48,11 @@ fn xml_err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-pub fn parse(s: &str) -> Result<El, String> {
+pub fn parse(s: &str) -> Result<AltoTree, String> {
+    PARSES.fetch_add(1, Relaxed);
     use quick_xml::events::{BytesStart, Event};
-    fn open(e: &BytesStart) -> Result<El, String> {
-        let mut el = El::new(e.name().0);
+    fn open(e: &BytesStart) -> Result<AltoTree, String> {
+        let mut el = AltoTree::new(e.name().0);
         for a in e.attributes() {
             let a = a.map_err(xml_err)?;
             el.attrs.push((
@@ -56,7 +64,7 @@ pub fn parse(s: &str) -> Result<El, String> {
         }
         Ok(el)
     }
-    fn text(stack: &mut [El], t: &str) {
+    fn text(stack: &mut [AltoTree], t: &str) {
         if let Some(top) = stack.last_mut() {
             match top.kids.last_mut() {
                 Some(k) => k.tail.push_str(t),
@@ -64,14 +72,14 @@ pub fn parse(s: &str) -> Result<El, String> {
             }
         }
     }
-    fn close(stack: &mut [El], root: &mut Option<El>, el: El) {
+    fn close(stack: &mut [AltoTree], root: &mut Option<AltoTree>, el: AltoTree) {
         match stack.last_mut() {
             Some(p) => p.kids.push(el),
             None => *root = Some(el),
         }
     }
     let mut rd = quick_xml::Reader::from_str(s);
-    let (mut stack, mut root): (Vec<El>, Option<El>) = (vec![], None);
+    let (mut stack, mut root): (Vec<AltoTree>, Option<AltoTree>) = (vec![], None);
     loop {
         match rd.read_event().map_err(xml_err)? {
             Event::Start(e) => stack.push(open(&e)?),
@@ -119,7 +127,12 @@ fn esc(s: &str, attr: bool, out: &mut String) {
     }
 }
 
-pub fn ser(e: &El, out: &mut String) {
+pub fn ser(e: &AltoTree, out: &mut String) {
+    SERIALISES.fetch_add(1, Relaxed);
+    write(e, out);
+}
+
+fn write(e: &AltoTree, out: &mut String) {
     out.push('<');
     out.push_str(&e.name);
     // lxml writes namespace declarations before ordinary attributes
@@ -141,7 +154,7 @@ pub fn ser(e: &El, out: &mut String) {
     out.push('>');
     esc(&e.text, false, out);
     for k in &e.kids {
-        ser(k, out);
+        write(k, out);
         esc(&k.tail, false, out);
     }
     out.push_str("</");

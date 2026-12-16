@@ -11,7 +11,7 @@ fn sig(i: &[(&str, PortType)], o: &[(&str, PortType)]) -> ServiceSig {
 
 /// What a recipe may name: the services (`layout`, `pero`), the public `pero.to_doc` and the transforms of the set, with their port types. `check` and `run` type-check against it.
 pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
-    use PortType::{Alto, Image, Layout, PeroResult};
+    use PortType::{Doc, Image, Layout, PeroResult};
     let mut c = Catalogue::default();
     let s = &mut c.services;
     s.insert(
@@ -31,7 +31,7 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
         .collect();
     c.transforms.insert(
         "pero.to_doc".into(),
-        sig(&[("pero", PeroResult)], &[("alto", Alto)]),
+        sig(&[("pero", PeroResult)], &[("alto", Doc)]),
     );
     c
 }

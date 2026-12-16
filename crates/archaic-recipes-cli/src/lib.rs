@@ -143,8 +143,8 @@ impl OutputWriter for Writer {
     ) -> BoxFuture<'a, std::io::Result<()>> {
         Box::pin(async move {
             let get = |name: &str| self.wires.get(name).and_then(|w| outputs.get(w));
-            if let Some(Value::Alto(a)) = get("alto") {
-                put(&self.out, &format!("{pid}.alto.xml"), a.as_bytes().to_vec()).await?;
+            if let Some(a) = get("alto").and_then(Value::alto_xml) {
+                put(&self.out, &format!("{pid}.alto.xml"), a.into_bytes()).await?;
             }
             if let Some(Value::PeroResult(p)) = get("source")
                 && archaic_recipes_run::pero::PeroPage::from_value(p).is_ok_and(|p| p.truncated())
@@ -444,6 +444,8 @@ async fn run_cmd(
         "skipped_rows": skipped.lock().unwrap().iter().map(|(r, e)| serde_json::json!({"row": r, "error": e})).collect::<Vec<_>>(),
         "truncated_pages": *w.truncated.lock().unwrap(),
         "per_node_ms": s.per_node_ms,
+        // whole-document parses and serialisations in this run
+        "stats": {"parses": archaic_recipes_run::tree::PARSES.load(SeqCst), "serialises": archaic_recipes_run::tree::SERIALISES.load(SeqCst)},
     });
     put(
         &out,
@@ -645,6 +647,8 @@ mod tests {
             (s["pages_ok"].clone(), s["skipped"].clone()),
             (json!(3), json!(0))
         );
+        // this run writes the ALTO string as it came: no tree is parsed, and other tests share the process counters
+        assert!(s["stats"]["parses"].is_u64() && s["stats"]["serialises"].is_u64());
         assert!(exists(&out, "a.alto.xml").await && exists(&out, "b.alto.xml").await);
         assert!(exists(&out, "página-ñ.alto.xml").await, "non-ASCII key");
         assert!(
