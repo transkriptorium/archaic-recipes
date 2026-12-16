@@ -405,6 +405,38 @@ fn each_node_needs_one_pool_port() {
 }
 
 #[test]
+fn each_node_takes_other_inputs_beside_one_pool() {
+    let mut c = pool_cat();
+    c.transforms
+        .get_mut("unit")
+        .unwrap()
+        .inputs
+        .insert("image".into(), PortType::Image);
+    let run = |inputs: &str| {
+        let r = Recipe::from_yaml(&format!(
+            "name: t\nversion: 1\nmeter: page\ninputs: [{{name: i, type: text}}, {{name: img, type: image}}]\nnodes:\n  - {{id: s, name: src, inputs: {{page: input.i}}, outputs: {{page: pool}}}}\n  - {{id: t, name: src, inputs: {{page: input.i}}, outputs: {{page: pool}}}}\n  - {{id: u, name: unit, each: line, inputs: {{{inputs}}}, outputs: {{page: pool}}}}\n"
+        ))
+        .unwrap();
+        check(&r, &c)
+    };
+    assert!(run("page: s.page, image: input.img").is_ok());
+    // no pool input
+    assert!(
+        run("image: input.img")
+            .unwrap_err()
+            .iter()
+            .any(|e| matches!(e, CheckError::PerUnit { node, .. } if node == "u"))
+    );
+    // two pool inputs
+    assert!(
+        run("page: s.page, image: t.page")
+            .unwrap_err()
+            .iter()
+            .any(|e| matches!(e, CheckError::PerUnit { node, .. } if node == "u"))
+    );
+}
+
+#[test]
 fn window_needs_each_line() {
     for extra in [
         "name: unit, window: 1",

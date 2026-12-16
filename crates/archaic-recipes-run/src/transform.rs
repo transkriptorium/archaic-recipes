@@ -57,7 +57,7 @@ pub trait TransformSet: Send + Sync {
         deps: &Deps,
         chat: Option<&dyn ChatClient>,
     ) -> Result<Applied, String>;
-    /// One unit of an `each` node, run like `apply` (blocking pool, counting client). `ins` holds the unit's view of the pool as `page`; see `Unit`
+    /// One unit of an `each` node, run like `apply` (blocking pool, counting client). `ins` holds the unit's view of the pool as `page` and the node's other inputs as wired; see `Unit`
     /// for which lines in it are current.
     fn apply_unit(
         &self,
@@ -393,6 +393,7 @@ pub(crate) async fn apply_unit(
     name: String,
     pool: Arc<dyn AnyPool>,
     id: UnitId,
+    extra: Arc<Ports>,
     params: serde_json::Value,
     deps: Deps,
 ) -> Result<(UnitOut, Option<(u64, u64)>), String> {
@@ -401,7 +402,8 @@ pub(crate) async fn apply_unit(
             UnitId::Line(id) => Unit::Line { pool: &*pool, id },
             UnitId::Region(id) => Unit::Region { pool: &*pool, id },
         };
-        let ins = Ports::from([("page".to_string(), Value::Pool(pool.clone()))]);
+        let mut ins = (*extra).clone();
+        ins.insert("page".to_string(), Value::Pool(pool.clone()));
         let ((out, _), tokens) = counted(&*set, &name, &params, &deps, |params, chat| {
             set.apply_unit(&name, unit, &ins, params, &deps, chat)
         })?;
