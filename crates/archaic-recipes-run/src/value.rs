@@ -24,6 +24,8 @@ pub enum Value {
     Doc(Arc<Doc>),
     Json(Arc<Json>),
     Text(Arc<String>),
+    /// A page as a pool of lines; it has no JSON or ALTO form.
+    Pool(Arc<dyn crate::pool::AnyPool>),
 }
 
 /// An ALTO string and its tree, parsed on first use, so the consumers of one wire share one parse.

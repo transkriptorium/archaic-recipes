@@ -3,6 +3,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{ImageEncoder, RgbImage, codecs::png};
 use serde_json::{Value, json};
 
+#[derive(Clone, PartialEq)]
 pub enum Part {
     Text(String),
     Image(RgbImage),
@@ -16,23 +17,27 @@ pub enum Role {
 }
 
 /// The Python passes send plain strings for system and assistant turns and part lists for the user turn that carries a crop.
+#[derive(Clone, PartialEq)]
 pub enum Content {
     Text(String),
     Parts(Vec<Part>),
 }
 
+#[derive(Clone, PartialEq)]
 pub struct Msg {
     pub role: Role,
     pub content: Content,
 }
 
+/// Equal requests get equal answers (temperature 0), which is what lets a prefetched reply stand in for a call.
+#[derive(Clone, PartialEq)]
 pub struct ChatRequest {
     pub messages: Vec<Msg>,
     pub max_tokens: u32,
     pub regex: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ChatReply {
     pub text: String,
     pub token_ids: Vec<u32>,

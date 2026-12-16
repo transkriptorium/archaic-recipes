@@ -5,6 +5,7 @@ pub mod exec;
 pub mod ink;
 pub mod layout_http;
 pub mod pero;
+pub mod pool;
 pub mod service;
 pub mod transform;
 pub mod tree;

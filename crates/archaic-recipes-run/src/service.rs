@@ -135,7 +135,7 @@ fn text_of(v: &Value) -> Option<String> {
         Value::Text(s) => s.to_string(),
         Value::Alto(_) | Value::Doc(_) => v.alto_xml()?,
         Value::Layout(_) | Value::PeroResult(_) | Value::Json(_) => v.to_json()?.to_string(),
-        Value::Image(_) => return None,
+        Value::Image(_) | Value::Pool(_) => return None,
     })
 }
 
@@ -150,6 +150,7 @@ fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
             serde_json::from_value(j.clone()).map_err(|e| e.to_string())?,
         )),
         PortType::Image => return Err("a service cannot return an image".into()),
+        PortType::Pool => return Err("a service cannot return a pool".into()),
     })
 }
 

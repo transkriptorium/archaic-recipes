@@ -323,3 +323,26 @@ fn alto_type_is_an_alias_of_doc() {
     assert_eq!(serde_json::to_value(PortType::Doc).unwrap(), "doc");
     assert_ne!(PortType::Doc, PortType::Text);
 }
+
+#[test]
+fn pool_is_not_a_recipe_output() {
+    let mut c = text_cat();
+    c.transforms.insert(
+        "split".into(),
+        ServiceSig {
+            inputs: [("x".to_string(), PortType::Text)].into(),
+            outputs: [("o".to_string(), PortType::Pool)].into(),
+        },
+    );
+    let r = Recipe::from_yaml(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{name: i, type: text}]\noutputs: [{name: p, type: pool, wire: s.o}]\nnodes:\n  - {id: s, name: split, inputs: {x: input.i}, outputs: {o: pool}}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        check(&r, &c).unwrap_err(),
+        [CheckError::NotAnOutput {
+            output: "p".into(),
+            why: "pool is an internal wire, not an output",
+        }]
+    );
+}

@@ -28,6 +28,11 @@ pub enum CheckError {
     DuplicateNode(String),
     /// A model-calling transform in a recipe with no `models: vllm:` entry.
     UndeclaredModel(String),
+    /// A recipe output of a type that only flows between nodes.
+    NotAnOutput {
+        output: String,
+        why: &'static str,
+    },
 }
 
 /// Nodes in an order where every node follows the nodes it reads from.
@@ -136,6 +141,13 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
     }
 
     for o in &r.outputs {
+        if o.ty == PortType::Pool {
+            errs.push(CheckError::NotAnOutput {
+                output: o.name.clone(),
+                why: "pool is an internal wire, not an output",
+            });
+            continue;
+        }
         let Some(w) = &o.wire else {
             errs.push(CheckError::UnwiredInput {
                 node: "output".into(),
