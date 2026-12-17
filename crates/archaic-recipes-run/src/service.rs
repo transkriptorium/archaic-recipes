@@ -315,6 +315,7 @@ pub(crate) struct Meter {
     pub(crate) sink: Arc<dyn crate::usage::UsageSink>,
     pub(crate) run_id: String,
     pub(crate) node: String,
+    pub(crate) service: String,
 }
 
 impl ServiceClient {
@@ -339,6 +340,7 @@ impl ServiceClient {
                     |_| crate::usage::Outcome::Ok,
                 ),
                 url,
+                service: Some(m.service.clone()),
                 tokens_in: tokens.map(|t| t.0),
                 tokens_out: tokens.map(|t| t.1),
                 stats: None,

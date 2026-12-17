@@ -28,6 +28,9 @@ pub struct UsageEvent {
     /// The server a service call went to, after failover; absent for transforms.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The contract service a transform called (`Deps::service`); absent for a node's own record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
     pub tokens_in: Option<u64>,
     pub tokens_out: Option<u64>,
     /// The transform's own counters (not part of the usage line; see `StatsSink`).

@@ -176,11 +176,6 @@ pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<(
     r.map_err(|e| std::io::Error::other(err(e)))
 }
 
-/// Drops a page's earlier ALTO before it is reprocessed (`--force`), so a page that now fails leaves nothing stale.
-pub async fn clear(op: &Operator, pid: &str) -> Result<(), String> {
-    op.delete(&format!("{pid}.alto.xml")).await.map_err(err)
-}
-
 /// File names directly under the root.
 async fn names(op: &Operator) -> Result<Vec<String>, String> {
     let entries = op.list("/").await.map_err(err)?;
