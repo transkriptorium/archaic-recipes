@@ -526,6 +526,13 @@ pub fn word_posteriors(texts: &[String], post: &[f64]) -> Vec<(f64, Vec<(String,
     out
 }
 
+/// What one line's decode gives back: nothing to do, no alignment, or the new words and (when it changed) the new text.
+enum Decoded {
+    Skipped,
+    Unaligned,
+    Done(Vec<Word>, Option<String>),
+}
+
 fn wc4(v: f64) -> f64 {
     (v * 1e4).round() / 1e4
 }
@@ -545,6 +552,20 @@ pub fn relabel(
     p: Beam,
     map: &HashMap<String, String>,
     neutral: &[&str],
+) -> Result<Json, String> {
+    let n = std::thread::available_parallelism().map_or(1, usize::from);
+    // shortcut: the cap of 8 is untuned; Task 14 measures it.
+    relabel_with(pero, lm, p, map, neutral, n.min(8))
+}
+
+/// [`relabel`] with the number of threads given; the result does not depend on it.
+pub fn relabel_with(
+    pero: &mut Json,
+    lm: &ArpaLm,
+    p: Beam,
+    map: &HashMap<String, String>,
+    neutral: &[&str],
+    threads: usize,
 ) -> Result<Json, String> {
     let page = PeroPage::from_value(pero)?;
     let blob = pero::blob(pero)?;
@@ -575,66 +596,92 @@ pub fn relabel(
             c.next().is_none().then_some((ch, i as u16))
         })
         .collect();
-    let (mut lines, mut changed, mut unaligned) = (0, 0, 0);
-    for (ri, r) in page.regions.iter().enumerate() {
-        for (li, l) in r.lines.iter().enumerate() {
-            let Some(lg) = &l.logits else { continue };
-            let (idx, lp) = lg.matrix(&blob)?;
-            let m = Matrix {
-                idx: &idx,
-                lp: &lp,
-                k: lg.k as usize,
-            };
-            lines += 1;
-            let Some(rows) = dense_rows(&m, classes, blank) else {
-                continue;
-            };
-            let hyps = beam_search(&rows, classes, blank, p, Some(&fusion));
-            let texts: Vec<String> = hyps
-                .iter()
-                .map(|(q, _)| {
-                    q.iter()
-                        .map(|&c| page.alphabet[c as usize].as_str())
-                        .collect()
+    let jobs: Vec<(usize, usize, &Line)> = page
+        .regions
+        .iter()
+        .enumerate()
+        .flat_map(|(ri, r)| r.lines.iter().enumerate().map(move |(li, l)| (ri, li, l)))
+        .filter(|(_, _, l)| l.logits.is_some())
+        .collect();
+    let one = |&(_, _, l): &(usize, usize, &Line)| -> Result<Decoded, String> {
+        let lg = l.logits.as_ref().ok_or("line without a matrix")?;
+        let (idx, lp) = lg.matrix(&blob)?;
+        let m = Matrix {
+            idx: &idx,
+            lp: &lp,
+            k: lg.k as usize,
+        };
+        let Some(rows) = dense_rows(&m, classes, blank) else {
+            return Ok(Decoded::Skipped);
+        };
+        let hyps = beam_search(&rows, classes, blank, p, Some(&fusion));
+        let texts: Vec<String> = hyps
+            .iter()
+            .map(|(q, _)| {
+                q.iter()
+                    .map(|&c| page.alphabet[c as usize].as_str())
+                    .collect()
+            })
+            .collect();
+        let top = hyps[0].1;
+        let e: Vec<f64> = hyps.iter().map(|h| f64::from(h.1 - top).exp()).collect();
+        let post: Vec<f64> = e.iter().map(|x| x / e.iter().sum::<f64>()).collect();
+        let text = &texts[0];
+        let best = split(text);
+        let same = text == &l.text;
+        let ws = if same
+            && l.words.len() == best.len()
+            && l.words.iter().zip(&best).all(|(w, b)| w.text == *b)
+        {
+            Some(l.words.clone())
+        } else if best.is_empty() {
+            Some(vec![])
+        } else {
+            words(&m, l, text, &alphabet, classes)
+        };
+        let Some(mut ws) = ws else {
+            return Ok(Decoded::Unaligned);
+        };
+        for (w, (wc, alts)) in ws.iter_mut().zip(word_posteriors(&texts, &post)) {
+            w.wc = serde_json::Number::from_f64(wc4(wc)).ok_or("WC is not finite")?;
+            w.alternatives = alts
+                .into_iter()
+                .filter(|a| wc4(a.1) > 0.0)
+                .map(|(text, v)| Alternative {
+                    text,
+                    purpose: format!("lm WC={:.4}", wc4(v)),
                 })
                 .collect();
-            let top = hyps[0].1;
-            let e: Vec<f64> = hyps.iter().map(|h| f64::from(h.1 - top).exp()).collect();
-            let post: Vec<f64> = e.iter().map(|x| x / e.iter().sum::<f64>()).collect();
-            let text = &texts[0];
-            let best = split(text);
-            let same = text == &l.text;
-            let ws = if same
-                && l.words.len() == best.len()
-                && l.words.iter().zip(&best).all(|(w, b)| w.text == *b)
-            {
-                Some(l.words.clone())
-            } else if best.is_empty() {
-                Some(vec![])
-            } else {
-                words(&m, l, text, &alphabet, classes)
-            };
-            let Some(mut ws) = ws else {
-                unaligned += 1;
-                continue;
-            };
-            for (w, (wc, alts)) in ws.iter_mut().zip(word_posteriors(&texts, &post)) {
-                w.wc = serde_json::Number::from_f64(wc4(wc)).ok_or("WC is not finite")?;
-                w.alternatives = alts
-                    .into_iter()
-                    .filter(|a| wc4(a.1) > 0.0)
-                    .map(|(text, v)| Alternative {
-                        text,
-                        purpose: format!("lm WC={:.4}", wc4(v)),
-                    })
-                    .collect();
-            }
-            let at = &mut pero["regions"][ri]["lines"][li];
-            at["words"] = serde_json::to_value(ws).map_err(|e| e.to_string())?;
-            if !same {
-                at["text"] = text.as_str().into();
-                at["char_conf"] = json!([]);
-                changed += 1;
+        }
+        Ok(Decoded::Done(ws, (!same).then(|| text.clone())))
+    };
+    // lines are independent: each is decoded from its own matrix, so the chunks of a page can run side by side and the results come back in line
+    // order (the first error in line order wins, as in a serial run)
+    let per = jobs.len().div_ceil(threads.max(1)).max(1);
+    let outs: Vec<Result<Decoded, String>> = std::thread::scope(|s| {
+        let workers: Vec<_> = jobs
+            .chunks(per)
+            .map(|c| s.spawn(|| c.iter().map(one).collect::<Vec<_>>()))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    let (mut lines, mut changed, mut unaligned) = (0, 0, 0);
+    for ((ri, li, _), out) in jobs.iter().zip(outs) {
+        lines += 1;
+        match out? {
+            Decoded::Skipped => {}
+            Decoded::Unaligned => unaligned += 1,
+            Decoded::Done(ws, text) => {
+                let at = &mut pero["regions"][*ri]["lines"][*li];
+                at["words"] = serde_json::to_value(ws).map_err(|e| e.to_string())?;
+                if let Some(text) = text {
+                    at["text"] = text.into();
+                    at["char_conf"] = json!([]);
+                    changed += 1;
+                }
             }
         }
     }
@@ -791,5 +838,59 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn relabel_in_parallel_equals_one_thread() {
+        use base64::Engine as _;
+        // classes: a 0, b 1, space 2, blank 3; each line's matrix is peaked on its own sequence, so the lines differ
+        let seqs: [&[usize]; 7] = [
+            &[0, 3, 1, 3, 0],
+            &[1, 1, 3, 0, 1],
+            &[0, 3, 2, 3, 1],
+            &[1, 3, 0, 3, 3],
+            &[0, 0, 3, 1, 1],
+            &[3, 3, 3, 3, 3],
+            &[0, 3, 1, 3, 1],
+        ];
+        let q = |p: f32| (-p.ln() * 16.0).round() as u8;
+        let (mut blob, mut lines) = (vec![], vec![]);
+        for (i, seq) in seqs.iter().enumerate() {
+            let off = blob.len();
+            let ids = seq
+                .iter()
+                .flat_map(|_| (0..4u16).flat_map(u16::to_le_bytes));
+            let lp: Vec<u8> = seq
+                .iter()
+                .flat_map(|&c| (0..4).map(move |j| q(if j == c { 0.9 } else { 0.0333 })))
+                .collect();
+            blob.extend(ids);
+            blob.extend(lp);
+            lines.push(json!({
+                "id": format!("l{i}"), "order": i, "baseline": [[0, 10], [50, 10]], "polygon": [[0, 0], [50, 0], [50, 10]],
+                "bbox": {"x": 0, "y": 10 * i, "w": 50, "h": 10}, "text": "a", "conf": 0.5,
+                "logits": {"frames": 5, "k": 4, "fx": [0, 10, 20, 30, 40], "fy": [5, 5, 5, 5, 5], "off": off, "len": 3 * 5 * 4}
+            }));
+        }
+        let pero = json!({
+            "version": 2, "page": {"id": "p", "w": 100, "h": 100},
+            "engine": {"creator": "c", "name": "n", "version": "1", "model": "m", "processed_at": "t"},
+            "print_space": {"x": 0, "y": 0, "w": 100, "h": 100}, "alphabet": ["a", "b", " ", "<blank>"],
+            "regions": [{"id": "r", "order": 0, "polygon": [[0, 0], [100, 0], [100, 100]],
+                "bbox": {"x": 0, "y": 0, "w": 100, "h": 100}, "lines": lines}],
+            pero::BLOB_KEY: base64::engine::general_purpose::STANDARD.encode(&blob),
+        });
+        let lm = ArpaLm::from_reader(ARPA.as_bytes(), "t").unwrap();
+        let run = |threads| {
+            let mut v = pero.clone();
+            let stats = relabel_with(&mut v, &lm, Beam::default(), &HashMap::new(), &[], threads);
+            (v, stats.unwrap())
+        };
+        let one = run(1);
+        assert!(one.1["changed"].as_u64().unwrap() > 1, "{}", one.1);
+        // more threads than lines too
+        for n in [2, 3, 7, 16] {
+            assert_eq!(run(n), one, "{n} threads");
+        }
     }
 }
