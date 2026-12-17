@@ -45,6 +45,33 @@ pub enum CheckError {
         node: String,
         why: &'static str,
     },
+    /// A contract service the transform set declares wrongly: `field` is `name` or `inputs`.
+    BadContract {
+        service: String,
+        field: &'static str,
+        why: &'static str,
+    },
+}
+
+/// What is wrong with a contract declaration, as (field, why).
+fn contract_problem(
+    name: &str,
+    k: &crate::ports::Contract,
+) -> Option<(&'static str, &'static str)> {
+    use crate::ports::Request;
+    let images = k.inputs.values().filter(|t| **t == PortType::Image).count();
+    if name == "layout" || name == "pero" {
+        return Some(("name", "layout and pero are the engine's own services"));
+    }
+    match k.request {
+        Request::Image if images != 1 || k.inputs.len() != 1 => {
+            Some(("inputs", "`request: image` takes exactly one image input"))
+        }
+        Request::Json if images > 0 || k.inputs.values().any(|t| *t == PortType::Pool) => {
+            Some(("inputs", "`request: json` takes no image or pool input"))
+        }
+        _ => None,
+    }
 }
 
 /// Nodes in an order where every node follows the nodes it reads from.
@@ -69,7 +96,18 @@ fn resolve<'a>(r: &'a Recipe, wire: &str) -> Option<(PortType, Option<&'a str>)>
 }
 
 pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
-    let mut errs = Vec::new();
+    let mut errs: Vec<CheckError> = cat
+        .contracts
+        .iter()
+        .filter_map(|(name, k)| {
+            let (field, why) = contract_problem(name, k)?;
+            Some(CheckError::BadContract {
+                service: name.clone(),
+                field,
+                why,
+            })
+        })
+        .collect();
     let mut deps: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
 
     let mut seen = BTreeSet::new();

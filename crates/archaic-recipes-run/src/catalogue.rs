@@ -1,5 +1,5 @@
 use crate::transform::TransformSet;
-use archaic_recipes_core::{Catalogue, PortType, Request, ServiceSig};
+use archaic_recipes_core::{Catalogue, PortType, ServiceSig};
 
 fn sig(i: &[(&str, PortType)], o: &[(&str, PortType)]) -> ServiceSig {
     let m = |p: &[(&str, PortType)]| p.iter().map(|(n, t)| (n.to_string(), *t)).collect();
@@ -22,22 +22,15 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
         "pero".into(),
         sig(&[("image", Image)], &[("pero", PeroResult)]),
     );
-    // a malformed declaration is the host's bug, found at its first check
+    // a malformed declaration is the host's bug: `check` names it (`CheckError::BadContract`), and a clash never replaces layout or pero
     for (name, k) in set.services() {
-        let images = k.inputs.values().filter(|t| **t == Image).count();
-        let ok = match k.request {
-            Request::Image => images == 1 && k.inputs.len() == 1,
-            Request::Json => images == 0 && !k.inputs.values().any(|t| *t == Pool),
-        };
-        assert!(
-            ok && !s.contains_key(&name),
-            "contract service `{name}`: a name other than layout and pero, and `request: image` takes one image input, `request: json` no image or pool"
-        );
-        let sig = ServiceSig {
-            inputs: k.inputs.clone(),
-            outputs: k.outputs.clone(),
-        };
-        s.insert(name.clone(), sig);
+        if !s.contains_key(&name) {
+            let sig = ServiceSig {
+                inputs: k.inputs.clone(),
+                outputs: k.outputs.clone(),
+            };
+            s.insert(name.clone(), sig);
+        }
         c.contracts.insert(name, k);
     }
     c.transforms = set.signatures();
@@ -73,8 +66,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "contract service `seg`")]
-    fn an_image_request_with_two_inputs_is_refused() {
+    fn a_malformed_contract_is_a_check_error_naming_the_service_and_the_field() {
         struct Two;
         impl crate::transform::TransformSet for Two {
             fn signatures(
@@ -86,7 +78,7 @@ mod tests {
             fn services(
                 &self,
             ) -> std::collections::BTreeMap<String, archaic_recipes_core::Contract> {
-                serde_yaml::from_str("seg: {path: /p, request: image, inputs: {image: image, text: text}, outputs: {}}").unwrap()
+                serde_yaml::from_str("seg: {path: /p, request: image, inputs: {image: image, text: text}, outputs: {}}\npero: {path: /p, request: json, inputs: {}, outputs: {}}").unwrap()
             }
             fn apply(
                 &self,
@@ -99,6 +91,23 @@ mod tests {
                 unreachable!()
             }
         }
-        super::catalogue(&Two);
+        let c = super::catalogue(&Two);
+        // the engine's own `pero` is kept
+        assert!(c.services["pero"].outputs.contains_key("pero"));
+        let r = archaic_recipes_core::Recipe::from_yaml(
+            "name: t\nversion: 1\nmeter: page\nnodes: []\n",
+        )
+        .unwrap();
+        let errs = archaic_recipes_core::check(&r, &c).unwrap_err();
+        let bad: Vec<_> = errs
+            .iter()
+            .filter_map(|e| match e {
+                archaic_recipes_core::CheckError::BadContract { service, field, .. } => {
+                    Some((service.as_str(), *field))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bad, [("pero", "name"), ("seg", "inputs")], "{errs:?}");
     }
 }
