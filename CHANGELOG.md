@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.0
+
+- Contract services: a transform set declares services as data (`TransformSet::services()`, a `Contract` each: `path`, `request: image | json`, `inputs`, `outputs`, optional `headers` and `timeout_secs`), and the engine calls them through its one generic client, with the base URLs, the fewest-in-flight spread, retries and timeouts of every service. `catalogue()` lists them (`Catalogue::contracts`), so `check` types their nodes; a malformed declaration panics there. A service node's `path` may be left out when its service declares one; a node with no path for any other service is `CheckError::NoPath`. `service::call` takes a `json` flag (API change).
+
 - `archaic_recipes_run::ctc_lm`: CTC prefix beam search with a character n-gram LM fused in (an ARPA file, gzipped or not, read once per process), the same algorithm and arithmetic as the decoder the fast tier was measured with; `relabel` gives every line of a PERO v2 result its decode as text, the words cut from the CTC alignment of that text. Each word's WC is its posterior over the final beam (scores softmaxed, summed over the hypotheses with that word at its place by a word-level alignment), and the beam's other words there become `ALTERNATIVE`s (`lm WC=x`): PERO `Word` has `alternatives`, which `pero_to_tree` writes. A class the LM lacks is logged once per LM and scored as `<unk>`, except the `neutral` ones (no LM cost, context unchanged). N-gram keys are packed into a u64 while the vocabulary fits a byte (heap of the 6,757-n-gram test LM: 428 KB to 179 KB). The public transform `pero.lm` (`params: {name, map?, neutral?}`, the LM at `$CHAR_LM_DIR/<name>.arpa.gz` or `.arpa`; `map` turns PERO classes into LM tokens) runs it on a PERO result and names the LM in the ALTO header (`Engine::lm`, a `processingStepSettings`).
 - `headers_when` also takes `{if: <condition>, then: "<value>"}`: the value is sent when the condition holds, no header otherwise. `when` also takes `{any: [<condition>, ...]}`.
 

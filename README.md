@@ -18,7 +18,7 @@ The installed binary runs recipes made of services and the public transforms `pe
 
 ### Services
 
-Recipes call up to three services: a vLLM server (any model the recipe's transforms expect), PERO and PP-DocLayout. The PERO and layout servers (`services/models/`) are the only Python in the repository: they wrap models, not passes. `supervise.sh` starts and watches all three. It needs:
+Recipes call three built-in services, a vLLM server (any model the recipe's transforms expect), PERO and PP-DocLayout, plus any contract service the host declares (below). The PERO and layout servers (`services/models/`) are the only Python in the repository: they wrap models, not passes. `supervise.sh` starts and watches all three. It needs:
 
 - `R`: a data root. Under it: `venvs/vllm` (vLLM; `VLLM_VENV` overrides), `venvs/paddleocr` (layout) and `venvs/pero` (PERO), each with `bin/python`; `logs/`; `home/`; optionally `tools/env.sh`, sourced first (for example to set CUDA paths).
 - `VLLM_MODEL`: the model vLLM serves.
@@ -52,6 +52,20 @@ archaic-recipes run examples/pero-basic/recipe.yaml --input <dir of images> --ou
 Recipes take per-run parameters: `--param name=value` (repeatable), declared in the recipe's `params:` block and validated before any page runs; `archaic-recipes check recipe.yaml --services services.yaml --param ...` checks them without running.
 
 A service in `services.yaml` may be one URL or a list, `pero: {urls: [http://h:8401, http://h:8402]}`, for `layout`, `pero` and `vllm` alike. Each call goes to the server with the fewest calls in flight (round-robin on ties), and if that server fails the call goes to another before it counts as one of the node's `retries`. A node's `concurrency` is the total over all its servers, so raise it with the number of servers. The `--usage` lines of service calls carry the `url` that served them.
+
+A host's transform set may also declare contract services: any HTTP service, named in recipes like `pero`, with no client code in the engine. `TransformSet::services()` returns them by name (a `Contract`, which deserialises from YAML):
+
+```yaml
+segmenter:                # a line segmenter at /page
+  path: /page             # used when the node gives no `path`
+  request: image          # the one image input as the raw body; `json`: the inputs as one JSON object keyed by port
+  inputs: {image: image}
+  outputs: {lines: json}  # the reply is a JSON object; each output is its field of that name
+  headers: {X-Mode: fast} # optional, sent on every call (a node's own `headers` win)
+  timeout_secs: 300       # optional, used when the node gives no `timeout_secs`
+```
+
+Every call is a POST to `<base url><path>` with the `X-Page-Id` header and the node's params as `X-Params`. The base URL comes from `services.yaml` like any other service (one URL or several, the fewest-in-flight spread and failover apply), and a 5xx, a transport error or a timeout is retried up to the node's `retries`. `check` refuses a node whose service is neither built in nor declared, wrong input or output port types, and a node with no `path` for a service that declares none. A recipe node then reads `- {id: seg, service: segmenter, retries: 2, inputs: {image: input.image}, outputs: {lines: json}}`, and a transform takes `seg.lines` as a `json` port.
 
 A run has no overall time limit, but each service call does: 600 s by default (`--timeout-secs`, or `timeout_secs` on a recipe node). A call that times out is retried like any transient failure, up to the node's `retries`.
 

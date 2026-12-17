@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckError {
     UnknownService(String),
+    /// A service node with no `path`, calling a service that declares none.
+    NoPath(String),
     UnknownTransform(String),
     UnwiredInput {
         node: String,
@@ -80,6 +82,10 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 None
             }),
         };
+        if matches!(&n.kind, NodeKind::Service { service, path } if path.is_empty() && cat.services.contains_key(service) && !cat.contracts.contains_key(service))
+        {
+            errs.push(CheckError::NoPath(n.id.clone()));
+        }
         if matches!(&n.kind, NodeKind::Transform { name } if cat.model_transforms.contains(name))
             && !r.models.contains_key("vllm")
         {

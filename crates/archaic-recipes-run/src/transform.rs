@@ -3,8 +3,8 @@ use crate::pool::{AnyPool, LineId, RegionId, Threshold, UnitNotes};
 use crate::service::{Pool, ServiceMap};
 use crate::value::Value;
 use crate::vllm_http::{Conc, HttpChat};
-use archaic_recipes_core::TransformSig;
 use archaic_recipes_core::chat::{ChatClient, ChatReply, ChatRequest};
+use archaic_recipes_core::{Contract, TransformSig};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -40,6 +40,10 @@ pub enum UnitOut {
 pub trait TransformSet: Send + Sync {
     /// Name to port types, for the recipe check.
     fn signatures(&self) -> BTreeMap<String, TransformSig>;
+    /// The services the set declares as contracts, by name; the engine's generic client calls them. A name may not be `layout` or `pero`.
+    fn services(&self) -> BTreeMap<String, Contract> {
+        BTreeMap::new()
+    }
     /// Needs the model server: the engine takes `priority` out of its params and counts the tokens of its calls.
     fn is_model(&self, _name: &str) -> bool {
         false

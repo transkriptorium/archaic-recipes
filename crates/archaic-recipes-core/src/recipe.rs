@@ -35,8 +35,15 @@ pub struct PortDecl {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum NodeKind {
-    Service { service: String, path: String },
-    Transform { name: String },
+    /// `path` may be left out for a contract service: its declared path is used.
+    Service {
+        service: String,
+        #[serde(default)]
+        path: String,
+    },
+    Transform {
+        name: String,
+    },
 }
 
 /// What a per-unit node runs once for, inside a page.
