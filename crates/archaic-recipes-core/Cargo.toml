@@ -11,4 +11,5 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 thiserror.workspace = true
 base64.workspace = true
+jsonschema.workspace = true
 image = { workspace = true, features = ["jpeg", "png"] }
