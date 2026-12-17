@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.0
+
+- A `json` parameter type: any JSON value, with an optional JSON Schema declared inline (`schema:`) that the engine validates the value against before any page runs (`ParamError::Schema` names the param and the failing path, e.g. `/book1/k`). The default is `null` (nothing given) or an object, and an object default must satisfy the schema; the schema itself must be valid. On the CLI, `--param name=@file.json` reads a file and `--param name='{...}'` takes inline JSON. A node's `${params.name}` carries the value whole, so a transform reads it as a `serde_json::Value`. `ParamDecl::schema` lists the schema beside `type: json`.
+
 ## 0.6.0
 
 - Raw chat calls: `ChatClient::chat_raw`, `chat_raw_many` and `chat_raw_many_priority` send a whole chat-completions body (only `model` and `priority` set by the engine) and return the reply JSON whole, through the typed path's pool, failover, retries and timeout. Its `usage` counts toward the node's tokens. A prefetching client passes raw calls on. Clients that do not implement them answer an error.

@@ -51,6 +51,16 @@ archaic-recipes run examples/pero-basic/recipe.yaml --input <dir of images> --ou
 
 Recipes take per-run parameters: `--param name=value` (repeatable), declared in the recipe's `params:` block and validated before any page runs; `archaic-recipes check recipe.yaml --services services.yaml --param ...` checks them without running.
 
+A `json` parameter holds structured data, such as a column template, so it is a parameter and not an extra input. It may declare a JSON Schema, which a supplied value must satisfy (the error names the parameter and the failing path); the default is `null` or an object that conforms. Give it as `--param tpl=@template.json` (a file) or `--param tpl='{"a": {"k": 3}}'` (inline). `${params.tpl}` hands a node the value whole.
+
+```yaml
+params:
+  - name: tpl
+    type: json
+    default: null
+    schema: {type: object, additionalProperties: {type: object, required: [k], properties: {k: {type: integer}}}}
+```
+
 A service in `services.yaml` may be one URL or a list, `pero: {urls: [http://h:8401, http://h:8402]}`, for `layout`, `pero` and `vllm` alike. Each call goes to the server with the fewest calls in flight (round-robin on ties), and if that server fails the call goes to another before it counts as one of the node's `retries`. A node's `concurrency` is the total over all its servers, so raise it with the number of servers. The `--usage` lines of service calls carry the `url` that served them.
 
 A host's transform set may also declare contract services: any HTTP service, named in recipes like `pero`, with no client code in the engine. `TransformSet::services()` returns them by name (a `Contract`, which deserialises from YAML):

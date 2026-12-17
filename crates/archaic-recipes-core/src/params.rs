@@ -11,6 +11,8 @@ pub enum ParamType {
     Int,
     Float,
     Enum,
+    /// Any JSON value, optionally checked against the declaration's `schema`.
+    Json,
 }
 
 /// One declared parameter: `{name, type, default, values?, min?, max?, doc}`.
@@ -27,6 +29,9 @@ pub struct ParamDecl {
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// A JSON Schema a `json` parameter's value (and default, unless null) must satisfy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<Value>,
     #[serde(default)]
     pub doc: String,
 }
@@ -52,6 +57,12 @@ pub enum ParamError {
         name: String,
         got: String,
         values: Vec<String>,
+    },
+    #[error("parameter `{name}` breaks its schema at `{path}`: {why}")]
+    Schema {
+        name: String,
+        path: String,
+        why: String,
     },
     #[error("invalid parameter declaration `{name}`: {why}")]
     BadDecl { name: String, why: String },
@@ -107,6 +118,24 @@ impl RunParams {
                 }
                 ParamType::Float => Value::from(raw.parse::<f64>().map_err(|_| wrong("a number"))?),
                 ParamType::Enum => Value::String(raw.into()),
+                // `@file.json` reads a file, anything else is inline JSON
+                ParamType::Json => {
+                    let text = match raw.strip_prefix('@') {
+                        Some(f) => {
+                            std::fs::read_to_string(f).map_err(|e| ParamError::WrongType {
+                                name: name.into(),
+                                want: "a readable JSON file",
+                                got: format!("`{f}`: {e}"),
+                            })?
+                        }
+                        None => raw.into(),
+                    };
+                    serde_json::from_str(&text).map_err(|e| ParamError::WrongType {
+                        name: name.into(),
+                        want: "valid JSON",
+                        got: e.to_string(),
+                    })?
+                }
             };
             out.insert(name.to_string(), v);
         }
@@ -116,6 +145,20 @@ impl RunParams {
 
 fn show(v: &Value) -> String {
     v.to_string()
+}
+
+/// The declaration's schema, compiled; a schema that is not valid JSON Schema is an error.
+fn compile(d: &ParamDecl) -> Result<Option<jsonschema::Validator>, ParamError> {
+    d.schema
+        .as_ref()
+        .map(|s| {
+            jsonschema::validator_for(s).map_err(|e| ParamError::Schema {
+                name: d.name.clone(),
+                path: "(schema)".into(),
+                why: e.to_string(),
+            })
+        })
+        .transpose()
 }
 
 /// A value checked against its declaration; ints and floats come back in the declared type.
@@ -144,6 +187,19 @@ fn check_value(d: &ParamDecl, v: &Value) -> Result<Value, ParamError> {
                     values,
                 })
             };
+        }
+        ParamType::Json => {
+            if let Some(validator) = compile(d)?
+                && let Some(e) = validator.iter_errors(v).next()
+            {
+                let path = e.instance_path.to_string();
+                return Err(ParamError::Schema {
+                    name: d.name.clone(),
+                    path: if path.is_empty() { "/".into() } else { path },
+                    why: e.to_string(),
+                });
+            }
+            return Ok(v.clone());
         }
         ParamType::Int => v.as_i64().ok_or_else(|| wrong("a whole number"))? as f64,
         ParamType::Float => v.as_f64().ok_or_else(|| wrong("a number"))?,
@@ -241,7 +297,19 @@ impl Recipe {
                     why: "an enum needs `values`".into(),
                 });
             }
-            let default = check_value(d, &d.default).map_err(|e| ParamError::BadDecl {
+            // a json default is null (nothing given; its schema is still compiled) or an object
+            if d.ty == ParamType::Json && !(d.default.is_null() || d.default.is_object()) {
+                return Err(ParamError::BadDecl {
+                    name: d.name.clone(),
+                    why: "a json default must be null or an object".into(),
+                });
+            }
+            let default = if d.ty == ParamType::Json && d.default.is_null() {
+                compile(d).map(|_| Value::Null)
+            } else {
+                check_value(d, &d.default)
+            }
+            .map_err(|e| ParamError::BadDecl {
                 name: d.name.clone(),
                 why: format!("its default is invalid: {e}"),
             })?;

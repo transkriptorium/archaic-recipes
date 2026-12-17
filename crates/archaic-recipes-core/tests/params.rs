@@ -323,3 +323,112 @@ fn a_header_set_twice_is_an_error() {
         Err(ParamError::HeaderTwice { .. })
     ));
 }
+
+const JR: &str = r#"
+name: jdemo
+version: 1
+meter: page
+params:
+  - name: tpl
+    type: json
+    default: null
+    doc: "a column template"
+    schema:
+      type: object
+      additionalProperties:
+        type: object
+        required: [k]
+        properties: {k: {type: integer}, seps: {type: array, items: {type: number}}}
+inputs:
+  - {name: page, type: image}
+outputs:
+  - {name: alto, type: alto, wire: t.alto}
+nodes:
+  - {id: t, name: t, params: {tpl: "${params.tpl}"}, inputs: {image: input.page}, outputs: {alto: alto}}
+"#;
+
+fn jr() -> Recipe {
+    Recipe::from_yaml(JR).unwrap()
+}
+
+#[test]
+fn a_json_param_reaches_the_node_whole() {
+    let tpl = json!({"book1": {"k": 3, "seps": [0.3, 0.6]}});
+    let r = jr()
+        .resolve(&RunParams::default().set("tpl", tpl.clone()))
+        .unwrap();
+    assert_eq!(node(&r, "t").params["tpl"], tpl);
+    let d = jr().resolve(&RunParams::default()).unwrap();
+    assert_eq!(node(&d, "t").params["tpl"], json!(null));
+}
+
+#[test]
+fn a_schema_violation_names_the_param_and_the_path() {
+    let bad = json!({"book1": {"k": "three"}});
+    let e = jr()
+        .resolve(&RunParams::default().set("tpl", bad))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("`tpl`") && e.contains("/book1/k"), "{e}");
+}
+
+#[test]
+fn json_pairs_take_inline_json_or_a_file() {
+    let r = jr();
+    let one = |v: &str| RunParams::from_pairs(&r, &[format!("tpl={v}")]);
+    assert_eq!(
+        one(r#"{"b":{"k":2}}"#).unwrap().0["tpl"],
+        json!({"b": {"k": 2}})
+    );
+    let f = std::env::temp_dir().join("archaic_recipes_tpl_test.json");
+    std::fs::write(&f, r#"{"c": {"k": 5}}"#).unwrap();
+    assert_eq!(
+        one(&format!("@{}", f.display())).unwrap().0["tpl"],
+        json!({"c": {"k": 5}})
+    );
+    assert!(one("{nope").is_err());
+    assert!(one("@/no/such/file.json").is_err());
+}
+
+#[test]
+fn json_declaration_errors() {
+    let bad_default = JR.replace("default: null", "default: {b: {k: x}}");
+    assert!(matches!(
+        Recipe::from_yaml(&bad_default)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::BadDecl { .. })
+    ));
+    let bad_schema = JR.replace(
+        "type: object\n      additionalProperties",
+        "type: 7\n      additionalProperties",
+    );
+    assert!(matches!(
+        Recipe::from_yaml(&bad_schema)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::BadDecl { .. })
+    ));
+    let scalar_default = JR.replace("default: null", "default: 3");
+    assert!(matches!(
+        Recipe::from_yaml(&scalar_default)
+            .unwrap()
+            .resolve(&RunParams::default()),
+        Err(ParamError::BadDecl { .. })
+    ));
+}
+
+#[test]
+fn the_listing_carries_type_and_schema() {
+    let r = jr();
+    let d = serde_json::to_value(&r.params()[0]).unwrap();
+    assert_eq!(d["type"], "json");
+    assert_eq!(d["schema"]["type"], "object");
+    // other types list no schema
+    assert!(
+        serde_json::to_value(&recipe().params()[1])
+            .unwrap()
+            .get("schema")
+            .is_none()
+    );
+}
