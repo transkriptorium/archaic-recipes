@@ -3,6 +3,7 @@ pub mod catalogue;
 pub mod ctc_lm;
 pub mod exec;
 pub mod ink;
+pub mod jpeg;
 pub mod layout_http;
 pub mod pero;
 pub mod pool;

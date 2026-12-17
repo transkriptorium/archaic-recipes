@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.1
+
+- JPEG crops sent to a service are encoded with 4:2:0 chroma subsampling, as Pillow writes them and as the served models were trained and evaluated (the `image` crate wrote 4:4:4, so a layout service answered differently on some pages). The layout client was the only call site that encodes a JPEG: chat images are lossless PNG, and a contract service image body is the input file's own bytes. Quality and subsampling are one setting, `jpeg::QUALITY` (92, unchanged: the layout call's explicit `quality=92`, not Pillow's default 75) and `jpeg::SAMPLING`, encoded with `jpeg-encoder`.
+
 ## 0.9.0
 
 - A transform's `Deps::service(name)?.call(&inputs)` sends the node's resolved params as `X-Params`, as a service node does (it sent `{}`).

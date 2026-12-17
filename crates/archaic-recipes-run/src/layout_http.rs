@@ -1,7 +1,7 @@
 //! The layout client: posts the JPEG crop to the PP-DocLayout service.
 use crate::service::Pool;
 use archaic_recipes_core::{LayoutClient, Region};
-use image::{DynamicImage, codecs::jpeg::JpegEncoder};
+use image::DynamicImage;
 use std::time::Duration;
 
 #[derive(Clone)]
@@ -31,11 +31,7 @@ impl HttpLayout {
 
 impl LayoutClient for HttpLayout {
     fn regions(&self, crop: &DynamicImage, _origin: (u32, u32)) -> Result<Vec<Region>, String> {
-        let mut jpg = vec![];
-        // shortcut: PIL's `save(quality=92)` writes 4:2:0 chroma, the image crate's encoder has no subsampling option (4:4:4); the service decodes either, upgrade if its answers ever depend on it.
-        JpegEncoder::new_with_quality(&mut jpg, 92)
-            .encode_image(&crop.to_rgb8())
-            .map_err(|e| e.to_string())?;
+        let jpg = crate::jpeg::encode(&crop.to_rgb8())?;
         self.rt.block_on(async {
             let (mut tried, mut last) = (vec![], "no layout server".to_string());
             while let Some(lease) = self.pool.pick(&tried) {
