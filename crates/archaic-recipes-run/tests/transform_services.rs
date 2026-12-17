@@ -301,6 +301,7 @@ async fn every_service_call_of_a_transform_is_a_usage_record_like_a_service_node
     assert_eq!(calls.len(), 2, "{ev:?}");
     for e in calls {
         assert_eq!((e.node.as_str(), e.page_id.as_str()), ("seg", "p1"));
+        assert_eq!(e.service.as_deref(), Some("segmenter"));
         assert_eq!(e.outcome, archaic_recipes_run::usage::Outcome::Ok);
         assert!(
             e.url
@@ -309,6 +310,13 @@ async fn every_service_call_of_a_transform_is_a_usage_record_like_a_service_node
         );
         assert_eq!((e.tokens_in, e.tokens_out), (Some(3), Some(4)));
     }
+    // the nodes' own records name no service
+    assert!(
+        ev.iter()
+            .filter(|e| e.kind != archaic_recipes_run::usage::Kind::Service)
+            .all(|e| e.service.is_none()),
+        "{ev:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -113,6 +113,7 @@ impl Ctx<'_> {
                         sink: self.sink.clone(),
                         run_id: self.run_id.clone(),
                         node: n.id.clone(),
+                        service: s.clone(),
                     });
                     Some((s.clone(), c))
                 })
@@ -218,6 +219,7 @@ async fn run_node(
                 .as_ref()
                 .map_or_else(|e| Outcome::Failed(e.clone()), |_| Outcome::Ok),
             url: url_used,
+            service: None,
             stats,
             tokens_in: res.as_ref().ok().and_then(|(_, t)| t.map(|t| t.0)),
             tokens_out: res.as_ref().ok().and_then(|(_, t)| t.map(|t| t.1)),
@@ -343,6 +345,7 @@ fn record_units(cx: &Ctx<'_>, page_id: &str, n: &Node, u: &UnitRun, outcome: Out
         ms,
         outcome,
         url: None,
+        service: None,
         stats: None,
         tokens_in: u.tokens.map(|t| t.0),
         tokens_out: u.tokens.map(|t| t.1),

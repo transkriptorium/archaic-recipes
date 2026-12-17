@@ -148,6 +148,37 @@ impl OutputWriter for Writer {
         outputs: &'a BTreeMap<String, Value>,
     ) -> BoxFuture<'a, std::io::Result<()>> {
         Box::pin(async move {
+            let r = self.write_all(pid, outputs).await;
+            if r.is_err() {
+                // extras written before a failed ALTO must not look like a page's results
+                if let Err(e) = self.clear(pid).await {
+                    eprintln!("{pid}: {e}");
+                }
+            }
+            r
+        })
+    }
+}
+
+impl Writer {
+    /// Drops every file `write` may leave for `pid` (the ALTO and each extra output in either form), so a page that fails leaves nothing
+    /// stale: before `--force` reprocesses it, and after a failed write.
+    async fn clear(&self, pid: &str) -> Result<(), String> {
+        let extras = self
+            .wires
+            .keys()
+            .filter(|n| !["alto", "source"].contains(&n.as_str()));
+        let names = extras
+            .flat_map(|n| [format!("{pid}.{n}.json"), format!("{pid}.{n}.jsonl")])
+            .chain([format!("{pid}.alto.xml")]);
+        for n in names {
+            self.out.delete(&n).await.map_err(store::err)?;
+        }
+        Ok(())
+    }
+
+    async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> std::io::Result<()> {
+        {
             let get = |name: &str| self.wires.get(name).and_then(|w| outputs.get(w));
             for name in self
                 .wires
@@ -175,7 +206,7 @@ impl OutputWriter for Writer {
                 self.truncated.lock().unwrap().push(pid.to_string());
             }
             Ok(())
-        })
+        }
     }
 }
 
@@ -246,7 +277,7 @@ async fn store_pages(
     op: Operator,
     only: Option<String>,
     done: HashSet<String>,
-    force_out: Option<Operator>,
+    force_out: Option<Arc<Writer>>,
     skipped: Arc<AtomicUsize>,
     limit: usize,
 ) -> Result<Pages, String> {
@@ -279,7 +310,7 @@ async fn store_pages(
             let (op, out) = (op.clone(), force_out.clone());
             async move {
                 if let Some(out) = out
-                    && let Err(e) = store::clear(&out, &id).await
+                    && let Err(e) = out.clear(&id).await
                 {
                     eprintln!("{id}: {e}");
                 }
@@ -383,7 +414,7 @@ async fn run_cmd(
     } else {
         store::done(&out).await?
     };
-    let force_out = force.then(|| out.clone());
+    let force_out = force.then(|| w.clone());
     let n_skipped = Arc::new(AtomicUsize::new(0));
     let limit = only.unwrap_or(usize::MAX);
     let pages: Pages = match input {
@@ -406,7 +437,7 @@ async fn run_cmd(
                     let fo = fo.clone();
                     async move {
                         if let Some(o) = fo
-                            && let Err(e) = store::clear(&o, &id).await
+                            && let Err(e) = o.clear(&id).await
                         {
                             eprintln!("{id}: {e}");
                         }
@@ -781,6 +812,46 @@ mod tests {
                 (json!(0), json!(2)),
                 "{tag}"
             );
+        }
+    }
+
+    /// A page that fails leaves none of its extra outputs: not those of an earlier run under `--force`, not those written before its ALTO failed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_page_leaves_no_extra_outputs() {
+        let d = std::env::temp_dir().join(format!("ar-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let fixed = Arc::new(AtomicBool::new(true));
+        let url = mock(fixed.clone()).await;
+        let recipe = RECIPE.replace(
+            "outputs:\n  - {name: alto, type: alto, wire: merge.alto}\n",
+            "outputs:\n  - {name: alto, type: alto, wire: merge.alto}\n  - {name: regions, type: layout, wire: layout.regions}\n  - {name: raw, type: pero_result, wire: pero.pero}\n",
+        );
+        std::fs::write(d.join("recipe.yaml"), &recipe).unwrap();
+        std::fs::write(
+            d.join("services.yaml"),
+            format!("layout: {url}\npero: {url}\n"),
+        )
+        .unwrap();
+        let input = mem();
+        input.write("bad.jpg", jpeg()).await.unwrap();
+        let out = mem();
+        assert!(go(&d, &input, &out, false, None).await.0);
+        assert!(exists(&out, "bad.raw.json").await && exists(&out, "bad.regions.jsonl").await);
+        // --force, and the page now fails
+        fixed.store(false, SeqCst);
+        assert!(!go(&d, &input, &out, true, None).await.0);
+        for n in ["bad.alto.xml", "bad.raw.json", "bad.regions.jsonl"] {
+            assert!(!exists(&out, n).await, "{n} is stale");
+        }
+        // the extras are written, then the ALTO cannot be (a directory holds its name)
+        fixed.store(true, SeqCst);
+        let dir = d.join("out");
+        std::fs::create_dir_all(dir.join("bad.alto.xml/x")).unwrap();
+        let out = store::open(dir.to_str().unwrap(), true).unwrap();
+        assert!(!go(&d, &input, &out, false, None).await.0);
+        for n in ["bad.raw.json", "bad.regions.jsonl"] {
+            assert!(!dir.join(n).exists(), "{n} left behind");
         }
     }
 
