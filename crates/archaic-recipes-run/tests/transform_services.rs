@@ -24,7 +24,7 @@ impl TransformSet for Set {
             inputs: [("page".to_string(), PortType::Pool)].into(),
             outputs: [("page".to_string(), PortType::Pool)].into(),
         };
-        ["test.pick", "test.seg"]
+        ["test.pick", "test.seg", "test.raw"]
             .map(|n| (n.to_string(), sig.clone()))
             .into()
     }
@@ -34,14 +34,22 @@ impl TransformSet for Set {
         )
         .unwrap()
     }
+    fn is_model(&self, name: &str) -> bool {
+        name == "test.raw"
+    }
     fn apply(
         &self,
-        _: &str,
+        name: &str,
         ins: &Ports,
         _: &serde_json::Value,
         _: &Deps,
-        _: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+        chat: Option<&dyn archaic_recipes_core::chat::ChatClient>,
     ) -> Result<Applied, String> {
+        if name == "test.raw" {
+            chat.ok_or("no chat")?
+                .chat_raw(&serde_json::json!({"messages": []}))?;
+            return Ok((ins.clone(), None, None));
+        }
         let Some(Value::Pool(p)) = ins.get("page") else {
             return Err("no page".into());
         };
@@ -81,25 +89,50 @@ struct Mock {
     calls: AtomicUsize,
     fail_first: AtomicUsize,
     bodies: Mutex<Vec<String>>,
+    params: Mutex<Vec<String>>,
 }
 
-async fn page(State(m): State<Arc<Mock>>, body: Bytes) -> (StatusCode, String) {
+async fn page(
+    State(m): State<Arc<Mock>>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> (StatusCode, String) {
     if m.calls.fetch_add(1, SeqCst) < m.fail_first.load(SeqCst) {
         return (StatusCode::SERVICE_UNAVAILABLE, String::new());
     }
+    m.params.lock().unwrap().push(
+        headers
+            .get("x-params")
+            .map_or("", |v| v.to_str().unwrap())
+            .to_string(),
+    );
     m.bodies
         .lock()
         .unwrap()
         .push(String::from_utf8(body.to_vec()).unwrap());
-    (StatusCode::OK, r#"{"lines": [1, 2]}"#.into())
+    (
+        StatusCode::OK,
+        r#"{"lines": [1, 2], "usage": {"prompt_tokens": 3, "completion_tokens": 4}}"#.into(),
+    )
 }
 
 async fn serve(m: Arc<Mock>) -> ServiceMap {
-    let app = Router::new().route("/page", post(page)).with_state(m);
+    let app = Router::new()
+        .route("/page", post(page))
+        .route(
+            "/v1/chat/completions",
+            post(|| async {
+                axum::Json(
+                    serde_json::json!({"choices": [{"message": {"content": "x"}}],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 6}}),
+                )
+            }),
+        )
+        .with_state(m);
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-    ServiceMap::from_yaml(&format!("segmenter: {url}\n")).unwrap()
+    ServiceMap::from_yaml(&format!("segmenter: {url}\nvllm: {url}\n")).unwrap()
 }
 
 type P = Pool<String, ()>;
@@ -133,9 +166,12 @@ impl OutputWriter for Keep {
     }
 }
 
-struct Quiet;
-impl UsageSink for Quiet {
-    fn record(&self, _: UsageEvent) {}
+#[derive(Default)]
+struct Usage(Mutex<Vec<UsageEvent>>);
+impl UsageSink for Usage {
+    fn record(&self, e: UsageEvent) {
+        self.0.lock().unwrap().push(e);
+    }
 }
 
 const NODES: &str = "\
@@ -143,9 +179,14 @@ const NODES: &str = "\
 - {id: seg, name: test.seg, each: region, select: todo, uses: [segmenter], retries: 1, concurrency: 2, inputs: {page: pick.page}, outputs: {page: pool}}\n";
 
 async fn run(m: Arc<Mock>, nodes: &str) -> (RunSummary, Keep) {
+    let (s, keep, _) = run_metered(m, nodes).await;
+    (s, keep)
+}
+
+async fn run_metered(m: Arc<Mock>, nodes: &str) -> (RunSummary, Keep, Arc<Usage>) {
     let services = serve(m).await;
     let r = Recipe::from_yaml(&format!(
-        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: page, type: pool}}]\nnodes:\n{nodes}"
+        "name: t\nversion: 1\nmeter: page\nmodels: {{vllm: {{model: m}}}}\ninputs: [{{name: page, type: pool}}]\nnodes:\n{nodes}"
     ))
     .unwrap();
     let plan = check(&r, &catalogue(&Set)).unwrap();
@@ -162,6 +203,7 @@ async fn run(m: Arc<Mock>, nodes: &str) -> (RunSummary, Keep) {
         .unwrap(),
     );
     let keep = Keep::default();
+    let usage = Arc::new(Usage::default());
     let page = PageInput {
         id: "p1".into(),
         inputs: [("page".to_string(), Value::Pool(pool))].into(),
@@ -171,12 +213,12 @@ async fn run(m: Arc<Mock>, nodes: &str) -> (RunSummary, Keep) {
         &plan,
         futures::stream::iter([page]),
         &services,
-        Arc::new(Quiet),
+        usage.clone(),
         &keep,
         Duration::from_secs(10),
     )
     .await;
-    (s, keep)
+    (s, keep, usage)
 }
 
 fn the_pool(out: &Value) -> &P {
@@ -233,4 +275,69 @@ async fn a_service_the_node_does_not_use_is_refused() {
         s.pages_failed
     );
     assert_eq!(m.calls.load(SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transform_sends_its_node_params_as_x_params() {
+    let m = Arc::new(Mock::default());
+    let nodes = NODES.replace("retries: 1,", "retries: 1, params: {k: 1, s: x},");
+    let (s, _) = run(m.clone(), &nodes).await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    assert_eq!(*m.params.lock().unwrap(), [r#"{"k":1,"s":"x"}"#; 2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_service_call_of_a_transform_is_a_usage_record_like_a_service_node() {
+    let m = Arc::new(Mock::default());
+    m.fail_first.store(1, SeqCst);
+    let (s, _, usage) = run_metered(m.clone(), NODES).await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    let ev = usage.0.lock().unwrap();
+    let calls: Vec<_> = ev
+        .iter()
+        .filter(|e| e.kind == archaic_recipes_run::usage::Kind::Service)
+        .collect();
+    // one record per region, the retry inside it; on the node and the page, with the server and the tokens of the reply
+    assert_eq!(calls.len(), 2, "{ev:?}");
+    for e in calls {
+        assert_eq!((e.node.as_str(), e.page_id.as_str()), ("seg", "p1"));
+        assert_eq!(e.outcome, archaic_recipes_run::usage::Outcome::Ok);
+        assert!(
+            e.url
+                .as_deref()
+                .is_some_and(|u| u.starts_with("http://127.0.0.1:"))
+        );
+        assert_eq!((e.tokens_in, e.tokens_out), (Some(3), Some(4)));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_service_call_of_a_transform_is_recorded_as_failed() {
+    let m = Arc::new(Mock::default());
+    m.fail_first.store(100, SeqCst);
+    let (s, _, usage) = run_metered(m.clone(), NODES).await;
+    assert_eq!(s.pages_failed.len(), 1);
+    let ev = usage.0.lock().unwrap();
+    let failed = ev.iter().find(|e| {
+        e.kind == archaic_recipes_run::usage::Kind::Service
+            && matches!(&e.outcome, archaic_recipes_run::usage::Outcome::Failed(w) if w.contains("503"))
+    });
+    assert!(
+        failed.is_some_and(|e| e.node == "seg" && e.url.is_some()),
+        "{ev:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_raw_call_of_a_transform_reaches_the_usage_record_of_its_node() {
+    let m = Arc::new(Mock::default());
+    let nodes = format!(
+        "{NODES}- {{id: raw, name: test.raw, inputs: {{page: seg.page}}, outputs: {{page: pool}}}}\n"
+    );
+    let (s, _, usage) = run_metered(m, &nodes).await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    let ev = usage.0.lock().unwrap();
+    let raw = ev.iter().find(|e| e.node == "raw").unwrap();
+    assert_eq!((raw.tokens_in, raw.tokens_out), (Some(5), Some(6)));
+    assert_eq!(raw.outcome, archaic_recipes_run::usage::Outcome::Ok);
 }

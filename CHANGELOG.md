@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.9.0
+
+- A transform's `Deps::service(name)?.call(&inputs)` sends the node's resolved params as `X-Params`, as a service node does (it sent `{}`).
+- Each service call a transform makes is a usage record (`--usage`, and any `UsageSink`) on the transform's node and page, as a service node's call: `kind: service`, the `url` that served it, its time, its tokens and its failure. A transform's raw chat calls already counted toward its own record's tokens, as its typed ones do; a test now holds it.
+- The CLI takes declared outputs besides `alto` and `source` when they are `json`, `layout` or `pero_result`, and `run` writes each beside the ALTO: `<page>.<output>.jsonl` (one value per line) when the value is a list, else `<page>.<output>.json`, before the ALTO.
+- A malformed contract declaration is a `check` error, `CheckError::BadContract { service, field, why }`, instead of a panic in `catalogue()`; a contract named `layout` or `pero` no longer replaces the engine's own.
+- API changes: `CheckError` has a variant.
+
 ## 0.8.0
 
 - A transform calls contract services: its node lists them (`uses: [name]`) and the transform calls `Deps::service(name)?.call(&inputs)` in `apply` or `apply_unit`, through the same client as a service node (URL pool, fewest-in-flight spread, failover, the contract's headers and timeout, the node's `headers`, `timeout_secs` and `retries`). `check` refuses a `uses` entry that is not a declared contract service (`CheckError::UnknownUses`), and `Recipe::service_requirements` (so `archaic-recipes requirements`) lists it with the node's `concurrency`. `service::ServiceClient` is the client; service nodes now call through it too.

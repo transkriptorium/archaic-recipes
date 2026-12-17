@@ -107,7 +107,15 @@ impl Ctx<'_> {
             services: n
                 .uses
                 .iter()
-                .filter_map(|s| Some((s.clone(), self.client_for(n, s, "", page_id).ok()?)))
+                .filter_map(|s| {
+                    let mut c = self.client_for(n, s, "", page_id).ok()?;
+                    c.meter = Some(service::Meter {
+                        sink: self.sink.clone(),
+                        run_id: self.run_id.clone(),
+                        node: n.id.clone(),
+                    });
+                    Some((s.clone(), c))
+                })
                 .collect(),
             page_id: page_id.to_string(),
         }
@@ -149,6 +157,8 @@ impl Ctx<'_> {
                 .or(k.and_then(|k| k.timeout_secs))
                 .map_or(self.timeout, Duration::from_secs),
             page_id: page_id.to_string(),
+            params: n.params.clone(),
+            meter: None,
         })
     }
 }
@@ -192,7 +202,7 @@ async fn run_node(
                 let c = cx
                     .client_for(n, service, path, page_id)
                     .map_err(|e| format!("{}: {e}", n.id))?;
-                c.send(&ins, &n.params, Some(&cx.sems[&n.id]), &mut url_used)
+                c.send(&ins, Some(&cx.sems[&n.id]), &mut url_used)
                     .await
                     .map(|r| (r.outputs, r.tokens))
             }),

@@ -106,10 +106,14 @@ fn load(
     if !missing.is_empty() {
         return Err(missing.join("\n"));
     }
+    // besides `alto` and `source`, an output must have a JSON form: it is written beside the ALTO (see `Writer`)
+    use archaic_recipes_core::PortType::{Json, Layout, PeroResult};
     for o in &r.outputs {
-        if !["alto", "source"].contains(&o.name.as_str()) {
+        if !["alto", "source"].contains(&o.name.as_str())
+            && ![Json, Layout, PeroResult].contains(&o.ty)
+        {
             return Err(format!(
-                "recipe output `{}` is not supported by this CLI",
+                "recipe output `{}`: besides alto and source, this CLI writes json, layout and pero_result outputs only",
                 o.name
             ));
         }
@@ -127,7 +131,9 @@ impl UsageSink for Both {
     }
 }
 
-/// Writes `<pid>.alto.xml` (the whole page) and remembers truncated pages.
+/// Writes `<pid>.alto.xml` (the whole page) and remembers truncated pages. Every other output but `source` goes beside it as
+/// `<pid>.<output>.jsonl` (one element per line) when its JSON value is a list, else as `<pid>.<output>.json`; they are written first, since
+/// the ALTO marks the page done.
 struct Writer {
     out: Operator,
     /// output name -> wire
@@ -143,6 +149,23 @@ impl OutputWriter for Writer {
     ) -> BoxFuture<'a, std::io::Result<()>> {
         Box::pin(async move {
             let get = |name: &str| self.wires.get(name).and_then(|w| outputs.get(w));
+            for name in self
+                .wires
+                .keys()
+                .filter(|n| !["alto", "source"].contains(&n.as_str()))
+            {
+                let Some(j) = get(name).and_then(Value::to_json) else {
+                    continue;
+                };
+                let (ext, body) = match &j {
+                    serde_json::Value::Array(rows) => (
+                        "jsonl",
+                        rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
+                    ),
+                    j => ("json", j.to_string()),
+                };
+                put(&self.out, &format!("{pid}.{name}.{ext}"), body.into_bytes()).await?;
+            }
             if let Some(a) = get("alto").and_then(Value::alto_xml) {
                 put(&self.out, &format!("{pid}.alto.xml"), a.into_bytes()).await?;
             }
@@ -585,7 +608,7 @@ mod tests {
                     return StatusCode::BAD_REQUEST.into_response();
                 }
                 let body = if uri.path() == "/l" {
-                    json!({"regions": []})
+                    json!({"regions": [{"label": "text", "score": 0.5, "bbox": [1, 2, 3, 4]}, {"label": "title", "score": 0.25, "bbox": [5, 6, 7, 8]}]})
                 } else {
                     json!({"alto": PERO, "W": 64, "H": 64, "ids": ["L0", "L1", "L2"], "raw": {"L0": "a", "L1": "b", "L2": "c"}})
                 };
@@ -759,6 +782,51 @@ mod tests {
                 "{tag}"
             );
         }
+    }
+
+    /// A JSON output beside the ALTO: `<page>.<output>.jsonl` (one element per line) when its value is a list, else `<page>.<output>.json`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn extra_json_outputs_are_written_beside_the_alto() {
+        let d = std::env::temp_dir().join(format!("ar-extra-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let url = mock(Arc::new(AtomicBool::new(true))).await;
+        let recipe = RECIPE.replace(
+            "outputs:\n  - {name: alto, type: alto, wire: merge.alto}\n",
+            "outputs:\n  - {name: alto, type: alto, wire: merge.alto}\n  - {name: regions, type: layout, wire: layout.regions}\n  - {name: raw, type: pero_result, wire: pero.pero}\n",
+        );
+        std::fs::write(d.join("recipe.yaml"), &recipe).unwrap();
+        std::fs::write(
+            d.join("services.yaml"),
+            format!("layout: {url}\npero: {url}\n"),
+        )
+        .unwrap();
+        // `check` accepts them
+        let set = archaic_recipes_run::NoTransforms;
+        load(&set, &d.join("recipe.yaml"), &d.join("services.yaml"), &[]).unwrap();
+        let input = mem();
+        input.write("a.jpg", jpeg()).await.unwrap();
+        let out = mem();
+        let (ok, _) = go(&d, &input, &out, false, None).await;
+        assert!(ok);
+        assert!(exists(&out, "a.alto.xml").await);
+        let rows = String::from_utf8(out.read("a.regions.jsonl").await.unwrap().to_vec()).unwrap();
+        let rows: Vec<serde_json::Value> = rows
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1]["label"], "title");
+        let raw: serde_json::Value =
+            serde_json::from_slice(&out.read("a.raw.json").await.unwrap().to_vec()).unwrap();
+        assert_eq!(raw["W"], 64);
+        // an output with no JSON form is still refused
+        let img = recipe.replace(
+            "  - {name: raw, type: pero_result, wire: pero.pero}\n",
+            "  - {name: raw, type: pero_result, wire: pero.pero}\n  - {name: page, type: image, wire: input.pages}\n",
+        );
+        std::fs::write(d.join("img.yaml"), img).unwrap();
+        let e = load(&set, &d.join("img.yaml"), &d.join("services.yaml"), &[]).unwrap_err();
+        assert!(e.contains("`page`"), "{e}");
     }
 
     #[test]

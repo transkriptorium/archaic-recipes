@@ -303,22 +303,54 @@ pub struct ServiceClient {
     pub(crate) retries: u32,
     pub(crate) limit: std::time::Duration,
     pub(crate) page_id: String,
+    /// Sent as `X-Params`: the node's resolved params.
+    pub(crate) params: Json,
+    /// Where a transform's calls are recorded; a service node records its own call.
+    pub(crate) meter: Option<Meter>,
+}
+
+/// The usage sink a transform's service calls go to, as the node's.
+#[derive(Clone)]
+pub(crate) struct Meter {
+    pub(crate) sink: Arc<dyn crate::usage::UsageSink>,
+    pub(crate) run_id: String,
+    pub(crate) node: String,
 }
 
 impl ServiceClient {
     /// The service's output ports for these inputs, after up to `retries` more attempts on a transport error, a timeout or a 5xx, each moving on
-    /// to the pool's other URLs first. Blocks: call it from a transform, never from async code.
+    /// to the pool's other URLs first. Sends the node's params as `X-Params` and writes one usage record per call, as a service node does.
+    /// Blocks: call it from a transform, never from async code.
     pub fn call(&self, ins: &BTreeMap<String, Value>) -> Result<BTreeMap<String, Value>, String> {
         let rt = tokio::runtime::Handle::current();
-        rt.block_on(self.send(ins, &Json::Object(Default::default()), None, &mut None))
-            .map(|r| r.outputs)
+        let t = std::time::Instant::now();
+        let mut url = None;
+        let res = rt.block_on(self.send(ins, None, &mut url));
+        if let Some(m) = &self.meter {
+            let tokens = res.as_ref().ok().and_then(|r| r.tokens);
+            m.sink.record(crate::usage::UsageEvent {
+                run_id: m.run_id.clone(),
+                page_id: self.page_id.clone(),
+                node: m.node.clone(),
+                kind: crate::usage::Kind::Service,
+                ms: t.elapsed().as_millis() as u64,
+                outcome: res.as_ref().map_or_else(
+                    |e| crate::usage::Outcome::Failed(e.clone()),
+                    |_| crate::usage::Outcome::Ok,
+                ),
+                url,
+                tokens_in: tokens.map(|t| t.0),
+                tokens_out: tokens.map(|t| t.1),
+                stats: None,
+            });
+        }
+        res.map(|r| r.outputs)
     }
 
     /// `permit` is taken per attempt (not while backing off); `url_used` is the last server tried.
     pub(crate) async fn send(
         &self,
         ins: &BTreeMap<String, Value>,
-        params: &Json,
         permit: Option<&tokio::sync::Semaphore>,
         url_used: &mut Option<String>,
     ) -> Result<Reply, String> {
@@ -343,7 +375,7 @@ impl ServiceClient {
                     &self.page_id,
                     ins,
                     &self.outputs,
-                    params,
+                    &self.params,
                     &self.headers,
                     self.json,
                 );
