@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.8.0
+
+- A transform calls contract services: its node lists them (`uses: [name]`) and the transform calls `Deps::service(name)?.call(&inputs)` in `apply` or `apply_unit`, through the same client as a service node (URL pool, fewest-in-flight spread, failover, the contract's headers and timeout, the node's `headers`, `timeout_secs` and `retries`). `check` refuses a `uses` entry that is not a declared contract service (`CheckError::UnknownUses`), and `Recipe::service_requirements` (so `archaic-recipes requirements`) lists it with the node's `concurrency`. `service::ServiceClient` is the client; service nodes now call through it too.
+- Region selections: `AnyPool::with_region_selection` and `region_selection` keep named sets of regions on a pool, never rendered. An `each: region` node's `select` names one when the pool has it, else a region kind or class as before.
+- API changes: `Deps` has a `services` field, `Node` a `uses` field, `CheckError` a variant, `AnyPool` two methods.
+
 ## 0.7.0
 
 - A `json` parameter type: any JSON value, with an optional JSON Schema declared inline (`schema:`) that the engine validates the value against before any page runs (`ParamError::Schema` names the param and the failing path, e.g. `/book1/k`). The default is `null` (nothing given) or an object, and an object default must satisfy the schema; the schema itself must be valid. On the CLI, `--param name=@file.json` reads a file and `--param name='{...}'` takes inline JSON. A node's `${params.name}` carries the value whole, so a transform reads it as a `serde_json::Value`. `ParamDecl::schema` lists the schema beside `type: json`.

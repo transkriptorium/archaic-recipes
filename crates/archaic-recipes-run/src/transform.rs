@@ -121,7 +121,18 @@ pub struct Deps {
     pub layout: Option<HttpLayout>,
     /// The client of the node's model (`model:`, else `vllm`).
     pub chat: Option<Arc<HttpChat>>,
+    /// The node's `uses` services that services.yaml has, by name; see `service`.
+    pub services: BTreeMap<String, crate::service::ServiceClient>,
     pub page_id: String,
+}
+
+impl Deps {
+    /// The client of a contract service the node lists in `uses`.
+    pub fn service(&self, name: &str) -> Result<&crate::service::ServiceClient, String> {
+        self.services.get(name).ok_or(format!(
+            "service `{name}` is not in this node's `uses`, or not in services.yaml"
+        ))
+    }
 }
 
 /// The model server: `VLLM_URL` if set, else the `vllm` entry of the services map (one URL or several).

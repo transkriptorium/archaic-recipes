@@ -102,6 +102,9 @@ pub struct Node {
     /// `each: line` reading another `each: line` node: lines on each side, in page order, that node must have finished before a line runs.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub window: u32,
+    /// Contract services a transform may call through `Deps::service`, with this node's `retries`, `timeout_secs` and `headers`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -150,11 +153,15 @@ pub struct ServiceReq {
 }
 
 impl Recipe {
-    /// Every distinct service a node calls; `when` is ignored, so a conditional node counts.
+    /// Every distinct service a node calls, as a service node or through `uses`; `when` is ignored, so a conditional node counts.
     pub fn service_requirements(&self) -> BTreeMap<String, ServiceReq> {
         let mut out: BTreeMap<String, ServiceReq> = BTreeMap::new();
         for n in &self.nodes {
-            if let NodeKind::Service { service, .. } = &n.kind {
+            let own = match &n.kind {
+                NodeKind::Service { service, .. } => Some(service),
+                NodeKind::Transform { .. } => None,
+            };
+            for service in own.into_iter().chain(&n.uses) {
                 let e = out
                     .entry(service.clone())
                     .or_insert(ServiceReq { concurrency: 0 });

@@ -104,8 +104,52 @@ impl Ctx<'_> {
                 .chats
                 .get(n.model.as_deref().unwrap_or("vllm"))
                 .cloned(),
+            services: n
+                .uses
+                .iter()
+                .filter_map(|s| Some((s.clone(), self.client_for(n, s, "", page_id).ok()?)))
+                .collect(),
             page_id: page_id.to_string(),
         }
+    }
+
+    /// `service` as node `n` calls it for `page_id`: a contract service's declaration fills what the node leaves out (`path` empty, headers, timeout).
+    fn client_for(
+        &self,
+        n: &Node,
+        service: &str,
+        path: &str,
+        page_id: &str,
+    ) -> Result<service::ServiceClient, String> {
+        let pool = self
+            .services
+            .0
+            .get(service)
+            .ok_or(format!("service `{service}` is not in services.yaml"))?;
+        let k = self.contracts.get(service);
+        let mut headers = k.map(|k| k.headers.clone()).unwrap_or_default();
+        headers.extend(n.headers.clone());
+        Ok(service::ServiceClient {
+            client: self.client.clone(),
+            pool: pool.clone(),
+            path: match k {
+                Some(k) if path.is_empty() => k.path.clone(),
+                _ => path.to_string(),
+            },
+            headers,
+            json: k.is_some_and(|k| k.request == archaic_recipes_core::Request::Json),
+            // a service node reads its declared ports, a transform gets every port the contract declares
+            outputs: match (&n.kind, k) {
+                (NodeKind::Transform { .. }, Some(k)) => k.outputs.clone(),
+                _ => n.outputs.clone(),
+            },
+            retries: n.retries,
+            limit: n
+                .timeout_secs
+                .or(k.and_then(|k| k.timeout_secs))
+                .map_or(self.timeout, Duration::from_secs),
+            page_id: page_id.to_string(),
+        })
     }
 }
 
@@ -145,64 +189,12 @@ async fn run_node(
                 })
             }),
             NodeKind::Service { service, path } => (Kind::Service, {
-                let pool = cx.services.0.get(service).ok_or(format!(
-                    "{}: service `{service}` is not in services.yaml",
-                    n.id
-                ))?;
-                // a contract service's declaration fills what the node leaves out
-                let k = cx.contracts.get(service);
-                let path = match k {
-                    Some(k) if path.is_empty() => &k.path,
-                    _ => path,
-                };
-                let headers = k.map_or_else(
-                    || n.headers.clone(),
-                    |k| {
-                        let mut h = k.headers.clone();
-                        h.extend(n.headers.clone());
-                        h
-                    },
-                );
-                let json = k.is_some_and(|k| k.request == archaic_recipes_core::Request::Json);
-                let limit = n
-                    .timeout_secs
-                    .or(k.and_then(|k| k.timeout_secs))
-                    .map_or(cx.timeout, Duration::from_secs);
-                let mut last = String::new();
-                let mut ok = None;
-                'attempts: for attempt in 0..=n.retries {
-                    if attempt > 0 {
-                        // The permit is not held while backing off.
-                        tokio::time::sleep(Duration::from_millis(200 * u64::from(attempt))).await;
-                    }
-                    let _permit = cx.sems[&n.id].acquire().await.unwrap();
-                    // A URL that fails is replaced by another before the attempt counts as failed.
-                    let mut tried = vec![];
-                    while let Some(lease) = pool.pick(&tried) {
-                        url_used = Some(lease.url.to_string());
-                        let url = lease.url.join(path).map_err(|e| format!("{}: {e}", n.id))?;
-                        let call = service::call(
-                            &cx.client, url, page_id, &ins, &n.outputs, &n.params, &headers, json,
-                        );
-                        let call = tokio::time::timeout(limit, call).await.unwrap_or_else(|_| {
-                            Err((format!("timed out after {}s", limit.as_secs_f64()), true))
-                        });
-                        match call {
-                            Ok(r) => {
-                                ok = Some((r.outputs, r.tokens));
-                                break 'attempts;
-                            }
-                            Err((e, retry)) => {
-                                last = e;
-                                if !retry {
-                                    break 'attempts;
-                                }
-                                tried.push(lease.index);
-                            }
-                        }
-                    }
-                }
-                ok.ok_or(last)
+                let c = cx
+                    .client_for(n, service, path, page_id)
+                    .map_err(|e| format!("{}: {e}", n.id))?;
+                c.send(&ins, &n.params, Some(&cx.sems[&n.id]), &mut url_used)
+                    .await
+                    .map(|r| (r.outputs, r.tokens))
             }),
         };
         let elapsed = t.elapsed().as_millis() as u64;
@@ -293,10 +285,16 @@ impl UnitRun {
         };
         let sel = n.select.as_deref();
         if n.each == Some(Each::Region) {
+            // a region selection of that name, else a kind or class
+            let picked = sel.and_then(|s| root.region_selection(s));
             let mut ids: Vec<&RegionId> = root
                 .regions()
                 .iter()
-                .filter(|(_, r)| sel.is_none_or(|s| r.kind == s || r.class.as_deref() == Some(s)))
+                .filter(|(id, r)| match (picked, sel) {
+                    (Some(p), _) => p.contains(*id),
+                    (None, Some(s)) => r.kind == s || r.class.as_deref() == Some(s),
+                    (None, None) => true,
+                })
                 .map(|(id, _)| id)
                 .collect();
             ids.sort();

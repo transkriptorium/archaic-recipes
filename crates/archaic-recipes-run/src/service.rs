@@ -290,6 +290,87 @@ pub async fn call(
     Ok(Reply { outputs, tokens })
 }
 
+/// One service as a node calls it: its URLs, path, headers, retries and per-call timeout. A service node calls it for its page; a transform gets one per
+/// `uses` entry (`Deps::service`) and calls it from the blocking pool.
+#[derive(Clone)]
+pub struct ServiceClient {
+    pub(crate) client: Client,
+    pub(crate) pool: Pool,
+    pub(crate) path: String,
+    pub(crate) headers: BTreeMap<String, String>,
+    pub(crate) json: bool,
+    pub(crate) outputs: BTreeMap<String, PortType>,
+    pub(crate) retries: u32,
+    pub(crate) limit: std::time::Duration,
+    pub(crate) page_id: String,
+}
+
+impl ServiceClient {
+    /// The service's output ports for these inputs, after up to `retries` more attempts on a transport error, a timeout or a 5xx, each moving on
+    /// to the pool's other URLs first. Blocks: call it from a transform, never from async code.
+    pub fn call(&self, ins: &BTreeMap<String, Value>) -> Result<BTreeMap<String, Value>, String> {
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(self.send(ins, &Json::Object(Default::default()), None, &mut None))
+            .map(|r| r.outputs)
+    }
+
+    /// `permit` is taken per attempt (not while backing off); `url_used` is the last server tried.
+    pub(crate) async fn send(
+        &self,
+        ins: &BTreeMap<String, Value>,
+        params: &Json,
+        permit: Option<&tokio::sync::Semaphore>,
+        url_used: &mut Option<String>,
+    ) -> Result<Reply, String> {
+        let mut last = String::new();
+        for attempt in 0..=self.retries {
+            if attempt > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(200 * u64::from(attempt)))
+                    .await;
+            }
+            let _permit = match permit {
+                Some(s) => Some(s.acquire().await.map_err(|e| e.to_string())?),
+                None => None,
+            };
+            // A URL that fails is replaced by another before the attempt counts as failed.
+            let mut tried = vec![];
+            while let Some(lease) = self.pool.pick(&tried) {
+                *url_used = Some(lease.url.to_string());
+                let url = lease.url.join(&self.path).map_err(|e| e.to_string())?;
+                let call = call(
+                    &self.client,
+                    url,
+                    &self.page_id,
+                    ins,
+                    &self.outputs,
+                    params,
+                    &self.headers,
+                    self.json,
+                );
+                let call = tokio::time::timeout(self.limit, call)
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err((
+                            format!("timed out after {}s", self.limit.as_secs_f64()),
+                            true,
+                        ))
+                    });
+                match call {
+                    Ok(r) => return Ok(r),
+                    Err((e, retry)) => {
+                        last = e;
+                        if !retry {
+                            return Err(last);
+                        }
+                        tried.push(lease.index);
+                    }
+                }
+            }
+        }
+        Err(last)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
