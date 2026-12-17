@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- Raw chat calls: `ChatClient::chat_raw`, `chat_raw_many` and `chat_raw_many_priority` send a whole chat-completions body (only `model` and `priority` set by the engine) and return the reply JSON whole, through the typed path's pool, failover, retries and timeout. Its `usage` counts toward the node's tokens. A prefetching client passes raw calls on. Clients that do not implement them answer an error.
+- Several models per recipe: a node's `model:` names the `models:` entry its calls go to (`vllm` when absent); each entry is served by the services entry of the same name, with its own pool and `served_as`. `check` refuses a node naming an undeclared model (`CheckError::UndeclaredModel`), and `run` a model node whose services entry is missing. `transform::chats` builds one client per model, and `Deps::chat` is the node's.
+
 ## 0.5.0
 
 - Contract services: a transform set declares services as data (`TransformSet::services()`, a `Contract` each: `path`, `request: image | json`, `inputs`, `outputs`, optional `headers` and `timeout_secs`), and the engine calls them through its one generic client, with the base URLs, the fewest-in-flight spread, retries and timeouts of every service. `catalogue()` lists them (`Catalogue::contracts`), so `check` types their nodes; a malformed declaration panics there. A service node's `path` may be left out when its service declares one; a node with no path for any other service is `CheckError::NoPath`. `service::call` takes a `json` flag (API change).

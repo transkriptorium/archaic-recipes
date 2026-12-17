@@ -329,13 +329,20 @@ async fn run_cmd(
     let [input_decl] = r.inputs.as_slice() else {
         return Err("the recipe must have exactly one input".into());
     };
-    if let Some(n) = r
+    for n in r
         .nodes
         .iter()
-        .find(|n| matches!(&n.kind, NodeKind::Transform { name } if set.is_model(name)))
-        && archaic_recipes_run::transform::vllm_pool(&map).is_none()
+        .filter(|n| matches!(&n.kind, NodeKind::Transform { name } if set.is_model(name)))
     {
-        return Err(format!("{}: no `vllm` service and no VLLM_URL", n.id));
+        match n.model.as_deref() {
+            None | Some("vllm") if archaic_recipes_run::transform::vllm_pool(&map).is_none() => {
+                return Err(format!("{}: no `vllm` service and no VLLM_URL", n.id));
+            }
+            Some(m) if m != "vllm" && !map.0.contains_key(m) => {
+                return Err(format!("{}: no `{m}` service for its model", n.id));
+            }
+            _ => {}
+        }
     }
     let input_name = input_decl.name.clone();
     let w = Arc::new(Writer {

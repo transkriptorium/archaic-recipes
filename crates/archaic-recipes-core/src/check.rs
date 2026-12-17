@@ -28,7 +28,7 @@ pub enum CheckError {
     },
     Cycle,
     DuplicateNode(String),
-    /// A model-calling transform in a recipe with no `models: vllm:` entry.
+    /// A node naming a model (`model:`, else `vllm` for a model-calling transform) the recipe's `models:` lacks.
     UndeclaredModel(String),
     /// A recipe output of a type that only flows between nodes.
     NotAnOutput {
@@ -48,7 +48,7 @@ pub struct Plan {
     pub nodes: Vec<Node>,
     /// The recipe's declared outputs; the executor writes exactly these wires.
     pub outputs: Vec<PortDecl>,
-    /// The recipe's declared models; the runtime sends `models.vllm.model`.
+    /// The recipe's declared models; a node's calls send `models.<its model>.model`.
     pub models: BTreeMap<String, crate::recipe::ModelReq>,
 }
 
@@ -86,9 +86,11 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         {
             errs.push(CheckError::NoPath(n.id.clone()));
         }
-        if matches!(&n.kind, NodeKind::Transform { name } if cat.model_transforms.contains(name))
-            && !r.models.contains_key("vllm")
-        {
+        let model = n.model.as_deref().or(
+            matches!(&n.kind, NodeKind::Transform { name } if cat.model_transforms.contains(name))
+                .then_some("vllm"),
+        );
+        if model.is_some_and(|m| !r.models.contains_key(m)) {
             errs.push(CheckError::UndeclaredModel(n.id.clone()));
         }
         for port in n.optional.iter().filter(|p| !n.outputs.contains_key(*p)) {

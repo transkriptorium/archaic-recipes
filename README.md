@@ -84,6 +84,22 @@ models:
 
 `model` is required; `kind` and `min_context` are optional and informational. `check` rejects a model-calling transform in a recipe with no `models: vllm`. The run sends the declared name in every chat request. If the server serves the model under another name, say so in the services file: `vllm: {url: http://host:8000, served_as: local-name}` (`urls:` works too). `archaic-recipes requirements <recipe>` prints the declared models as JSON (`Recipe::model_requirements()` in the library), so a deployer can provision or verify them. A recipe that only calls PERO and layout, like `examples/pero-basic`, declares none.
 
+A recipe may declare more than one model, each keyed by the services entry that serves it, and a model-calling node names the one it calls with `model:` (without it, `vllm`). For a second fine-tuned model `reader`:
+
+```yaml
+models:
+  vllm: {model: org/base-model}
+  reader: {model: org/reader-model}
+nodes:
+  - {id: read, name: my.read_line, model: reader, each: line, concurrency: 16, inputs: {page: prev.page}, outputs: {page: pool}}
+```
+
+with `reader: {urls: [...], served_as: ...}` beside `vllm` in the services file. Each model has its own servers, spread, failover, retries and request gate. `check` refuses a node naming a model the recipe does not declare.
+
+### Raw chat calls
+
+Besides the typed request (`ChatClient::chat`), a transform may send a whole OpenAI-compatible chat-completions body with `ChatClient::chat_raw` (or `chat_raw_many`) and gets the server's reply JSON back unchanged: image data URLs of any type, `logprobs`/`top_logprobs`, `response_format`, `seed`, `chat_template_kwargs` and anything else the server accepts. The engine only sets `model` (the node's model) and `priority` (when the node asks for one); the call goes through the same servers, failover, retries and timeout as the typed path, and its `usage` counts toward the node's tokens.
+
 ### S3 and resume
 
 `--input` and `--out` take a local path, `s3://bucket/prefix` or `sftp://user@host[:port]/path`, in any combination, through Apache OpenDAL. `--input` may also be one image, a local file or `s3://bucket/key.jpg`, which runs as a single page with the same outputs. A folder or prefix input lists the image keys (`.jpg`, `.jpeg`, `.png`) directly under it; the listing is not recursive. Each image is fetched, a few pages ahead, when its page is scheduled; nothing is staged on disk. Two images with the same stem (`a.jpg`, `a.png`) are one page id: the first is run and a warning names the rest. A parquet shard must be a local file (`s3://` parquet input is not supported).

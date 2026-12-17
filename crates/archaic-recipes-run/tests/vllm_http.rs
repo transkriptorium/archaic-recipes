@@ -344,3 +344,78 @@ fn no_declared_model_and_no_served_as_gives_no_client() {
         .is_none()
     );
 }
+
+/// A reply shaped as vLLM gives it with `logprobs: true, top_logprobs: n`.
+fn raw_reply() -> Value {
+    json!({"id": "c1", "choices": [{"index": 0, "finish_reason": "stop",
+        "message": {"role": "assistant", "content": "{\"text\":\"ab\"}"},
+        "logprobs": {"content": [
+            {"token": "a", "logprob": -0.1, "bytes": [97], "top_logprobs": [
+                {"token": "a", "logprob": -0.1, "bytes": [97]}, {"token": "o", "logprob": -2.5, "bytes": [111]}]},
+            {"token": "b", "logprob": -0.2, "bytes": [98], "top_logprobs": [
+                {"token": "b", "logprob": -0.2, "bytes": [98]}, {"token": "h", "logprob": -3.0, "bytes": [104]}]}]}}],
+        "usage": {"prompt_tokens": 40, "completion_tokens": 2, "total_tokens": 42}})
+}
+
+fn raw_body() -> Value {
+    json!({"model": "whatever", "temperature": 0.0, "max_tokens": 64, "seed": 7,
+        "logprobs": true, "top_logprobs": 8,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "line",
+            "schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
+        "chat_template_kwargs": {"enable_thinking": false},
+        "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/4AAQSkZJRg=="}},
+            {"type": "text", "text": "read the line"}]}]})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raw_body_goes_out_whole_and_its_reply_comes_back_whole() {
+    let seen = Seen::default();
+    let app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|State(s): State<Seen>, Json(b): Json<Value>| async move {
+                s.lock().unwrap().push(b);
+                Json(raw_reply())
+            }),
+        )
+        .with_state(seen.clone());
+    let url = serve(app).await;
+    let c = Arc::new(
+        HttpChat::new(
+            &url,
+            reqwest::Client::new(),
+            Duration::from_secs(10),
+            Conc::default(),
+        )
+        .with_model("org/reader".into()),
+    );
+    let got = blocking(move || c.chat_raw_many_priority(&[raw_body()], Some(3))).await;
+    assert_eq!(got[0].as_ref().unwrap(), &raw_reply());
+    let mut want = raw_body();
+    // the model is the node's, the priority the run's; nothing else changes
+    want["model"] = "org/reader".into();
+    want["priority"] = 3.into();
+    assert_eq!(seen.lock().unwrap().as_slice(), [want]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raw_call_is_retried_on_a_5xx() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|State(h): State<Arc<AtomicUsize>>| async move {
+                if h.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(StatusCode::SERVICE_UNAVAILABLE)
+                } else {
+                    Ok(Json(raw_reply()))
+                }
+            }),
+        )
+        .with_state(hits.clone());
+    let c = chat(&serve(app).await, 4);
+    let got = blocking(move || c.chat_raw(&raw_body())).await;
+    assert_eq!(got.unwrap(), raw_reply());
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+}

@@ -22,7 +22,8 @@ type Ran = (String, String, String, Instant, Instant);
 
 /// `test.x`, `test.y` and `test.z` append their letter to a line after sleeping `params.sleep[<line>]` ms; a line `boom` panics; `params.window`
 /// makes them check that the lines of their window already carry `params.needs` (default `x`); `params.count` appends how many lines of the
-/// whole view carry an `x`. `test.r` notes the region it saw. `test.chat` makes one model call per line.
+/// whole view carry an `x`. `test.r` notes the region it saw. `test.chat` makes one model call per line, `test.raw` one raw call per line and appends the second
+/// candidate of the reply's first token.
 #[derive(Default)]
 struct Units {
     ran: Mutex<Vec<Ran>>,
@@ -60,14 +61,21 @@ impl TransformSet for Units {
         with_image
             .inputs
             .insert("image".to_string(), archaic_recipes_core::PortType::Image);
-        ["test.x", "test.y", "test.z", "test.r", "test.chat"]
-            .map(|n| (n.to_string(), sig.clone()))
-            .into_iter()
-            .chain([("test.img".to_string(), with_image)])
-            .collect()
+        [
+            "test.x",
+            "test.y",
+            "test.z",
+            "test.r",
+            "test.chat",
+            "test.raw",
+        ]
+        .map(|n| (n.to_string(), sig.clone()))
+        .into_iter()
+        .chain([("test.img".to_string(), with_image)])
+        .collect()
     }
     fn is_model(&self, name: &str) -> bool {
-        name == "test.chat"
+        name == "test.chat" || name == "test.raw"
     }
     fn apply(
         &self,
@@ -127,6 +135,18 @@ impl TransformSet for Units {
                         regex: None,
                     })?;
                 }
+                // the second candidate of the reply's first token
+                let raw = if name == "test.raw" {
+                    let r = chat.ok_or("no chat client")?.chat_raw(
+                        &json!({"messages": [{"role": "user", "content": text.as_str()}], "logprobs": true, "top_logprobs": 2}),
+                    )?;
+                    r["choices"][0]["logprobs"]["content"][0]["top_logprobs"][1]["token"]
+                        .as_str()
+                        .unwrap_or("?")
+                        .to_string()
+                } else {
+                    String::new()
+                };
                 // the shared image input, as its length
                 let image = match ins.get("image") {
                     Some(Value::Image(b)) => b.len().to_string(),
@@ -134,6 +154,7 @@ impl TransformSet for Units {
                 };
                 let letter = match name {
                     "test.img" => image.as_str(),
+                    "test.raw" => raw.as_str(),
                     "test.y" => "y",
                     "test.z" => "z",
                     _ => "x",
@@ -506,6 +527,70 @@ async fn one_usage_event_per_node_and_page_with_summed_tokens() {
     assert_eq!((p1.tokens_in, p1.tokens_out), (Some(33), Some(6)));
     assert!(p1.ms >= 50 && p1.stats.is_none() && p1.node == "c");
     assert_eq!(s.per_node_ms.len(), 1);
+}
+
+type Bodies = Arc<Mutex<Vec<Json>>>;
+
+/// A mock vLLM answering with `cand` as the second candidate of the first token; every body it gets lands in `seen`.
+async fn mock_vllm(cand: &'static str, seen: Bodies) -> String {
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |axum::Json(b): axum::Json<Json>| async move {
+            seen.lock().unwrap().push(b);
+            axum::Json(json!({"choices": [{"message": {"content": "x"}, "logprobs": {"content": [
+                {"token": "x", "logprob": -0.1, "top_logprobs": [{"token": "x", "logprob": -0.1}, {"token": cand, "logprob": -2.0}]}]}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 1}}))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    url
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn raw_calls_per_line_go_to_the_model_each_node_names() {
+    let (one, two) = (Bodies::default(), Bodies::default());
+    let (u1, u2) = (
+        mock_vllm("1", one.clone()).await,
+        mock_vllm("2", two.clone()).await,
+    );
+    let set = Arc::new(Units::default());
+    let r = Recipe::from_yaml(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{name: page, type: pool}]\n\
+         models: {vllm: {model: org/base}, reader: {model: org/reader}}\nnodes:\n\
+         - {id: a, name: test.raw, each: line, concurrency: 3, inputs: {page: input.page}, outputs: {page: pool}}\n\
+         - {id: b, name: test.raw, model: reader, each: line, concurrency: 3, inputs: {page: a.page}, outputs: {page: pool}}\n",
+    )
+    .unwrap();
+    let plan = check(&r, &catalogue(&*set)).unwrap();
+    let services = ServiceMap::from_yaml(&format!("vllm: {u1}\nreader: {u2}\n")).unwrap();
+    let (s, keep, events) = run_on(
+        set,
+        &plan,
+        vec![("p", pool(&["a", "b", "c"], &[]))],
+        &services,
+    )
+    .await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    assert_eq!(
+        texts(&keep.0.lock().unwrap()[0].1["b.page"]),
+        ["a12", "b12", "c12"]
+    );
+    let models = |s: &Bodies| {
+        let v: Vec<Json> = s
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|b| b["model"].clone())
+            .collect();
+        v
+    };
+    assert_eq!(models(&one), vec![json!("org/base"); 3]);
+    assert_eq!(models(&two), vec![json!("org/reader"); 3]);
+    let ev = events.0.lock().unwrap();
+    let b = ev.iter().find(|e| e.node == "b").unwrap();
+    assert_eq!((b.tokens_in, b.tokens_out), (Some(15), Some(3)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

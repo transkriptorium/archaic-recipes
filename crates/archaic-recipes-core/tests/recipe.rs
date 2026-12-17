@@ -466,3 +466,29 @@ fn window_needs_each_line() {
     let p = check(&r, &pool_cat()).unwrap();
     assert_eq!(p.nodes.iter().find(|n| n.id == "b").unwrap().window, 2);
 }
+
+#[test]
+fn a_node_model_must_be_declared_and_replaces_vllm() {
+    let y = |node: &str| {
+        Recipe::from_yaml(&format!(
+            "name: t\nversion: 1\nmeter: page\ninputs: [{{name: i, type: text}}]\n\
+             models:\n  reader: {{model: org/reader}}\nnodes:\n{node}"
+        ))
+        .unwrap()
+    };
+    let named = |m: &str| {
+        y(&format!(
+            "  - {{id: a, name: one, model: {m}, inputs: {{x: input.i}}, outputs: {{o: text}}}}\n"
+        ))
+    };
+    assert!(check(&named("reader"), &model_cat()).is_ok());
+    assert_eq!(
+        check(&named("ghost"), &model_cat()).unwrap_err(),
+        [CheckError::UndeclaredModel("a".into())]
+    );
+    // no `model:` on the node means `vllm`, which this recipe lacks
+    assert_eq!(
+        check(&y(MODEL_NODE), &model_cat()).unwrap_err(),
+        [CheckError::UndeclaredModel("a".into())]
+    );
+}

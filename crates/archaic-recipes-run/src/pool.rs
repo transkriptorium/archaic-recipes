@@ -485,6 +485,27 @@ impl ChatClient for PrefetchChat<'_> {
             .map(|o| o.expect("every request is a hit or a miss"))
             .collect()
     }
+    /// Raw bodies are never prefetched: straight to `inner`.
+    fn chat_raw_many_priority(
+        &self,
+        bodies: &[serde_json::Value],
+        priority: Option<i64>,
+    ) -> Vec<Result<serde_json::Value, String>> {
+        match self.inner {
+            Some(c) => c.chat_raw_many_priority(bodies, priority),
+            None => bodies
+                .iter()
+                .map(|_| Err("no model server for a raw request".into()))
+                .collect(),
+        }
+    }
+
+    fn chat_raw_many(
+        &self,
+        bodies: &[serde_json::Value],
+    ) -> Vec<Result<serde_json::Value, String>> {
+        self.chat_raw_many_priority(bodies, None)
+    }
 }
 
 #[cfg(test)]
