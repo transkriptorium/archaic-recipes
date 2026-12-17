@@ -492,3 +492,41 @@ fn a_node_model_must_be_declared_and_replaces_vllm() {
         [CheckError::UndeclaredModel("a".into())]
     );
 }
+
+#[test]
+fn a_transform_node_lists_the_services_it_uses() {
+    let r = Recipe::from_yaml(
+        "name: d\nversion: 1\nmeter: page\nnodes:\n  - {id: m, name: test.seg, concurrency: 3, uses: [segmenter]}\n  - {id: s, service: segmenter, concurrency: 2}\n",
+    )
+    .unwrap();
+    let got: Vec<_> = r
+        .service_requirements()
+        .into_iter()
+        .map(|(k, v)| (k, v.concurrency))
+        .collect();
+    assert_eq!(got, [("segmenter".to_string(), 3)]);
+}
+
+#[test]
+fn uses_must_name_a_declared_contract_service() {
+    let mut c = cat();
+    let seg: Contract = serde_yaml::from_str(
+        "{path: /page, request: image, inputs: {image: image}, outputs: {lines: json}}",
+    )
+    .unwrap();
+    c.contracts.insert("seg".into(), seg);
+    let with = |uses: &str| {
+        OK.replace(
+            "name: test.merge",
+            &format!("name: test.merge\n    uses: [{uses}]"),
+        )
+    };
+    assert!(check(&Recipe::from_yaml(&with("seg")).unwrap(), &c).is_ok());
+    // `layout` is a service but not a contract; `nope` is nothing
+    let errs = check(&Recipe::from_yaml(&with("layout, nope")).unwrap(), &c).unwrap_err();
+    let bad = |s: &str| CheckError::UnknownUses {
+        node: "merge".into(),
+        service: s.into(),
+    };
+    assert_eq!(errs, [bad("layout"), bad("nope")]);
+}

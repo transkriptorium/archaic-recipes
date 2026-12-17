@@ -168,6 +168,8 @@ pub struct Pool<L, S> {
     results: HashMap<RegionId, Arc<UnitNotes>>,
     /// Named line selections, as a policy node writes them.
     select: BTreeMap<String, BTreeSet<LineId>>,
+    /// Named region selections, for `each: region` nodes' `select`; never rendered.
+    region_select: BTreeMap<String, BTreeSet<RegionId>>,
 }
 
 impl<L, S> Pool<L, S> {
@@ -187,6 +189,7 @@ impl<L, S> Pool<L, S> {
             line_notes: HashMap::new(),
             results: HashMap::new(),
             select: BTreeMap::new(),
+            region_select: BTreeMap::new(),
         };
         p.validate()?;
         Ok(p)
@@ -282,6 +285,7 @@ impl<L, S> Clone for Pool<L, S> {
             line_notes: self.line_notes.clone(),
             results: self.results.clone(),
             select: self.select.clone(),
+            region_select: self.region_select.clone(),
         }
     }
 }
@@ -307,6 +311,8 @@ pub trait AnyPool: Send + Sync + std::fmt::Debug {
     fn score(&self, id: &LineId) -> Option<f32>;
     fn selection(&self, name: &str) -> Option<&BTreeSet<LineId>>;
     fn with_selection(&self, name: &str, ids: BTreeSet<LineId>) -> Arc<dyn AnyPool>;
+    fn region_selection(&self, name: &str) -> Option<&BTreeSet<RegionId>>;
+    fn with_region_selection(&self, name: &str, ids: BTreeSet<RegionId>) -> Arc<dyn AnyPool>;
     /// A new pool with these lines replaced and these notes set; every line must be one of the pool's, of its type.
     #[allow(clippy::type_complexity)]
     fn with_units(
@@ -337,6 +343,14 @@ where
     fn with_selection(&self, name: &str, ids: BTreeSet<LineId>) -> Arc<dyn AnyPool> {
         let mut p = self.clone();
         p.select.insert(name.to_string(), ids);
+        Arc::new(p)
+    }
+    fn region_selection(&self, name: &str) -> Option<&BTreeSet<RegionId>> {
+        self.region_select.get(name)
+    }
+    fn with_region_selection(&self, name: &str, ids: BTreeSet<RegionId>) -> Arc<dyn AnyPool> {
+        let mut p = self.clone();
+        p.region_select.insert(name.to_string(), ids);
         Arc::new(p)
     }
     fn with_units(

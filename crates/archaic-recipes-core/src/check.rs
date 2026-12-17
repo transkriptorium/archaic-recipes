@@ -35,6 +35,11 @@ pub enum CheckError {
         output: String,
         why: &'static str,
     },
+    /// A `uses` entry that is not one of the catalogue's contract services.
+    UnknownUses {
+        node: String,
+        service: String,
+    },
     /// A misused `each`, `select` or `window`.
     PerUnit {
         node: String,
@@ -92,6 +97,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         );
         if model.is_some_and(|m| !r.models.contains_key(m)) {
             errs.push(CheckError::UndeclaredModel(n.id.clone()));
+        }
+        for s in n.uses.iter().filter(|s| !cat.contracts.contains_key(*s)) {
+            errs.push(CheckError::UnknownUses {
+                node: n.id.clone(),
+                service: s.clone(),
+            });
         }
         for port in n.optional.iter().filter(|p| !n.outputs.contains_key(*p)) {
             errs.push(CheckError::UnknownPort {

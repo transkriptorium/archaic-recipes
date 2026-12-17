@@ -77,6 +77,15 @@ segmenter:                # a line segmenter at /page
 
 Every call is a POST to `<base url><path>` with the `X-Page-Id` header and the node's params as `X-Params`. The base URL comes from `services.yaml` like any other service (one URL or several, the fewest-in-flight spread and failover apply), and a 5xx, a transport error or a timeout is retried up to the node's `retries`. `check` refuses a node whose service is neither built in nor declared, wrong input or output port types, and a node with no `path` for a service that declares none. A recipe node then reads `- {id: seg, service: segmenter, retries: 2, inputs: {image: input.image}, outputs: {lines: json}}`, and a transform takes `seg.lines` as a `json` port.
 
+A transform may call contract services too. Its node lists them, `uses: [segmenter]`, and the transform calls `deps.service("segmenter")?.call(&inputs)` (in `apply` or `apply_unit`), which posts the inputs as the contract says and returns every output it declares, with the same URLs, spread, failover, headers, timeout and the node's `retries` as a service node. `check` refuses a `uses` entry that is not a declared contract service, and `archaic-recipes requirements` lists it under `services` with the node's `concurrency`. For example, a segmenter called once per region a page-level transform picked:
+
+```yaml
+- {id: pick, name: my.pick_regions, inputs: {page: prev.page}, outputs: {page: pool}}
+- {id: seg, name: my.segment_region, each: region, select: todo, uses: [segmenter], retries: 2, concurrency: 8, inputs: {page: pick.page}, outputs: {page: pool}}
+```
+
+On an `each: region` node, `select` names a region selection when the pool has one of that name (a transform sets it with `pool.with_region_selection("todo", ids)`; it is never rendered, so the output carries no trace of it), and otherwise a region kind or class.
+
 A run has no overall time limit, but each service call does: 600 s by default (`--timeout-secs`, or `timeout_secs` on a recipe node). A call that times out is retried like any transient failure, up to the node's `retries`.
 
 `--usage <file>` appends one JSON line per node call (timing, tokens, and for a service call the `url` that served it). `--stats <file>` appends one line per page per transform that reports counters: `{"page_id", "node", "stats"}`. Both files are appended to, never truncated.
