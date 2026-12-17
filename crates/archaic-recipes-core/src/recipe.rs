@@ -71,6 +71,9 @@ pub struct Node {
     pub concurrency: u32,
     #[serde(default)]
     pub retries: u32,
+    /// The `models:` entry a model-calling transform calls (its served name and its services entry); `vllm` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// Total time one service call may take; the run's default applies when absent.
     #[serde(default)]
     pub timeout_secs: Option<u64>,
@@ -134,7 +137,7 @@ pub struct Recipe {
     /// Declared parameters (see `Recipe::resolve`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<crate::params::ParamDecl>,
-    /// The models the recipe's model-calling transforms need, keyed by service name (`vllm`).
+    /// The models the recipe's model-calling transforms need, keyed by service name: `vllm`, and any other a node names with `model:`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub models: BTreeMap<String, ModelReq>,
 }

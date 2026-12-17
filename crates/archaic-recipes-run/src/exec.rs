@@ -87,20 +87,23 @@ struct Ctx<'a> {
     sems: BTreeMap<String, Arc<Semaphore>>,
     sink: Arc<dyn UsageSink>,
     run_id: String,
-    chat: Option<Arc<crate::vllm_http::HttpChat>>,
+    chats: BTreeMap<String, Arc<crate::vllm_http::HttpChat>>,
     set: Arc<dyn transform::TransformSet>,
     contracts: BTreeMap<String, archaic_recipes_core::Contract>,
 }
 
 impl Ctx<'_> {
-    fn deps(&self, name: &str, page_id: &str) -> transform::Deps {
+    fn deps(&self, n: &archaic_recipes_core::Node, name: &str, page_id: &str) -> transform::Deps {
         transform::Deps {
             layout: self
                 .set
                 .needs_layout(name)
                 .then(|| transform::layout_client(self.services, &self.client))
                 .flatten(),
-            chat: self.chat.clone(),
+            chat: self
+                .chats
+                .get(n.model.as_deref().unwrap_or("vllm"))
+                .cloned(),
             page_id: page_id.to_string(),
         }
     }
@@ -133,7 +136,7 @@ async fn run_node(
                     name.clone(),
                     ins.clone(),
                     n.params.clone(),
-                    cx.deps(name, page_id),
+                    cx.deps(n, name, page_id),
                 )
                 .await
                 .map(|(ports, tokens, st)| {
@@ -520,7 +523,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                                             id.clone(),
                                             extra,
                                             n.params.clone(),
-                                            cx.deps(name, page_id),
+                                            cx.deps(n, name, page_id),
                                         )
                                         .await
                                     }
@@ -718,7 +721,7 @@ pub async fn run_with_timeout(
     let cx = Ctx {
         plan,
         services,
-        chat: transform::chat(services, &plan.models, &client, timeout),
+        chats: transform::chats(services, &plan.models, &client, timeout),
         contracts: set.services(),
         set,
         client,

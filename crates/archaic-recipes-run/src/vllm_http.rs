@@ -60,14 +60,25 @@ impl HttpChat {
     }
 
     async fn one(&self, req: &ChatRequest, priority: Option<i64>) -> Result<ChatReply, String> {
-        let mut body = req.to_body(&self.model);
+        parse(&self.post(req.to_body(&self.model), priority).await?)
+    }
+
+    async fn raw(&self, body: &Value, priority: Option<i64>) -> Result<Value, String> {
+        let mut body = body.clone();
+        body.as_object_mut()
+            .ok_or("a raw chat body is a JSON object")?
+            .insert("model".into(), self.model.clone().into());
+        self.post(body, priority).await
+    }
+
+    /// Posts `body` through the pool with failover and retries; the reply JSON.
+    async fn post(&self, mut body: Value, priority: Option<i64>) -> Result<Value, String> {
         // vLLM: lower is served first. Any value but 0 is an error unless the server runs `--scheduling-policy priority`, so nothing is sent unless asked.
         if let (Some(p), Some(o)) = (priority, body.as_object_mut()) {
             o.insert("priority".into(), p.into());
         }
         let _slot = self.gate.acquire().await.map_err(|e| e.to_string())?;
         let mut last = String::new();
-        let mut r: Option<Value> = None;
         for attempt in 0..ATTEMPTS {
             let mut tried = vec![];
             while let Some(lease) = self.pool.pick(&tried) {
@@ -87,23 +98,16 @@ impl HttpChat {
                         .await
                 };
                 match sent.await {
-                    Ok(v) => {
-                        r = Some(v);
-                        break;
-                    }
+                    Ok(v) => return Ok(v),
                     Err(e) => {
                         last = e.to_string();
                         tried.push(lease.index);
                     }
                 }
             }
-            if r.is_some() {
-                break;
-            }
             tokio::time::sleep((self.backoff)(attempt)).await;
         }
-        let r = r.ok_or_else(|| format!("vLLM service request failed: {last}"))?;
-        parse(&r)
+        Err(format!("vLLM service request failed: {last}"))
     }
 }
 
@@ -139,5 +143,18 @@ impl ChatClient for HttpChat {
     ) -> Vec<Result<ChatReply, String>> {
         self.rt
             .block_on(join_all(reqs.iter().map(|r| self.one(r, priority))))
+    }
+
+    fn chat_raw_many(&self, bodies: &[Value]) -> Vec<Result<Value, String>> {
+        self.chat_raw_many_priority(bodies, None)
+    }
+
+    fn chat_raw_many_priority(
+        &self,
+        bodies: &[Value],
+        priority: Option<i64>,
+    ) -> Vec<Result<Value, String>> {
+        self.rt
+            .block_on(join_all(bodies.iter().map(|b| self.raw(b, priority))))
     }
 }

@@ -119,6 +119,7 @@ fn pool(var: &str, service: &str, services: &ServiceMap) -> Option<Pool> {
 /// What a transform may call besides its inputs, built per page.
 pub struct Deps {
     pub layout: Option<HttpLayout>,
+    /// The client of the node's model (`model:`, else `vllm`).
     pub chat: Option<Arc<HttpChat>>,
     pub page_id: String,
 }
@@ -128,23 +129,39 @@ pub fn vllm_pool(services: &ServiceMap) -> Option<Pool> {
     pool("VLLM_URL", "vllm", services)
 }
 
-/// One chat client per run, sending `served_as` of the services entry, else the recipe's declared model (`models`, from the plan). None without a model server
-/// or without either name. Must be called inside the runtime.
+/// The `vllm` client of `chats`.
 pub fn chat(
     services: &ServiceMap,
     models: &BTreeMap<String, archaic_recipes_core::ModelReq>,
     client: &reqwest::Client,
     timeout: Duration,
 ) -> Option<Arc<HttpChat>> {
-    let p = vllm_pool(services)?;
-    let model = p
-        .served_as
-        .clone()
-        .or_else(|| services.0.get("vllm").and_then(|v| v.served_as.clone()))
-        .or_else(|| models.get("vllm").map(|m| m.model.clone()))?;
-    Some(Arc::new(
-        HttpChat::with_pool(p, client.clone(), timeout, Conc::default()).with_model(model),
-    ))
+    chats(services, models, client, timeout).remove("vllm")
+}
+
+/// One chat client per run and model key (`vllm` and every `models:` key): the services entry of that name (`VLLM_URL` first for `vllm`), sending its
+/// `served_as`, else the declared model. A key without a server or without either name gets none. Must be called inside the runtime.
+pub fn chats(
+    services: &ServiceMap,
+    models: &BTreeMap<String, archaic_recipes_core::ModelReq>,
+    client: &reqwest::Client,
+    timeout: Duration,
+) -> BTreeMap<String, Arc<HttpChat>> {
+    let keys = models.keys().map(String::as_str).chain(["vllm"]);
+    keys.filter_map(|k| {
+        let p = match k {
+            "vllm" => vllm_pool(services),
+            _ => services.0.get(k).cloned(),
+        }?;
+        let model = services
+            .0
+            .get(k)
+            .and_then(|v| v.served_as.clone())
+            .or_else(|| models.get(k).map(|m| m.model.clone()))?;
+        let c = HttpChat::with_pool(p, client.clone(), timeout, Conc::default()).with_model(model);
+        Some((k.to_string(), Arc::new(c)))
+    })
+    .collect()
 }
 
 /// Sums the tokens of every call a transform makes.
@@ -164,6 +181,22 @@ impl ChatClient for Counting<'_> {
             self.tokens_in.fetch_add(r.prompt_tokens, Ordering::Relaxed);
             self.tokens_out
                 .fetch_add(r.token_ids.len() as u64, Ordering::Relaxed);
+        }
+        out
+    }
+
+    fn chat_raw_many(
+        &self,
+        bodies: &[serde_json::Value],
+    ) -> Vec<Result<serde_json::Value, String>> {
+        let out = self.inner.chat_raw_many_priority(bodies, self.priority);
+        for r in out.iter().flatten() {
+            let n = |k: &str| r["usage"][k].as_u64().unwrap_or(0);
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            self.tokens_in
+                .fetch_add(n("prompt_tokens"), Ordering::Relaxed);
+            self.tokens_out
+                .fetch_add(n("completion_tokens"), Ordering::Relaxed);
         }
         out
     }
@@ -375,7 +408,10 @@ fn counted<T>(
         calls: 0.into(),
     });
     if set.is_model(name) && counting.is_none() {
-        return Err("no `vllm` service or no declared `models: vllm`".into());
+        return Err(
+            "no model server or no declared model for this node (`models:`, the services entry)"
+                .into(),
+        );
     }
     let out = f(&params, counting.as_ref().map(|c| c as &dyn ChatClient))?;
     let tokens = counting

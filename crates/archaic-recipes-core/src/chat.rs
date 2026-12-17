@@ -61,6 +61,27 @@ pub trait ChatClient: Send + Sync {
     fn chat(&self, r: &ChatRequest) -> Result<ChatReply, String> {
         self.chat_many(std::slice::from_ref(r)).remove(0)
     }
+
+    /// Whole chat-completions bodies, sent as given but for `model` (the node's model) and `priority`; each reply comes back as the server's JSON.
+    fn chat_raw_many(&self, bodies: &[Value]) -> Vec<Result<Value, String>> {
+        bodies
+            .iter()
+            .map(|_| Err("this chat client sends no raw requests".into()))
+            .collect()
+    }
+
+    /// `chat_raw_many` with a scheduling priority, as `chat_many_priority`.
+    fn chat_raw_many_priority(
+        &self,
+        bodies: &[Value],
+        _priority: Option<i64>,
+    ) -> Vec<Result<Value, String>> {
+        self.chat_raw_many(bodies)
+    }
+
+    fn chat_raw(&self, body: &Value) -> Result<Value, String> {
+        self.chat_raw_many(std::slice::from_ref(body)).remove(0)
+    }
 }
 
 impl Part {
