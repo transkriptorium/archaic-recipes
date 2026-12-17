@@ -778,3 +778,35 @@ async fn each_unit_receives_the_other_inputs() {
     assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
     assert_eq!(texts(&keep.0.lock().unwrap()[0].1["a.page"]), ["a7", "b7"]);
 }
+
+/// A per-line node switched off by `when:` passes its `page` through: the node reading its output gets the upstream page unchanged.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switched_off_node_passes_the_page_through() {
+    let set = Arc::new(Units::default());
+    let r = Recipe::from_yaml(
+        "name: t\nversion: 1\nmeter: page\nparams: [{name: on, type: bool, default: true}]\ninputs: [{name: page, type: pool}]\nnodes:\n\
+         - {id: a, name: test.x, each: line, inputs: {page: input.page}, outputs: {page: pool}}\n\
+         - {id: b, name: test.y, each: line, when: \"${params.on}\", inputs: {page: a.page}, outputs: {page: pool}}\n\
+         - {id: c, name: test.z, each: line, inputs: {page: b.page}, outputs: {page: pool}}\n",
+    )
+    .unwrap();
+    for (on, want) in [(true, ["axyz", "bxyz"]), (false, ["axz", "bxz"])] {
+        let resolved = r
+            .resolve(&archaic_recipes_core::RunParams::default().set("on", on))
+            .unwrap();
+        let plan = check(&resolved, &catalogue(&*set)).unwrap();
+        let (s, keep, _) = run_on(
+            set.clone(),
+            &plan,
+            vec![("p", pool(&["a", "b"], &[]))],
+            &ServiceMap::default(),
+        )
+        .await;
+        assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+        assert_eq!(
+            texts(&keep.0.lock().unwrap()[0].1["c.page"]),
+            want,
+            "on={on}"
+        );
+    }
+}
