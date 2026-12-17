@@ -11,6 +11,8 @@ async fn posts_a_jpeg_crop_and_reads_regions() {
             assert_eq!(h["content-type"], "application/octet-stream");
             assert_eq!(h["x-page-id"], "layout");
             assert_eq!(&body[..2], [0xff, 0xd8], "a JPEG");
+            let sof = body.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
+            assert_eq!(body[sof + 11], 0x22, "4:2:0: luma sampled 2x2");
             axum::Json(serde_json::json!({"regions": [{"label": "text", "score": 0.9, "bbox": [1.5, 2.0, 30.0, 40.0]}]}))
         }),
     );
