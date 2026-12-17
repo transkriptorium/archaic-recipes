@@ -183,8 +183,10 @@ pub(crate) fn multipart_body(params: &Json, ins: &BTreeMap<String, Value>) -> (V
     (body, boundary)
 }
 
-/// One attempt. An error string covers transport errors, non-2xx and undecodable replies.
+/// One attempt. `json` posts the inputs as one JSON object keyed by port (a contract service's `request: json`); otherwise one image input
+/// is the raw body and anything else goes as multipart. An error string covers transport errors, non-2xx and undecodable replies.
 /// `Err((message, retryable))`: transport errors and 5xx are retryable, the rest are not.
+#[allow(clippy::too_many_arguments)]
 pub async fn call(
     client: &Client,
     url: Url,
@@ -193,6 +195,7 @@ pub async fn call(
     outs: &BTreeMap<String, PortType>,
     params: &Json,
     headers: &BTreeMap<String, String>,
+    json: bool,
 ) -> Result<Reply, (String, bool)> {
     // raw bytes: a page id from a non-ASCII file name is valid UTF-8 but not a visible-ASCII header string
     let id = reqwest::header::HeaderValue::from_bytes(page_id.as_bytes()).map_err(|e| {
@@ -208,6 +211,21 @@ pub async fn call(
             r.header(k, v)
         });
     let req = match ins.values().collect::<Vec<_>>().as_slice() {
+        _ if json => {
+            let body: serde_json::Map<String, Json> = ins
+                .iter()
+                .map(|(k, v)| {
+                    let j = v.to_json().or_else(|| text_of(v).map(Json::String));
+                    Ok((
+                        k.clone(),
+                        j.ok_or((format!("`{k}` has no JSON form"), false))?,
+                    ))
+                })
+                .collect::<Result<_, (String, bool)>>()?;
+            req.header("content-type", "application/json")
+                .header("X-Params", params.to_string())
+                .body(Json::Object(body).to_string())
+        }
         [Value::Image(b)] => req
             .header("content-type", "application/octet-stream")
             .header("X-Params", params.to_string())

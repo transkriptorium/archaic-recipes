@@ -89,6 +89,7 @@ struct Ctx<'a> {
     run_id: String,
     chat: Option<Arc<crate::vllm_http::HttpChat>>,
     set: Arc<dyn transform::TransformSet>,
+    contracts: BTreeMap<String, archaic_recipes_core::Contract>,
 }
 
 impl Ctx<'_> {
@@ -145,7 +146,25 @@ async fn run_node(
                     "{}: service `{service}` is not in services.yaml",
                     n.id
                 ))?;
-                let limit = n.timeout_secs.map_or(cx.timeout, Duration::from_secs);
+                // a contract service's declaration fills what the node leaves out
+                let k = cx.contracts.get(service);
+                let path = match k {
+                    Some(k) if path.is_empty() => &k.path,
+                    _ => path,
+                };
+                let headers = k.map_or_else(
+                    || n.headers.clone(),
+                    |k| {
+                        let mut h = k.headers.clone();
+                        h.extend(n.headers.clone());
+                        h
+                    },
+                );
+                let json = k.is_some_and(|k| k.request == archaic_recipes_core::Request::Json);
+                let limit = n
+                    .timeout_secs
+                    .or(k.and_then(|k| k.timeout_secs))
+                    .map_or(cx.timeout, Duration::from_secs);
                 let mut last = String::new();
                 let mut ok = None;
                 'attempts: for attempt in 0..=n.retries {
@@ -160,7 +179,7 @@ async fn run_node(
                         url_used = Some(lease.url.to_string());
                         let url = lease.url.join(path).map_err(|e| format!("{}: {e}", n.id))?;
                         let call = service::call(
-                            &cx.client, url, page_id, &ins, &n.outputs, &n.params, &n.headers,
+                            &cx.client, url, page_id, &ins, &n.outputs, &n.params, &headers, json,
                         );
                         let call = tokio::time::timeout(limit, call).await.unwrap_or_else(|_| {
                             Err((format!("timed out after {}s", limit.as_secs_f64()), true))
@@ -700,6 +719,7 @@ pub async fn run_with_timeout(
         plan,
         services,
         chat: transform::chat(services, &plan.models, &client, timeout),
+        contracts: set.services(),
         set,
         client,
         timeout,
