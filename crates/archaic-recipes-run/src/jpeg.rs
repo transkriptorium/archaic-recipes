@@ -3,7 +3,7 @@
 //! Models are trained and evaluated on images Pillow encoded: 4:2:0 chroma subsampling, and
 //! `save(quality=92)` for the layout service. The `image` crate's encoder writes 4:4:4, so the
 //! model would see different bytes than in the reference pipeline.
-use image::RgbImage;
+use image::{GrayImage, RgbImage};
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 
 /// Quality of every JPEG crop (the layout call's `quality=92`; Pillow's own default is 75).
@@ -20,6 +20,37 @@ pub fn encode(im: &RgbImage) -> Result<Vec<u8>, String> {
     e.encode(im.as_raw(), w, h, ColorType::Rgb)
         .map_err(|e| e.to_string())?;
     Ok(out)
+}
+
+/// Decode as Pillow does (libjpeg defaults: ISLOW IDCT, fancy upsampling), so pixels equal `Image.open(..).convert("RGB")`.
+/// A grey JPEG comes back as grey replicated to RGB, as Pillow converts it.
+pub fn decode(bytes: &[u8]) -> Result<RgbImage, String> {
+    // mozjpeg-sys raises libjpeg errors as unwinding panics, so a bad file is caught here.
+    std::panic::catch_unwind(|| -> Result<RgbImage, String> {
+        let mut d = mozjpeg::Decompress::new_mem(bytes)
+            .map_err(|e| e.to_string())?
+            .rgb()
+            .map_err(|e| e.to_string())?;
+        let (w, h) = (d.width(), d.height());
+        let px = d.read_scanlines::<[u8; 3]>().map_err(|e| e.to_string())?;
+        RgbImage::from_raw(w as u32, h as u32, px.into_iter().flatten().collect())
+            .ok_or_else(|| "JPEG size mismatch".to_string())
+    })
+    .map_err(|_| "corrupt JPEG".to_string())?
+}
+
+/// `Image.open(..).convert("L")`: libjpeg's RGB, then Pillow's integer luma `(19595 R + 38470 G + 7471 B + 0x8000) >> 16`.
+pub fn decode_gray(bytes: &[u8]) -> Result<GrayImage, String> {
+    let rgb = decode(bytes)?;
+    let luma = rgb
+        .pixels()
+        .map(|p| {
+            ((19595 * u32::from(p[0]) + 38470 * u32::from(p[1]) + 7471 * u32::from(p[2]) + 0x8000)
+                >> 16) as u8
+        })
+        .collect();
+    GrayImage::from_raw(rgb.width(), rgb.height(), luma)
+        .ok_or_else(|| "JPEG size mismatch".to_string())
 }
 
 #[cfg(test)]
