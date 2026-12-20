@@ -10,6 +10,7 @@ base64.workspace = true
 bytes = "1.12.2"
 image = { workspace = true, features = ["jpeg"] }
 jpeg-encoder = "0.7"
+mozjpeg = { version = "0.10", default-features = false }
 flate2 = "1.1.11"
 futures = "0.3.34"
 nutype.workspace = true

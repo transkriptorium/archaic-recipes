@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.3
+
+`jpeg::decode` and `jpeg::decode_gray` decode a JPEG to the pixels Pillow 13.0.0 gives (`Image.open(..).convert("RGB")` and `.convert("L")`): libjpeg defaults (ISLOW IDCT, fancy upsampling), through the `mozjpeg` crate (MozJPEG 4, a libjpeg-turbo 3.x fork; Pillow's wheel bundles libjpeg-turbo 3.2.0), built statically from C with no cmake or nasm. Bit-identical to Pillow on the synthetic fixtures (4:2:0, 4:2:2, 4:4:4, progressive, grey, odd sizes; `tests/data/jpeg`) and on real pages. The `image` crate's decoder (zune-jpeg) differs by up to 4 levels on a few percent of pixels; use `jpeg::decode` wherever pixels feed a threshold.
+
 ## 0.9.2
 
 - A transform's service-call usage record names the service it called: `service` (`"service": "segmenter"` in `--usage`); a node's own record has none.
