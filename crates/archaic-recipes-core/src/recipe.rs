@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 pub enum RecipeError {
     #[error("invalid recipe: {0}")]
     Yaml(#[from] serde_yaml::Error),
+    /// A text for people that is neither a text nor a map of texts; `at` says whose it is, as in "node `cut`, title".
+    #[error("invalid recipe: {at}: {why}")]
+    Text { at: String, why: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,6 +196,9 @@ impl Recipe {
 
     /// Syntactic only; `check` validates.
     pub fn from_yaml(s: &str) -> Result<Recipe, RecipeError> {
-        Ok(serde_yaml::from_str(s)?)
+        serde_yaml::from_str(s).map_err(|e| match crate::words::unreadable(s) {
+            Some((at, why)) => RecipeError::Text { at, why },
+            None => e.into(),
+        })
     }
 }

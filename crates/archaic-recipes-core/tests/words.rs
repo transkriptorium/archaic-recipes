@@ -358,3 +358,145 @@ fn a_parameters_when_must_make_sense() {
         }
     }
 }
+
+/// What 0.10.0 read as a parameter's `doc` still loads, for every text.
+#[test]
+fn a_bare_scalar_is_a_text() {
+    let doc = |y: &str| {
+        recipe(&format!("name: t\nversion: 1\nmeter: page\nnodes: []\nparams:\n  - {{name: p, type: int, default: 1, doc: {y}}}\n")).params[0].doc.clone()
+    };
+    for (y, text) in [
+        ("", ""),
+        ("~", ""),
+        ("1836", "1836"),
+        ("-3", "-3"),
+        ("true", "true"),
+        ("{en: 1836, es: }", "1836"),
+    ] {
+        assert_eq!(doc(y).get("en"), text, "{y}");
+    }
+    let r = recipe("name: t\nversion: 1\nmeter: page\nnodes: []\ntitle: 1836\ndoc:\n");
+    assert_eq!((r.title.unwrap().get("en"), r.doc), ("1836", None));
+}
+
+#[test]
+fn a_text_of_the_wrong_kind_is_named() {
+    for (from, to, at) in [
+        ("title: Lines of a page", "title: [a]", "title"),
+        (
+            "doc: {en: \"Cuts the lines out.\", es: \"Recorta las líneas.\"}",
+            "doc: {en: {a: b}}",
+            "doc",
+        ),
+        (
+            "title: {en: Find, es: Encontrar}}",
+            "title: [a]}",
+            "stage `find`, title",
+        ),
+        (
+            "doc: {fr: \"Écrit le résultat.\", de: \"Schreibt das Ergebnis.\"}",
+            "doc: {fr: [a]}",
+            "stage `save`, doc",
+        ),
+        (
+            "title: {en: Margin}",
+            "title: {en: [a]}",
+            "param `pad`, title",
+        ),
+        (
+            "doc: {en: How, es: \"Cómo\"}",
+            "doc: [How]",
+            "param `mode`, doc",
+        ),
+        (
+            "plain: Plain",
+            "plain: [a]",
+            "param `mode`, title of `plain`",
+        ),
+        (
+            "title: \"Write ${params.pad}\"",
+            "title: {en: {x: y}}",
+            "node `b`, title",
+        ),
+        (
+            "doc: {en: \"Uses ${params.pad}.\"}",
+            "doc: []",
+            "node `a`, doc",
+        ),
+    ] {
+        assert!(WORDS.contains(from), "{from}");
+        let e = Recipe::from_yaml(&WORDS.replacen(from, to, 1))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains(&format!("{at}: ")) && e.contains("text"),
+            "{to}: {e}"
+        );
+        assert!(!e.contains("untagged"), "{e}");
+    }
+    let twice = WORDS.replacen("doc: {en: How, es: \"Cómo\"}", "doc: {en: How, en: Why}", 1);
+    let e = Recipe::from_yaml(&twice).unwrap_err().to_string();
+    assert!(
+        e.contains("params[1].doc") && e.contains("`en` is there twice"),
+        "{e}"
+    );
+    // any other mistake reads as before
+    let e = Recipe::from_yaml(&WORDS.replacen("version: 1", "version: one", 1)).unwrap_err();
+    assert!(e.to_string().contains("version"), "{e}");
+}
+
+#[test]
+fn a_text_has_a_limit_and_no_hidden_characters() {
+    let title = |t: &str| {
+        let mut r = recipe(WORDS);
+        r.title = Some(Text::Plain(t.into()));
+        check(&r, &cat()).err()
+    };
+    let doc = |t: Text| {
+        let mut r = recipe(WORDS);
+        r.nodes[0].doc = Some(t);
+        check(&r, &cat()).err()
+    };
+    let bad = |e: Option<Vec<CheckError>>, says: &str| match e.expect(says).as_slice() {
+        [CheckError::BadText { why, .. }] => assert!(why.contains(says), "{why}"),
+        e => panic!("{e:?}"),
+    };
+    assert!(title(&"ñ".repeat(200)).is_none() && doc(Text::Plain("ñ".repeat(2000))).is_none());
+    bad(title(&"ñ".repeat(201)), "200");
+    bad(doc(Text::Plain("a".repeat(2001))), "2000");
+    let languages = |n: u8| {
+        Text::Languages(
+            (0..n)
+                .map(|i| (format!("a{}", (b'a' + i) as char), "x".to_string()))
+                .collect(),
+        )
+    };
+    assert!(doc(languages(20)).is_none());
+    bad(doc(languages(21)), "20 languages");
+    assert!(doc(Text::Plain("a\n\tb".into())).is_none());
+    for c in [
+        '\0', '\u{1b}', '\r', '\u{85}', '\u{202e}', '\u{2066}', '\u{200f}', '\u{61c}',
+    ] {
+        bad(
+            doc(Text::Plain(format!("a{c}b"))),
+            &format!("U+{:04X}", c as u32),
+        );
+    }
+}
+
+#[test]
+fn many_parameters_are_checked_quickly() {
+    let one = |i: usize| {
+        format!(
+            "  - {{name: p{i}, type: bool, default: true, when: \"${{params.p{}}}\"}}\n",
+            (i + 1) % 4000
+        )
+    };
+    let params: String = (0..4000).map(one).collect();
+    let r = recipe(&format!(
+        "name: t\nversion: 1\nmeter: page\nnodes: []\nparams:\n{params}"
+    ));
+    let t = std::time::Instant::now();
+    assert!(check(&r, &cat()).is_ok());
+    assert!(t.elapsed().as_millis() < 500, "{:?}", t.elapsed());
+}

@@ -311,31 +311,28 @@ fn holds(
 }
 
 impl Node {
-    /// Whether the step is part of a run with these values (`Recipe::values`).
+    /// Whether the step is part of a run with these values (`Recipe::values`). It looks at this step alone: `resolve` can still refuse the values, for example
+    /// because a step that is on reads one that is off. A page that shows a choice of values calls `resolve` too, for its error.
     pub fn active(&self, values: &BTreeMap<String, Value>) -> Result<bool, ParamError> {
         holds(&self.when, &self.id, values)
     }
 }
 
 impl ParamDecl {
-    /// Whether the parameter counts in a run with these values (`Recipe::values`).
+    /// Whether the parameter counts in a run with these values (`Recipe::values`). As with `Node::active`, `resolve` can still refuse the values.
     pub fn active(&self, values: &BTreeMap<String, Value>) -> Result<bool, ParamError> {
         holds(&self.when, &self.name, values)
     }
 
-    /// What is wrong with its `when`, given all of the recipe's parameters.
-    pub(crate) fn when_problem(&self, all: &[ParamDecl]) -> Option<String> {
+    /// What is wrong with its `when`, given the defaults of all the recipe's parameters.
+    pub(crate) fn when_problem(&self, defaults: &BTreeMap<String, Value>) -> Option<String> {
         let mut w = self.when.clone()?;
         if w.to_string()
             .contains(&format!("${{params.{}}}", self.name))
         {
             return Some("it names the parameter itself".into());
         }
-        let defaults = all
-            .iter()
-            .map(|d| (d.name.clone(), d.default.clone()))
-            .collect();
-        match substitute(&mut w, &self.name, &defaults) {
+        match substitute(&mut w, &self.name, defaults) {
             Err(ParamError::Undeclared { name, .. }) => {
                 return Some(format!(
                     "it uses `{name}`, which the recipe does not declare"

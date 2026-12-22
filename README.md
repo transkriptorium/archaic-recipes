@@ -224,10 +224,12 @@ nodes:
 
 - A text is a string, which counts for every language, or a map from language code to string. `Text::get("es")` gives the Spanish one, else the English one, else the first.
 - The steps of a stage are shown in the order of `nodes:`.
+- Texts are plain text, not HTML or Markdown. **Whoever shows them must escape them**, as anything else that comes from a file.
+- A title has at most 200 characters, a `doc` 2,000, and a text 20 languages. Control characters are refused, except the line break and the tab, and so are the hidden ones that change the direction of the text.
 - `check` refuses an empty text, a bad language code, a stage that is not declared or declared twice, and a title for a value that is not in `values`. A stage without steps is allowed.
 - `${params.x}` inside a text stays as it is.
 - A parameter may say when it counts: `when: "${params.guard}"`, or `{eq: [a, b]}`, `{ne: [a, b]}`, `{any: [...]}`, or a list of which all must hold, as on a node. For example, a threshold that only matters while its switch is on. It is only a statement: no run reads it, and the parameter can be set all the same. `check` refuses one that uses an unknown parameter or its own.
-- A program that shows a recipe can ask `node.active(&values)` and `param.active(&values)`, with `recipe.values(&run)` giving the values of a run, defaults included. A step is active just when the run has it.
+- A program that shows a recipe can ask `node.active(&values)` and `param.active(&values)`, with `recipe.values(&run)` giving the values of a run, defaults included. A step is active just when the run has it. Each looks at one step or parameter alone, so call `recipe.resolve(&run)` too: it can refuse the values as a whole, for example because a step that is on reads one that is off.
 - Put quotes around `on`, `off`, `yes` and `no`, also as keys: the engine reads them as text either way, but many other YAML readers take them for true and false.
 
 ### Model requirements
