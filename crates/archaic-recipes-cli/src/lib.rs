@@ -23,7 +23,7 @@ mod writer;
 use archaic_recipes_run::TransformSet;
 use pairs::Paired;
 use store::put;
-use writer::{OPEN, Writer, suffixes};
+use writer::{OPEN, Writer};
 
 /// A page whose shorter side is below this is degenerate: no services, an empty ALTO page.
 const MIN_PAGE_SIDE: u32 = 32;
@@ -434,24 +434,30 @@ fn notes(found: &Paired) -> Vec<String> {
     out
 }
 
-/// Reads each page's files when the runner pulls the page (`ahead` at once), so a slow GET never stalls pages in flight. `--force` drops a page's old results first. A page that cannot be read goes to `unread`.
+/// Reads each page's files when the runner pulls the page (`ahead` at once), so a slow GET never stalls pages in flight. `--force` drops a page's old results first. A page that cannot be read goes to `unread`, one whose old results
+/// stay to `failed`.
 fn read_pages(
     pages: Vec<(String, Option<String>, Option<String>)>,
     images: Option<Operator>,
     docs: Option<Operator>,
     force_out: Option<Arc<Writer>>,
     unread: Failed,
+    failed: Failed,
     ahead: usize,
 ) -> Pages {
     stream::iter(pages)
         .map(move |(id, image, doc)| {
             let (images, docs) = (images.clone(), docs.clone());
             let (out, unread) = (force_out.clone(), unread.clone());
+            let failed = failed.clone();
             async move {
                 if let Some(out) = out
                     && let Err(e) = out.clear(&id).await
                 {
-                    eprintln!("{id}: {e}");
+                    // run now, what stays could count as its result
+                    let e = format!("its old results could not be removed: {e}");
+                    failed.lock().unwrap().push((id, e));
+                    return None;
                 }
                 let read = |op: Option<Operator>, n: Option<String>| async {
                     let Some((op, n)) = op.zip(n) else {
@@ -608,11 +614,8 @@ async fn run_cmd(
         _ => {}
     }
     let skipped = Skipped::default();
-    let earlier = match w.marker().map(suffixes) {
-        Some(s) => store::done(&out, &s[0]).await?,
-        None => HashSet::new(),
-    };
-    let open = w.tidy(&earlier, force).await?;
+    let mut earlier = w.done().await?;
+    let open = w.tidy(&mut earlier).await?;
     // the page that has a folder of files, by the folder's key: one of an earlier run, or the first of this one
     let mut folders: HashMap<String, String> = HashMap::new();
     if w.has_files() {
@@ -713,6 +716,7 @@ async fn run_cmd(
                 docs.map(|(d, _)| d.0.clone()),
                 force_out.clone(),
                 unread.clone(),
+                clashes.clone(),
                 // the pages of a step that makes many files wait for their memory: more of them ahead would only fill it
                 if w.has_files() { 1 } else { 4 },
             )
@@ -725,6 +729,7 @@ async fn run_cmd(
         }
         Input::Parquet(p) => {
             let (n, fo) = (n_skipped.clone(), force_out.clone());
+            let failed = clashes.clone();
             // shortcut: a parquet row is decoded before the resume check, on the executor thread; fine for shard-sized runs.
             let rows = parquet_pages(&p, skipped.clone())?.filter(move |(id, _)| {
                 let hit = done.contains(id);
@@ -736,20 +741,23 @@ async fn run_cmd(
             stream::iter(rows)
                 .take(limit)
                 .then(move |(id, b)| {
-                    let fo = fo.clone();
+                    let (fo, failed) = (fo.clone(), failed.clone());
                     async move {
                         if let Some(o) = fo
                             && let Err(e) = o.clear(&id).await
                         {
-                            eprintln!("{id}: {e}");
+                            let e = format!("its old results could not be removed: {e}");
+                            failed.lock().unwrap().push((id, e));
+                            return None;
                         }
-                        PageFiles {
+                        Some(PageFiles {
                             id,
                             image: Some(b.into()),
                             partner: None,
-                        }
+                        })
                     }
                 })
+                .filter_map(|p| async move { p })
                 .boxed_local()
         }
     };
@@ -2399,6 +2407,120 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
     }
 
+    /// Sessions of runs on one `--out`, killed at any point, with changing outputs, images and `--force`: whatever a run calls done is whole and of one image.
+    /// `KILL_SESSIONS` sets their number.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_page_counts_as_done_that_is_not_whole() {
+        let sessions = std::env::var("KILL_SESSIONS").map_or(60, |n| n.parse().unwrap());
+        let sizes = [(40, 20), (20, 30), (30, 10), (50, 12)];
+        let mut tiles_of = vec![];
+        for (w, h) in sizes {
+            let out = mem();
+            assert!(
+                tiles_run(&tiles_recipe(LINES), &tiles::png(w, h), &out, false)
+                    .await
+                    .unwrap()
+                    .0
+            );
+            tiles_of.push(state(&out).await);
+        }
+        let recipes = [
+            LINES.to_string(),
+            format!("{LINES}, {NOTE}"),
+            SIZE.to_string(),
+            format!("{SIZE}, {NOTE}, {LINES}"),
+            LINES.replace("name: lines", "name: cuts"),
+        ];
+        let mine = [
+            ("p1/t3.png.txt", "mine"),
+            ("p1/own.png", "mine"),
+            ("p1.other.json", "mine"),
+        ];
+        let (mut done, mut killed) = (0, 0);
+        for session in 0..sessions {
+            let mut seed = session as u64 * 7919 + 1;
+            let mut random = |n: u64| {
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                (seed >> 33) % n
+            };
+            let out = mem();
+            for (n, body) in mine {
+                out.write(n, body).await.unwrap();
+            }
+            let mut log = vec![];
+            for _ in 0..8 {
+                let (r, i, force) = (random(5) as usize, random(4) as usize, random(3) == 0);
+                let kill = (random(4) > 0).then(|| random(24) as usize);
+                log.push(format!(
+                    "{} on {:?}, force {force}, kill {kill:?}",
+                    recipes[r], sizes[i]
+                ));
+                store::kill::after(&out, kill);
+                let ran = tiles_run(
+                    &tiles_recipe(&recipes[r]),
+                    &tiles::png(sizes[i].0, sizes[i].1),
+                    &out,
+                    force,
+                )
+                .await;
+                store::kill::after(&out, None);
+                let at = format!("session {session}: {log:#?}");
+                let now = state(&out).await;
+                for (n, body) in mine {
+                    assert_eq!(
+                        now.get(n).map(Vec::as_slice),
+                        Some(body.as_bytes()),
+                        "{n}, {at}"
+                    );
+                }
+                // what this recipe takes for done
+                let before = now.clone();
+                let Ok((_, s)) = ran else {
+                    killed += 1;
+                    continue;
+                };
+                if s["pages_ok"] != 1 && s["skipped"] != 1 {
+                    let e = s["pages_failed"][0]["error"].as_str().unwrap();
+                    assert!(e.contains("nothing shows"), "{e}, {at}");
+                    continue;
+                }
+                done += 1;
+                if recipes[r].contains("files") {
+                    let list = if recipes[r].contains("cuts") {
+                        "p1.cuts.jsonl"
+                    } else {
+                        "p1.lines.jsonl"
+                    };
+                    let rows = before.get(list).unwrap_or_else(|| panic!("no list, {at}"));
+                    let mut page = before.clone();
+                    page.retain(|n, _| n.starts_with("p1/t") && n.ends_with(".png"));
+                    page.insert("p1.lines.jsonl".into(), rows.clone());
+                    assert!(
+                        tiles_of.contains(&page),
+                        "{} files, {} rows, {at}",
+                        page.len(),
+                        String::from_utf8_lossy(rows).lines().count()
+                    );
+                }
+                for (output, name) in [("text", "p1.note.txt"), ("json", "p1.size.json")] {
+                    // a page that another recipe finished has only that one's outputs
+                    assert!(
+                        s["pages_ok"] != 1
+                            || !recipes[r].contains(output)
+                            || before.contains_key(name),
+                        "{name}, {at}"
+                    );
+                }
+            }
+        }
+        assert!(
+            done > sessions && killed > sessions,
+            "{done} done, {killed} killed"
+        );
+    }
+
     /// What a record says counts only for this page's own files; a damaged one protects everything.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_record_that_is_not_right_allows_nothing() {
@@ -2611,14 +2733,10 @@ mod tests {
             store::images(&op).await.unwrap(),
             ["a.jpeg", "a.png", "b.PNG"]
         );
-        assert_eq!(
-            store::done(&op, ".alto.xml")
-                .await
-                .unwrap()
-                .into_iter()
-                .collect::<Vec<_>>(),
-            ["d"]
-        );
+        let r =
+            Recipe::from_yaml(&join_recipe("test.image", &[IMAGE], "image: input.scan")).unwrap();
+        let done = Writer::new(op.clone(), &r.outputs).done().await.unwrap();
+        assert_eq!(done, HashSet::from(["d".to_string()]));
         let pages = async |only: Option<&str>| {
             let at = (op.clone(), only.map(String::from));
             find_pages(Some(&at), None, false).await
@@ -2651,7 +2769,7 @@ mod tests {
         );
         let left = std::fs::read_dir(dir.join(".archaic-tmp")).map_or(0, Iterator::count);
         assert_eq!(left, 0, "temp files left behind");
-        assert_eq!(store::done(&op, ".alto.xml").await.unwrap().len(), 1);
+        assert_eq!(store::names(&op).await.unwrap(), ["p.alto.xml"]);
         // an input folder is only read: no staging directory appears in it
         let input = store::open(dir.to_str().unwrap(), false).unwrap();
         store::images(&input).await.unwrap();

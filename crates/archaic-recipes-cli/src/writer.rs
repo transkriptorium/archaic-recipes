@@ -6,7 +6,7 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use opendal::{ErrorKind, Operator};
 use serde_json::{Value as Json, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Error, Result as IoResult};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -23,18 +23,29 @@ type Files = BTreeMap<String, Vec<String>>;
 /// page's list proves that a run made it. So whoever finds it later may replace exactly these files.
 struct Record {
     run: String,
+    /// The file that marks the page as done for the recipe of that run. None if it was there already when the record was stored: then its presence proves
+    /// nothing, and the page is done only when the record is gone.
+    marker: Option<String>,
     files: Files,
+    /// Names that another recipe writes and this one does not. They are passed on, so that recipe still knows its files; this one never acts on them.
+    others: Files,
 }
 
 impl Record {
     fn to_bytes(&self, page: &str) -> Vec<u8> {
-        json!({"run": self.run, "page": page, "files": self.files})
+        let all: Files = self
+            .files
+            .clone()
+            .into_iter()
+            .chain(self.others.clone())
+            .collect();
+        json!({"run": self.run, "page": page, "marker": self.marker, "files": all})
             .to_string()
             .into_bytes()
     }
 
-    /// None when it is damaged or another page's. A name that is not `allowed` counts for nothing.
-    fn read(b: &[u8], page: &str, allowed: impl Fn(&str) -> bool) -> Option<Record> {
+    /// None when it is damaged or another page's. `mine` tells the names this recipe may act on.
+    fn read(b: &[u8], page: &str, mine: impl Fn(&str) -> bool) -> Option<Record> {
         let v: Json = serde_json::from_slice(b).ok()?;
         let files = v["files"].as_object()?;
         if v["page"] != page || files.len() > MAX_NAMES {
@@ -44,10 +55,15 @@ impl Record {
             let all = v.as_array()?.iter();
             all.map(|p| p.as_str().map(String::from)).collect()
         };
-        let one = |(n, p): (&String, &Json)| allowed(n).then(|| Some((n.clone(), prints(p)?)))?;
+        let all = files
+            .iter()
+            .filter_map(|(n, p)| Some((n.clone(), prints(p)?)));
+        let (files, others) = all.partition(|(n, _)| mine(n));
         Some(Record {
             run: v["run"].as_str()?.into(),
-            files: files.iter().filter_map(one).collect(),
+            marker: v["marker"].as_str().map(String::from),
+            files,
+            others,
         })
     }
 }
@@ -68,6 +84,9 @@ struct Page {
     /// Files of an earlier try that this one does not write again.
     leftovers: Vec<String>,
     wrote: Vec<String>,
+    others: Files,
+    /// Files of the page were there before. If it fails they are gone, and another recipe's marker may still say that it is done: so the record stays.
+    was_there: bool,
 }
 
 /// Writes each output as `<pid>.<output>.<extension>`: `alto.xml` (the output `alto`, without its name), `txt`, `tsdo.json`, `jsonl` for the list of a `files`
@@ -86,6 +105,8 @@ pub struct Writer {
     /// Keys of the run's input files that lie in `--out`.
     pub inputs: std::sync::OnceLock<HashSet<String>>,
     pages: Mutex<HashMap<String, Page>>,
+    /// The `.jsonl` files that were in `--out` at the start.
+    lists: std::sync::OnceLock<BTreeSet<String>>,
     /// Unfinished pages of earlier runs that this one took over.
     pub taken_over: AtomicUsize,
 }
@@ -171,6 +192,7 @@ impl Writer {
             truncated: Mutex::default(),
             inputs: Default::default(),
             pages: Mutex::default(),
+            lists: Default::default(),
             taken_over: AtomicUsize::new(0),
         }
     }
@@ -223,18 +245,40 @@ impl Writer {
         self.has_files() || self.marker().is_none() || files > 1
     }
 
-    /// Before the first page: a record of a page that is done was only not deleted yet. With `--force` it still counts. Gives the pages, by the names of their
-    /// records, that are not finished.
-    pub async fn tidy(
-        &self,
-        done: &HashSet<String>,
-        force: bool,
-    ) -> Result<HashSet<String>, String> {
-        let done: HashSet<_> = done.iter().map(|p| record_name(p)).collect();
+    /// The pages that are done by their files: the marker is there, and the list of every `files` output. A recipe with other outputs may have taken a list away
+    /// and does not know this one's marker.
+    pub async fn done(&self) -> Result<HashSet<String>, String> {
+        let names: HashSet<String> = store::names(&self.out).await?.into_iter().collect();
+        let lists = names.iter().filter(|n| n.ends_with(".jsonl")).cloned();
+        let _ = self.lists.set(lists.collect());
+        let Some(marker) = self.marker().and_then(|m| suffixes(m).pop()) else {
+            return Ok(HashSet::new());
+        };
+        let lists: Vec<_> = self.lists_of("");
+        let whole = |p: &&str| lists.iter().all(|l| names.contains(&format!("{p}{l}")));
+        let pages = names
+            .iter()
+            .filter_map(|n| n.strip_suffix(&marker))
+            .filter(whole);
+        Ok(pages.map(String::from).collect())
+    }
+
+    /// The names of the page's lists, one per `files` output.
+    fn lists_of(&self, pid: &str) -> Vec<String> {
+        let files = self.outputs.iter().filter(|o| o.ty == PortType::Files);
+        files
+            .flat_map(suffixes)
+            .map(|s| format!("{pid}{s}"))
+            .collect()
+    }
+
+    /// Before the first page: takes from `done` the pages that a record says are not finished, though their marker is there: a run with other outputs, or a
+    /// second try, was killed while it replaced their files. A record that only was not deleted yet is. Gives the names of the records.
+    pub async fn tidy(&self, done: &mut HashSet<String>) -> Result<HashSet<String>, String> {
         let mut open = HashSet::new();
         for n in store::names_in(&self.out, OPEN).await? {
             // `.part`: an upload that a kill cut off
-            if n.ends_with(".part") || (!force && done.contains(&n)) {
+            if n.ends_with(".part") {
                 store::delete(&self.out, &n)
                     .await
                     .map_err(|e| e.to_string())?;
@@ -242,7 +286,44 @@ impl Writer {
                 open.insert(n);
             }
         }
+        let doubtful: Vec<_> = done
+            .iter()
+            .filter(|p| Self::is_open(&open, p))
+            .cloned()
+            .collect();
+        for pid in doubtful {
+            let finished = match self.record(&pid).await.map_err(|e| e.to_string())? {
+                // the marker was not there when this was stored, and it is written last
+                Some(r) if r.marker.as_ref().is_some_and(|m| self.marks(&pid, m)) => {
+                    self.close(&pid, r.others)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    true
+                }
+                // about files that this recipe does not have
+                Some(r) => r.files.is_empty(),
+                None => false,
+            };
+            if !finished {
+                done.remove(&pid);
+            }
+        }
         Ok(open)
+    }
+
+    /// The page is finished: its record goes, or keeps only what another recipe has to know.
+    async fn close(&self, pid: &str, others: Files) -> IoResult<()> {
+        let name = record_name(pid);
+        if others.is_empty() {
+            return store::delete(&self.out, &name).await;
+        }
+        let record = Record {
+            run: self.run.clone(),
+            marker: None,
+            files: Files::new(),
+            others,
+        };
+        store::put(&self.out, &name, record.to_bytes(pid)).await
     }
 
     pub fn is_open(open: &HashSet<String>, pid: &str) -> bool {
@@ -258,7 +339,7 @@ impl Writer {
         };
         let (names, folder) = (self.names(pid), safe_name(pid));
         let r = Record::read(&b, pid, |n| {
-            names.iter().any(|x| x == n) || in_folder(n, &folder)
+            names.iter().any(|x| x == n) || (self.has_files() && in_folder(n, &folder))
         });
         if r.is_none() {
             eprintln!("{pid}: {name} cannot be read, so the files it may name are left alone");
@@ -266,40 +347,48 @@ impl Writer {
         Ok(r)
     }
 
-    /// The files of a page that a run made, as its record and its lists prove; and whether there was a record.
-    async fn proven(&self, pid: &str) -> IoResult<(Files, bool)> {
-        let record = self.record(pid).await?;
-        let open = record.is_some();
-        let mut files = record.map(|r| r.files).unwrap_or_default();
+    /// The files of a page that a run made, as its record and its lists prove; and the record, without them.
+    async fn proven(&self, pid: &str) -> IoResult<(Files, Option<Record>)> {
+        let mut record = self.record(pid).await?;
+        let mut files = record
+            .as_mut()
+            .map(|r| std::mem::take(&mut r.files))
+            .unwrap_or_default();
         let folder = safe_name(pid);
-        for o in self.outputs.iter().filter(|o| o.ty == PortType::Files) {
-            for name in suffixes(o).iter().map(|s| format!("{pid}{s}")) {
-                let list = match self.out.read(&name).await {
-                    Ok(b) => b.to_vec(),
-                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                    Err(e) => return Err(failed(e)),
-                };
-                let list = String::from_utf8_lossy(&list);
-                let file = |l: &str| {
-                    serde_json::from_str::<Json>(l).ok()?["file"]
-                        .as_str()
-                        .map(String::from)
-                };
-                let own: Vec<_> = list
-                    .lines()
-                    .filter_map(file)
-                    .filter(|f| in_folder(f, &folder))
-                    .collect();
-                if !own.is_empty() {
-                    files.insert(name, vec![]);
-                    files.extend(own.into_iter().map(|f| (f, vec![])));
-                }
+        let mut lists = self.lists_of(pid);
+        if let (true, Some(all)) = (self.has_files(), self.lists.get()) {
+            // a recipe with another name for its list has the same folder for its files
+            let start = format!("{pid}.");
+            let theirs = all
+                .range(start.clone()..)
+                .take_while(|n| n.starts_with(&start));
+            lists.extend(theirs.cloned());
+        }
+        for name in lists {
+            let list = match self.out.read(&name).await {
+                Ok(b) => b.to_vec(),
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(e) => return Err(failed(e)),
+            };
+            let list = String::from_utf8_lossy(&list);
+            let file = |l: &str| {
+                let row = serde_json::from_str::<Json>(l).ok()?;
+                row["file"].as_str().map(String::from)
+            };
+            let own: Vec<_> = list
+                .lines()
+                .filter_map(file)
+                .filter(|f| in_folder(f, &folder))
+                .collect();
+            if !own.is_empty() {
+                files.insert(name, vec![]);
+                files.extend(own.into_iter().map(|f| (f, vec![])));
             }
         }
         if let Some(inputs) = self.inputs.get() {
             files.retain(|n, _| !inputs.contains(&pairs::same_file_key(n)));
         }
-        Ok((files, open))
+        Ok((files, record))
     }
 
     /// The names of `all` that exist. The page's folder is listed once, whatever the number of its files.
@@ -355,7 +444,9 @@ impl Writer {
 
     /// Stores the page's record: the names of `plan` (each with its content's fingerprint, if known) that are free or a run's, and what an earlier try left.
     async fn begin(&self, pid: &str, plan: Vec<(String, Option<String>)>) -> IoResult<()> {
-        let (proven, open) = self.proven(pid).await?;
+        let (proven, old) = self.proven(pid).await?;
+        let open = old.is_some();
+        let others = old.map(|r| r.others).unwrap_or_default();
         let there = self
             .there(pid, plan.iter().map(|p| &p.0).chain(proven.keys()))
             .await?;
@@ -383,11 +474,26 @@ impl Writer {
         if open && self.marker().is_some() && had.len() + leftovers.len() > 0 {
             self.taken_over.fetch_add(1, SeqCst);
         }
+        let own = self.names(pid);
+        let own_marker = own.iter().rev().find(|n| self.marks(pid, n));
         let record = Record {
             run: self.run.clone(),
+            marker: own_marker.filter(|m| !there.contains(*m)).cloned(),
             files,
+            others,
         };
         store::put(&self.out, &record_name(pid), record.to_bytes(pid)).await?;
+        // From here on the page is not done for anybody, whatever is replaced next: markers and lists go first.
+        let lists = self.lists_of(pid);
+        let speaks = |n: &&String| !own.contains(n) || self.marks(pid, n) || lists.contains(n);
+        for m in had
+            .iter()
+            .chain(&leftovers)
+            .filter(|n| !n.contains('/'))
+            .filter(speaks)
+        {
+            store::delete(&self.out, m).await?;
+        }
         if open && self.out.info().scheme() == "sftp" {
             // an upload that a kill cut off lies beside its name
             let parts = proven.keys().map(|n| format!("{n}.part")).collect();
@@ -395,9 +501,11 @@ impl Writer {
         }
         let page = Page {
             files: record.files,
+            was_there: open || had.len() + leftovers.len() > 0,
             had,
             leftovers,
             wrote: vec![],
+            others: record.others,
         };
         self.pages.lock().unwrap().insert(pid.into(), page);
         Ok(())
@@ -441,7 +549,7 @@ impl Writer {
     }
 
     /// Deletes what this run wrote for a page and what it found of an earlier try: the last written first, so that a list goes before the files it names, and the
-    /// record at the end. If another run has the page now, nothing.
+    /// record at the end (see `Page::was_there`). If another run has the page now, nothing.
     async fn take_back(&self, pid: &str) {
         let Some(page) = self.pages.lock().unwrap().remove(pid) else {
             return;
@@ -467,7 +575,10 @@ impl Writer {
                 store::delete(&self.out, &names.remove(i)).await?;
             }
             store::delete_all(&self.out, names).await?;
-            store::delete(&self.out, &record_name(pid)).await
+            if page.was_there {
+                return Ok(());
+            }
+            self.close(pid, page.others).await
         };
         if let Err(e) = r.await {
             eprintln!("{pid}: its unfinished files could not be removed: {e}");
@@ -482,11 +593,11 @@ impl Writer {
         s.iter().any(|s| name == format!("{pid}{s}"))
     }
 
-    /// Before `--force` reprocesses a page: drops its old outputs, and of its folder the files that its list or record names. They are recorded first, so a kill
-    /// in between leaves nothing that nobody knows. The marker goes first: the page does not count as done any more.
+    /// Before `--force` reprocesses a page: drops its old outputs, and of its folder the files that its list or record names. They are recorded first, and
+    /// the record stays until the page is written: other outputs may have another marker, which is still there. This recipe's marker is the first to go.
     pub async fn clear(&self, pid: &str) -> Result<(), String> {
         let r = async {
-            let (mut files, _) = self.proven(pid).await?;
+            let (mut files, old) = self.proven(pid).await?;
             files.extend(self.names(pid).into_iter().map(|n| (n, vec![])));
             if let Some(inputs) = self.inputs.get() {
                 files.retain(|n, _| !inputs.contains(&pairs::same_file_key(n)));
@@ -497,11 +608,13 @@ impl Writer {
                 return Ok(());
             }
             let mut names: Vec<_> = files.keys().cloned().collect();
-            let recorded = self.keeps_records();
-            if recorded {
+            if self.keeps_records() {
                 let record = Record {
                     run: self.run.clone(),
+                    // it is there, and may be another recipe's too
+                    marker: None,
                     files,
+                    others: old.map(|r| r.others).unwrap_or_default(),
                 };
                 store::put(&self.out, &record_name(pid), record.to_bytes(pid)).await?;
             }
@@ -509,9 +622,6 @@ impl Writer {
                 store::delete(&self.out, &names.remove(i)).await?;
             }
             store::delete_all(&self.out, names).await?;
-            if recorded {
-                store::delete(&self.out, &record_name(pid)).await?;
-            }
             IoResult::Ok(())
         };
         r.await.map_err(|e| e.to_string())?;
@@ -588,9 +698,10 @@ impl Writer {
             self.put(pid, &n, b, advice).await?;
         }
         // without a marker the record stays: it is what proves the page's files the next time
-        if self.keeps_records()
+        let page = self.pages.lock().unwrap().remove(pid);
+        if let Some(page) = page
             && self.marker().is_some()
-            && let Err(e) = store::delete(&self.out, &record_name(pid)).await
+            && let Err(e) = self.close(pid, page.others).await
         {
             eprintln!("{pid}: done, but its record could not be removed: {e}");
         }

@@ -390,6 +390,23 @@ fn a_second_run_stops_and_a_killed_one_is_taken_over() {
     assert!(!d.run(&[]).err.contains("taken over"));
 }
 
+/// `--force` that cannot remove a page's old results does not run the page: what stays could count as its result.
+#[test]
+fn a_page_whose_old_results_stay_fails() {
+    let d = Dir::new("stay", &[("p1.png", 20), ("p2.png", 20)]);
+    d.recipe(&recipe("{}", NOTE, NOTE_NODE));
+    assert_eq!(d.run(&[]).pages(), (2, 0, 0));
+    std::fs::remove_file(d.0.join("out/p1.note.txt")).unwrap();
+    d.write("out/p1.note.txt/x", "in the way");
+    let r = d.run(&["--force"]);
+    assert_eq!((r.code, r.pages()), (1, (1, 0, 1)), "{}", r.err);
+    assert!(
+        r.why().contains("old results could not be removed"),
+        "{}",
+        r.why()
+    );
+}
+
 /// Results of a version without records: named before the run, not overwritten, and `--force` replaces them.
 #[test]
 fn files_that_nothing_proves_are_named() {

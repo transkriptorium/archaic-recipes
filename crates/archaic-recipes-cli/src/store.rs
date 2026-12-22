@@ -5,7 +5,6 @@ use opendal::{
     layers::{RetryLayer, TimeoutLayer},
     services,
 };
-use std::collections::{BTreeSet, HashSet};
 
 pub const STORE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 pub const STORE_IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -285,18 +284,6 @@ pub fn inside(out: &Operator, place: &Operator) -> Option<String> {
                 .map(String::from)
         })
         .flatten()
-}
-
-fn stems(names: &[String], suffix: &str) -> BTreeSet<String> {
-    names
-        .iter()
-        .filter_map(|n| n.strip_suffix(suffix).map(String::from))
-        .collect()
-}
-
-/// Page ids that already have the file that marks a page as done: `<page><suffix>`.
-pub async fn done(op: &Operator, suffix: &str) -> Result<HashSet<String>, String> {
-    Ok(stems(&names(op).await?, suffix).into_iter().collect())
 }
 
 /// Ends all writing to one store after some steps, as the kill of the process does.
