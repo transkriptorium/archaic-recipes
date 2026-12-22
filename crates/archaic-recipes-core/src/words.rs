@@ -1,7 +1,7 @@
 //! What a recipe says to people about itself: texts, in one language or several. They are carried and checked, and no run reads them.
 use crate::check::CheckError;
 use crate::params::when_problem;
-use crate::recipe::Recipe;
+use crate::recipe::{NodeKind, Recipe};
 use indexmap::IndexMap;
 use serde::de::{self, Deserializer, MapAccess, Unexpected, Visitor};
 use serde::{Deserialize, Serialize};
@@ -277,15 +277,37 @@ pub(crate) fn problems(r: &Recipe) -> Vec<CheckError> {
     }
     let defaults = r.params.iter().map(|d| (d.name.clone(), d.default.clone()));
     let defaults: BTreeMap<_, _> = defaults.collect();
+    let called: BTreeSet<&str> = r
+        .nodes
+        .iter()
+        .flat_map(|n| {
+            let own = match &n.kind {
+                NodeKind::Service { service, .. } => Some(service.as_str()),
+                NodeKind::Transform { .. } => None,
+            };
+            own.into_iter().chain(n.uses.iter().map(String::as_str))
+        })
+        .collect();
     for (service, models) in &r.service_models {
+        let mut bad = |why: String| {
+            errs.push(CheckError::BadServiceModel {
+                service: service.clone(),
+                why,
+            })
+        };
+        if !called.contains(service.as_str()) {
+            bad("no step calls this service".into());
+        }
         for m in models {
-            let nameless = m.model.is_none() && m.title.is_none();
-            let nameless = nameless.then(|| "it needs a `model` or a `title`".to_string());
-            for why in nameless.into_iter().chain(when_problem(&m.when, &defaults)) {
-                errs.push(CheckError::BadServiceModel {
-                    service: service.clone(),
-                    why,
-                });
+            if m.model.is_none() && m.title.is_none() {
+                bad("it needs a `model` or a `title`".into());
+            }
+            let blank = |s: &Option<String>| s.as_ref().is_some_and(|s| s.trim().is_empty());
+            if blank(&m.model) || blank(&m.licence) {
+                bad("its `model` or `licence` is empty".into());
+            }
+            if let Some(why) = when_problem(&m.when, &defaults) {
+                bad(why);
             }
         }
     }

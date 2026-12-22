@@ -506,18 +506,18 @@ fn many_parameters_are_checked_quickly() {
 fn a_recipe_says_which_models_its_services_run_and_what_its_types_are() {
     let more = r#"
 service_models:
-  pero:
+  layout:
     - {model: finder, licence: Apache-2.0, doc: {en: "Finds the lines.", es: "Encuentra las líneas."}}
     - {title: Standard reader, when: {eq: ["${params.mode}", plain]}}
 types:
   alto: {title: Page file, doc: What you get., fields: [{name: TextLine, doc: One line}]}
 "#;
-    let y = WORDS.to_string() + more;
+    let y = (WORDS.to_string() + more).replace("name: my.find,", "name: my.find, uses: [layout],");
     let r = recipe(&y);
     assert!(check(&r, &cat()).is_ok());
     let running = |run: RunParams| {
         let values = r.values(&run).unwrap();
-        let models = r.service_models["pero"].iter();
+        let models = r.service_models["layout"].iter();
         models.filter(|m| m.active(&values).unwrap()).count()
     };
     assert_eq!(running(RunParams::default()), 2);
@@ -533,6 +533,9 @@ types:
             "{licence",
             "`model` or a `title`",
         ),
+        ("model: finder", "model: \" \"", "empty"),
+        ("licence: Apache-2.0", "licence: \"\"", "empty"),
+        ("\n  layout:", "\n  outlay:", "no step calls"),
         (
             "${params.mode}\", plain]}}",
             "${params.mood}\", plain]}}",
@@ -552,7 +555,7 @@ types:
         (
             "title: Standard reader",
             "title: \"\"",
-            "model of `pero`, title",
+            "model of `layout`, title",
         ),
         (
             "{name: alto, type: alto, wire",
