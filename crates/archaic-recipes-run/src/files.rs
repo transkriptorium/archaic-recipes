@@ -1,4 +1,4 @@
-//! File names for a page's items: safe on every file system, fixed before the first write, never two alike.
+//! File names for a page's items: one plain name each, fixed before the first write, never two alike.
 use crate::items::Item;
 use std::collections::{HashMap, HashSet};
 

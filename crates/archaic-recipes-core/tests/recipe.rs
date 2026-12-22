@@ -762,22 +762,35 @@ fn params_are_checked_against_the_transforms_options() {
 #[test]
 fn the_engines_own_priority_is_not_an_option_of_a_model_transform() {
     let mut c = many_cat();
-    let r = Recipe::from_yaml(&format!(
-        "name: t\nversion: 1\nmeter: page\nmodels: {{vllm: {{model: org/m}}}}\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\noutputs: [{TILES}]\nnodes:\n{}",
-        CUT.replace("id: a,", "id: a, params: {priority: 2},")
-    ))
-    .unwrap();
-    assert!(check(&r, &c).is_err());
-    c.model_transforms.insert("cut".into());
-    assert!(check(&r, &c).is_ok());
+    let closed = c.options["cut"].clone();
+    c.options.insert("see".into(), closed);
+    let with = |priority: &str| {
+        Recipe::from_yaml(&format!(
+            "name: t\nversion: 1\nmeter: page\nmodels: {{vllm: {{model: org/m}}}}\ninputs: [{{name: image, type: image}}]\nnodes:\n  - {{id: s, name: see, params: {{priority: {priority}}}, inputs: {{image: input.image}}, outputs: {{o: image}}}}\n"
+        ))
+        .unwrap()
+    };
+    assert!(check(&with("2"), &c).is_err());
+    c.model_transforms.insert("see".into());
+    assert!(check(&with("2"), &c).is_ok());
     // but it must be a whole number, as the run reads it
-    let mut r = r;
-    r.nodes[0].params = serde_json::json!({"priority": "high"});
-    let e = check(&r, &c).unwrap_err();
+    let e = check(&with("high"), &c).unwrap_err();
     assert!(
         matches!(&e[..], [CheckError::BadParams { path, .. }] if path == "/priority"),
         "{e:?}"
     );
+}
+
+#[test]
+fn a_one_to_many_step_is_no_model_transform() {
+    let mut c = many_cat();
+    c.model_transforms.insert("cut".into());
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\nmodels: {{vllm: {{model: org/m}}}}\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\noutputs: [{TILES}]\nnodes:\n{CUT}"
+    ))
+    .unwrap();
+    let why = "a one-to-many step cannot be a model transform yet";
+    assert_eq!(check(&r, &c).unwrap_err(), [many_err("a", "tiles", why)]);
 }
 
 #[test]

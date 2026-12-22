@@ -85,6 +85,7 @@ pub trait TransformSet: Send + Sync {
         None
     }
     /// What a one-to-many step needs for this page, asked before the page starts: read headers and sizes, decode nothing.
+    /// The page's file and whatever this builds are not in the budget yet: one page per run, so count the runs of a host with many.
     fn needs(
         &self,
         name: &str,

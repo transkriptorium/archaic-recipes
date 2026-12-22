@@ -73,7 +73,30 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(f)
         .await
-        .unwrap_or_else(|e| Err(format!("{what} of page {page_id} panicked: {e}")))
+        .unwrap_or_else(|e| Err(format!("{what} of page {page_id} {}", panicked(e))))
+}
+
+/// What a panic said, without the runtime's task number, which differs from run to run.
+fn panicked(e: tokio::task::JoinError) -> String {
+    let Ok(p) = e.try_into_panic() else {
+        return "was stopped".into();
+    };
+    let said = p.downcast_ref::<&str>().map(|s| s.to_string());
+    let said = said.or_else(|| p.downcast_ref::<String>().cloned());
+    format!("panicked: {}", said.unwrap_or_default())
+}
+
+/// The page's list. An item without an end is an error: a list must account for every item. So is a page of which nothing came.
+fn finish(ledger: &Ledger) -> Result<Vec<Json>, String> {
+    if ledger.open() > 0 {
+        return Err(format!("{} item(s) never ended", ledger.open()));
+    }
+    let (rows, counts) = (ledger.rows(), ledger.counts());
+    if !rows.is_empty() && counts.0 + counts.1 == 0 {
+        let first = rows[0]["error"].as_str().unwrap_or_default();
+        return Err(format!("all {} items failed, first: {first}", rows.len()));
+    }
+    Ok(rows)
 }
 
 fn png(v: Value) -> Result<(Bytes, u32, u32), String> {
@@ -211,14 +234,15 @@ impl<'a> Fan<'a> {
             self.name.to_string(),
             self.node.params.clone(),
         );
-        let (items, hold) = blocking("the start", page_id, move || {
+        let (items, list, hold) = blocking("the start", page_id, move || {
             let items = set.start(&name, &ins, &params, &deps);
             drop((ins, deps));
-            Ok((items?, hold))
+            let items = items?;
+            let list = items.list().to_vec();
+            Ok((items, list, hold))
         })
         .await?;
         drop(permit);
-        let list = items.list();
         if list.len() != announced {
             return Err(format!(
                 "the step lists {} items and announced {announced}",
@@ -227,10 +251,10 @@ impl<'a> Fan<'a> {
         }
         let folder = safe_name(page_id);
         let files = trace.files.get_or_init(|| {
-            let names = file_names(list, "png").into_iter();
+            let names = file_names(&list, "png").into_iter();
             names.map(|n| format!("{folder}/{n}")).collect()
         });
-        let mut ledger = Ledger::new(list);
+        let mut ledger = Ledger::new(&list);
         let mut todo = Vec::with_capacity(list.len());
         for place in 0..list.len() {
             match too_big.remove(&place) {
@@ -271,14 +295,8 @@ impl<'a> Fan<'a> {
         // the decoded page goes with its last item
         drop(items);
         result?;
-        debug_assert_eq!(ledger.open(), 0);
-        let rows = ledger.rows();
-        let counts = ledger.counts();
-        if !rows.is_empty() && counts.0 + counts.1 == 0 {
-            let first = rows[0]["error"].as_str().unwrap_or_default();
-            return Err(format!("all {} items failed, first: {first}", rows.len()));
-        }
-        let _ = trace.counts.set(counts);
+        let rows = finish(&ledger)?;
+        let _ = trace.counts.set(ledger.counts());
         Ok(Json::Array(rows))
     }
 
@@ -308,7 +326,7 @@ impl<'a> Fan<'a> {
         .await;
         let (made, _hold) = match made {
             Ok(m) => m,
-            Err(e) => return Ok(End::Failed(format!("panicked: {e}"))),
+            Err(e) => return Ok(End::Failed(panicked(e))),
         };
         let (body, width, height) = match made {
             Ok(Some(m)) => m,
@@ -326,5 +344,24 @@ impl<'a> Fan<'a> {
             ("height".to_string(), json!(height)),
             ("bytes".to_string(), json!(bytes)),
         ])))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::items::Item;
+
+    #[test]
+    fn a_list_with_an_open_item_is_an_error() {
+        let item = Item {
+            id: "a".into(),
+            fields: Map::new(),
+        };
+        let mut l = Ledger::new(&[item.clone(), item]);
+        l.tick(1, End::LeftOut);
+        assert_eq!(finish(&l).unwrap_err(), "1 item(s) never ended");
+        l.tick(0, End::LeftOut);
+        assert_eq!(finish(&l).unwrap().len(), 2);
     }
 }

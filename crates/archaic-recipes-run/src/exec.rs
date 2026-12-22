@@ -1,5 +1,6 @@
 use crate::budget::Budget;
 use crate::fanout::{Admitted, Fan, STOPPED, Trace};
+use crate::files::safe_name;
 use crate::pool::{AnyPool, LineId, RegionId, UnitNotes, window};
 use crate::service::{self, ServiceMap};
 use crate::transform::{self, Ports, UnitId, UnitOut};
@@ -11,6 +12,7 @@ use futures::future::BoxFuture;
 use futures::stream::FuturesUnordered;
 use futures::{Stream, StreamExt};
 use std::any::Any;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -795,8 +797,8 @@ pub async fn run_with_timeout(
 /// Written outputs are the recipe's declared outputs. A service call that exceeds its timeout
 /// (a node's `timeout_secs`, else `options.timeout`) is a retryable error.
 /// A page of a recipe with a one-to-many step starts once the budget has room for it, one page of the run waiting at a time; other recipes never ask the
-/// budget. Dropping the run starts nothing more, and the memory of what is still on a thread goes back when that thread is done; files already written
-/// stay, without the page's list.
+/// budget. Dropping the run ends it but for what was already handed to a thread, whose memory goes back when it is done; files already written stay,
+/// without the page's list. A run nobody polls keeps its memory, and so holds up the other runs on the budget: drop it instead.
 pub async fn run_with(
     set: Arc<dyn transform::TransformSet>,
     plan: &Plan,
@@ -868,6 +870,8 @@ pub async fn run_with(
     // The one page waiting for its memory. Only one, so inputs do not pile up, and so memory goes out in page order: pages are written in order, and a
     // later page holding memory while an earlier one waits for it would stop the run for good.
     let mut door = FuturesUnordered::new();
+    // each page's folder for its files, compared without case as some file systems do, and the page that has it
+    let mut folders: HashMap<String, String> = HashMap::new();
     let mut running = FuturesUnordered::new();
     let mut writing = FuturesUnordered::new();
     let (mut next, mut waiting, mut exhausted) = (0, BTreeMap::new(), false);
@@ -881,10 +885,22 @@ pub async fn run_with(
                 match p {
                     Some((seq, p)) => match &cx.fan {
                         None => running.push(run_page(cx, seq, p, Ok(None), sinks)),
-                        Some(f) => door.push(async move {
-                            let a = f.admit(&p.id, &p.inputs).await;
-                            (seq, p, a.map(Some).map_err(|e| format!("{}: {e}", f.node.id)))
-                        }),
+                        Some(f) => match folders.entry(safe_name(&p.id).to_lowercase()) {
+                            Entry::Occupied(first) => {
+                                let e = format!(
+                                    "{}: page `{}` has the same folder for its files as page `{}`, which came first",
+                                    f.node.id, p.id, first.get()
+                                );
+                                running.push(run_page(cx, seq, p, Err(e), sinks));
+                            }
+                            Entry::Vacant(free) => {
+                                free.insert(p.id.clone());
+                                door.push(async move {
+                                    let a = f.admit(&p.id, &p.inputs).await;
+                                    (seq, p, a.map(Some).map_err(|e| format!("{}: {e}", f.node.id)))
+                                });
+                            }
+                        },
                     },
                     None => exhausted = true,
                 }

@@ -160,14 +160,6 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    #[test]
-    fn the_process_budget_is_set_once_and_before_its_use() {
-        Budget::set_process(10 << 20).unwrap();
-        assert_eq!(Budget::process().total(), 10 << 20);
-        assert!(Arc::ptr_eq(&Budget::process(), &Budget::process()));
-        assert!(Budget::set_process(1).is_err());
-    }
-
     #[tokio::test]
     async fn a_large_request_is_not_starved_and_a_dropped_one_leaves_nothing() {
         let b = Budget::new(10 * KIB + 5);

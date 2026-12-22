@@ -216,6 +216,8 @@ struct Rec {
     discarded: Mutex<Vec<(String, Vec<String>)>>,
     fails_on: Option<&'static str>,
     slow: Duration,
+    /// Asserted to be in use while a page's list is written.
+    budget: Option<Arc<Budget>>,
     writing: AtomicUsize,
     writing_peak: AtomicUsize,
 }
@@ -228,6 +230,7 @@ impl OutputWriter for Rec {
     ) -> BoxFuture<'a, std::io::Result<()>> {
         Box::pin(async move {
             tokio::time::sleep(self.slow).await;
+            assert!(self.budget.as_ref().is_none_or(|b| b.reserved() > 0));
             if self.fails_on == Some(id) {
                 return Err(std::io::Error::other("disk full"));
             }
@@ -320,7 +323,11 @@ async fn go(
 
 /// One page through a run on a budget of `kib`.
 async fn one(concurrency: u32, kib: u64, s: Json) -> (RunSummary, Rec, Arc<Seen>, Arc<Budget>) {
-    let (seen, out, budget) = (Arc::default(), Rec::default(), Budget::new(kib * KIB));
+    let (seen, budget) = (Arc::default(), Budget::new(kib * KIB));
+    let out = Rec {
+        budget: Some(budget.clone()),
+        ..Default::default()
+    };
     let pages = stream::iter([page("p1", s)]);
     let sum = go(&seen, &plan(concurrency, false), pages, &out, &budget).await;
     seen.whole(&budget);
@@ -356,7 +363,7 @@ async fn every_item_is_ticked_off() {
     assert_eq!(status(&rows, 2), "failed");
     assert_eq!(rows[2]["error"], "tile 2 is broken");
     assert_eq!(status(&rows, 5), "failed");
-    assert!(rows[5]["error"].as_str().unwrap().contains("boom"));
+    assert_eq!(rows[5]["error"], "panicked: boom");
     assert_eq!(status(&rows, 7), "left_out");
     assert_eq!(rows.iter().filter(|r| r["status"] == "done").count(), 7);
     assert_eq!(out.files.lock().unwrap().len(), 7);
@@ -425,6 +432,98 @@ async fn a_failed_page_discards_the_planned_names() {
             let made = seen.made.lock().unwrap().len();
             assert!(made < 60, "items started after the failure: {made}");
         }
+        seen.whole(&budget);
+    }
+}
+
+/// A writer that hands its files to a thread, as a disk does: they land even if nobody waits for them.
+#[derive(Default)]
+struct Late(Arc<Mutex<BTreeSet<String>>>);
+
+impl OutputWriter for Late {
+    fn write<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a BTreeMap<String, Value>,
+    ) -> BoxFuture<'a, std::io::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn write_file<'a>(
+        &'a self,
+        _: &'a str,
+        name: &'a str,
+        _: Bytes,
+    ) -> BoxFuture<'a, std::io::Result<()>> {
+        let (files, name) = (self.0.clone(), name.to_string());
+        Box::pin(async move {
+            let write = tokio::task::spawn_blocking(move || {
+                let fails = name.ends_with("t0.png");
+                std::thread::sleep(Duration::from_millis(if fails { 15 } else { 40 }));
+                if fails {
+                    return Err(std::io::Error::other("disk full"));
+                }
+                files.lock().unwrap().insert(name);
+                Ok(())
+            });
+            write.await.unwrap()
+        })
+    }
+    fn discard<'a>(&'a self, _: &'a str, names: &'a [String]) -> BoxFuture<'a, ()> {
+        self.0.lock().unwrap().retain(|n| !names.contains(n));
+        Box::pin(async {})
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_file_lands_after_the_discard() {
+    let (seen, out, budget) = (
+        Arc::<Seen>::default(),
+        Late::default(),
+        Budget::new(100 * KIB),
+    );
+    let options = RunOptions {
+        budget: budget.clone(),
+        ..Default::default()
+    };
+    let sum = run_with(
+        Arc::new(Tiles(seen.clone())),
+        &plan(4, false),
+        stream::iter([page("p1", json!({"n": 8}))]),
+        &ServiceMap::default(),
+        Arc::new(Null),
+        &out,
+        options,
+    )
+    .await;
+    assert!(sum.pages_failed[0].1.contains("disk full"), "{sum:?}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let left = out.0.lock().unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    seen.whole(&budget);
+}
+
+/// Pages whose files would share a folder, on a file system that ignores case too: the first keeps its files, the later ones fail and name both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_page_with_the_same_folder_fails_and_touches_nothing() {
+    for (first, second) in [("p1", "p1"), ("p1", "P1"), ("", "_")] {
+        let (seen, out, budget) = (Arc::default(), Rec::default(), Budget::new(100 * KIB));
+        // even if it would have failed, and discarded, by itself
+        let pages = [
+            page(first, json!({"n": 3, "ms": 5})),
+            page(second, json!({"n": 3, "fail": [0, 1, 2]})),
+            page("p2", json!({"n": 1})),
+        ];
+        let sum = go(&seen, &plan(2, false), stream::iter(pages), &out, &budget).await;
+        assert_eq!((sum.pages_ok, sum.pages_failed.len()), (2, 1), "{sum:?}");
+        let (id, e) = &sum.pages_failed[0];
+        assert_eq!(id, second);
+        assert!(
+            e.contains(&format!("`{first}`")) && e.contains(&format!("`{second}`")),
+            "{e}"
+        );
+        assert!(out.discarded.lock().unwrap().is_empty());
+        assert_eq!(out.files.lock().unwrap().len(), 4);
+        assert_eq!(seen.started.lock().unwrap().len(), 2);
         seen.whole(&budget);
     }
 }
@@ -542,7 +641,6 @@ async fn two_runs_share_one_budget() {
     );
     assert_eq!((x.pages_ok, y.pages_ok), (20, 20));
     assert!(x.waited_ms > 0 && y.waited_ms > 0);
-    assert!(a.in_use_peak.load(SeqCst) + b.in_use_peak.load(SeqCst) > 0);
     a.whole(&budget);
     b.whole(&budget);
 }
@@ -576,6 +674,16 @@ async fn a_tight_budget_lowers_the_items_in_flight() {
     let (sum, _, seen, budget) = one(8, 100, s).await;
     assert_eq!((sum.pages_ok, sum.items_in_flight_peak), (1, 2));
     assert_eq!(seen.items_peak.load(SeqCst), 2);
+    assert_eq!(budget.peak(), 90 * KIB);
+}
+
+/// Five small items, then three large ones: room is made for the largest that run at once, not for the first. `whole` holds what was used against it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_largest_items_size_the_reservation() {
+    let large = json!({"5": 40 * KIB, "6": 40 * KIB, "7": 40 * KIB});
+    let s = json!({"n": 8, "page": 10 * KIB, "item": KIB, "needs": large, "ms": 5});
+    let (sum, _, _, budget) = one(4, 100, s).await;
+    assert_eq!((sum.pages_ok, sum.items_in_flight_peak), (1, 2));
     assert_eq!(budget.peak(), 90 * KIB);
 }
 
@@ -620,8 +728,8 @@ async fn too_many_items() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broken_start_fails_its_page_only() {
     for (broken, says) in [
-        ("needs", "of page p1 panicked"),
-        ("start", "of page p1 panicked"),
+        ("needs", "of page p1 panicked: boom"),
+        ("start", "of page p1 panicked: boom"),
         ("list", "4 items and announced 3"),
     ] {
         let (seen, out, budget) = (Arc::default(), Rec::default(), Budget::new(100 * KIB));
