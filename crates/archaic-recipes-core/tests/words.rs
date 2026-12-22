@@ -500,3 +500,69 @@ fn many_parameters_are_checked_quickly() {
     assert!(check(&r, &cat()).is_ok());
     assert!(t.elapsed().as_millis() < 500, "{:?}", t.elapsed());
 }
+
+/// What a recipe says of its services' models and of its types is carried and checked; the engine's own words fill the rest.
+#[test]
+fn a_recipe_says_which_models_its_services_run_and_what_its_types_are() {
+    let more = r#"
+service_models:
+  pero:
+    - {model: finder, licence: Apache-2.0, doc: {en: "Finds the lines.", es: "Encuentra las líneas."}}
+    - {title: Standard reader, when: {eq: ["${params.mode}", plain]}}
+types:
+  alto: {title: Page file, doc: What you get., fields: [{name: TextLine, doc: One line}]}
+"#;
+    let y = WORDS.to_string() + more;
+    let r = recipe(&y);
+    assert!(check(&r, &cat()).is_ok());
+    let running = |run: RunParams| {
+        let values = r.values(&run).unwrap();
+        let models = r.service_models["pero"].iter();
+        models.filter(|m| m.active(&values).unwrap()).count()
+    };
+    assert_eq!(running(RunParams::default()), 2);
+    assert_eq!(running(RunParams::default().set("mode", "fine")), 1);
+    assert_eq!(r.about(PortType::Alto).title.get("es"), "Page file");
+    assert_ne!(r.about(PortType::Image).title.get("es"), "");
+    // no model server is asked for
+    assert!(r.models.is_empty());
+
+    for (from, to, wrong) in [
+        (
+            "{model: finder, licence",
+            "{licence",
+            "`model` or a `title`",
+        ),
+        (
+            "${params.mode}\", plain]}}",
+            "${params.mood}\", plain]}}",
+            "`mood`",
+        ),
+        (
+            "  alto: {title: Page",
+            "  alt: {title: Page",
+            "UnknownType(\"alt\")",
+        ),
+        ("title: Page file", "title: \"\"", "type `alto`, title"),
+        (
+            "doc: One line",
+            "doc: {e: One line}",
+            "field `TextLine`, doc",
+        ),
+        (
+            "title: Standard reader",
+            "title: \"\"",
+            "model of `pero`, title",
+        ),
+        (
+            "{name: alto, type: alto, wire",
+            "{name: alto, type: alto, title: \"\", wire",
+            "port `alto`, title",
+        ),
+    ] {
+        assert!(y.contains(from), "{from}");
+        let errs = check(&recipe(&y.replacen(from, to, 1)), &cat()).unwrap_err();
+        let said = format!("{errs:?}");
+        assert!(errs.len() == 1 && said.contains(wrong), "{to}: {said}");
+    }
+}

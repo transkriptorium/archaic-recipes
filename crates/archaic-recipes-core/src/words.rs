@@ -1,5 +1,6 @@
 //! What a recipe says to people about itself: texts, in one language or several. They are carried and checked, and no run reads them.
 use crate::check::CheckError;
+use crate::params::when_problem;
 use crate::recipe::Recipe;
 use indexmap::IndexMap;
 use serde::de::{self, Deserializer, MapAccess, Unexpected, Visitor};
@@ -241,6 +242,27 @@ pub(crate) fn problems(r: &Recipe) -> Vec<CheckError> {
         text(format!("node `{}`, title", n.id), n.title.as_ref());
         text(format!("node `{}`, doc", n.id), n.doc.as_ref());
     }
+    for p in r.inputs.iter().chain(&r.outputs) {
+        text(format!("port `{}`, title", p.name), p.title.as_ref());
+    }
+    for (service, models) in &r.service_models {
+        for m in models {
+            text(format!("model of `{service}`, title"), m.title.as_ref());
+            text(format!("model of `{service}`, doc"), m.doc.as_ref());
+        }
+    }
+    for (name, t) in &r.types {
+        text(format!("type `{name}`, title"), Some(&t.title));
+        text(format!("type `{name}`, doc"), Some(&t.doc));
+        text(format!("type `{name}`, format"), t.format.as_ref());
+        text(format!("type `{name}`, many"), t.many.as_ref());
+        for f in &t.fields {
+            text(
+                format!("type `{name}`, field `{}`, doc", f.name),
+                Some(&f.doc),
+            );
+        }
+    }
     let mut stages = BTreeSet::new();
     for s in r.stages.iter().filter(|s| !stages.insert(&s.id)) {
         errs.push(CheckError::DuplicateStage(s.id.clone()));
@@ -255,6 +277,22 @@ pub(crate) fn problems(r: &Recipe) -> Vec<CheckError> {
     }
     let defaults = r.params.iter().map(|d| (d.name.clone(), d.default.clone()));
     let defaults: BTreeMap<_, _> = defaults.collect();
+    for (service, models) in &r.service_models {
+        for m in models {
+            let nameless = m.model.is_none() && m.title.is_none();
+            let nameless = nameless.then(|| "it needs a `model` or a `title`".to_string());
+            for why in nameless.into_iter().chain(when_problem(&m.when, &defaults)) {
+                errs.push(CheckError::BadServiceModel {
+                    service: service.clone(),
+                    why,
+                });
+            }
+        }
+    }
+    let known = |t: &str| serde_yaml::from_str::<crate::ports::PortType>(t).is_ok();
+    for t in r.types.keys().filter(|t| !known(t)) {
+        errs.push(CheckError::UnknownType(t.clone()));
+    }
     for p in &r.params {
         if let Some(why) = p.when_problem(&defaults) {
             errs.push(CheckError::BadParamWhen {

@@ -79,7 +79,7 @@ segmenter:                # a line segmenter at /page
 
 Every call is a POST to `<base url><path>` with the `X-Page-Id` header and the node's params as `X-Params`. The base URL comes from `services.yaml` like any other service (one URL or several, the fewest-in-flight spread and failover apply), and a 5xx, a transport error or a timeout is retried up to the node's `retries`. `check` refuses a node whose service is neither built in nor declared, wrong input or output port types, and a node with no `path` for a service that declares none. A malformed declaration (named `layout` or `pero`, `request: image` without exactly one image input, `request: json` with an image, pool or tsdo input, a tsdo or files output) fails every `check` with `CheckError::BadContract`, which names the service and the field. A recipe node then reads `- {id: seg, service: segmenter, retries: 2, inputs: {image: input.image}, outputs: {lines: json}}`, and a transform takes `seg.lines` as a `json` port.
 
-A transform may call contract services too. Its node lists them, `uses: [segmenter]`, and the transform calls `deps.service("segmenter")?.call(&inputs)` (in `apply` or `apply_unit`), which posts the inputs as the contract says and returns every output it declares, with the same URLs, spread, failover, headers, timeout, the node's `retries` and the node's resolved params as `X-Params`, as a service node does. Each call is one usage record on the transform's node and page, as a service node's call is: `kind: service`, the `url` that served it, its time, the tokens of the reply's `usage`, the error when it failed, and `service`, the name it called (a node's own record has none). `check` refuses a `uses` entry that is not a declared contract service, and `archaic-recipes requirements` lists it under `services` with the node's `concurrency`. For example, a segmenter called once per region a page-level transform picked:
+A transform may call contract services too. Its node lists them, `uses: [segmenter]`, and the transform calls `deps.service("segmenter")?.call(&inputs)` (in `apply` or `apply_unit`), which posts the inputs as the contract says and returns every output it declares, with the same URLs, spread, failover, headers, timeout, the node's `retries` and the node's resolved params as `X-Params`, as a service node does. Each call is one usage record on the transform's node and page, as a service node's call is: `kind: service`, the `url` that served it, its time, the tokens of the reply's `usage`, the error when it failed, and `service`, the name it called (a node's own record has none). `check` refuses a `uses` entry that is not a declared contract service, and `archaic-recipes requirements` lists it under `services` with the node's `concurrency`. For example, a segmenter called once per region a page-level transform picked: A transform that calls `layout`, which is no contract, may name it in `uses:` too, so that a reader sees it.
 
 ```yaml
 - {id: pick, name: my.pick_regions, inputs: {page: prev.page}, outputs: {page: pool}}
@@ -239,6 +239,16 @@ nodes:
 - `check` refuses an empty text, a bad language code, a stage that is not declared or declared twice, and a title for a value that is not in `values`. A stage without steps is allowed.
 - `${params.x}` inside a text stays as it is.
 - A parameter may say when it counts: `when: "${params.guard}"`, or `{eq: [a, b]}`, `{ne: [a, b]}`, `{any: [...]}`, or a list of which all must hold, as on a node. For example, a threshold that only matters while its switch is on. It is only a statement: no run reads it, and the parameter can be set all the same. `check` refuses one that uses an unknown parameter or its own.
+- An input or output may have a `title`: "The page as ALTO" for `alto`.
+- `recipe.about(type)` says what a port type is: what it holds, its format and its fields, in the engine's words (`types.yaml`) or in the recipe's own, where it has some under `types:`.
+- `service_models:` says which models the services run by themselves, for people to read. Nobody is asked for them; a model that a step needs from a model server belongs in `models:`. A `licence` can stand by either.
+
+  ```yaml
+  service_models:
+    pero:
+      - {model: ParseNet, doc: {en: "Finds the lines.", es: "Encuentra las líneas."}}
+      - {title: {en: "Standard reader", es: "Lector estándar"}, when: {eq: ["${params.reader}", base]}}
+  ```
 - A program that shows a recipe can ask `node.active(&values)` and `param.active(&values)`, with `recipe.values(&run)` giving the values of a run, defaults included. A step is active just when the run has it. Each looks at one step or parameter alone, so call `recipe.resolve(&run)` too: it can refuse the values as a whole, for example because a step that is on reads one that is off.
 - Put quotes around `on`, `off`, `yes` and `no`, also as keys: the engine reads them as text either way, but many other YAML readers take them for true and false.
 

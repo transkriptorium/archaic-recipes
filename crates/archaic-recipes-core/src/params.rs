@@ -337,33 +337,39 @@ impl ParamDecl {
 
     /// What is wrong with its `when`, given the defaults of all the recipe's parameters.
     pub(crate) fn when_problem(&self, defaults: &BTreeMap<String, Value>) -> Option<String> {
-        let mut w = self.when.clone()?;
-        if w.to_string()
-            .contains(&format!("${{params.{}}}", self.name))
-        {
+        let own = format!("${{params.{}}}", self.name);
+        if self.when.as_ref()?.to_string().contains(&own) {
             return Some("it names the parameter itself".into());
         }
-        match substitute(&mut w, &self.name, defaults) {
-            Err(ParamError::Undeclared { name, .. }) => {
-                return Some(format!(
-                    "it uses `{name}`, which the recipe does not declare"
-                ));
-            }
-            Err(_) => return Some("`${params.<name>}` must be the whole value".into()),
-            Ok(()) => {}
-        }
-        // `eval_when` stops at the first part that decides, so each part is asked by itself
-        fn sound(w: &Value) -> bool {
-            match (w, w.get("any").and_then(Value::as_array)) {
-                (Value::Array(a), _) => a.iter().all(sound),
-                (Value::Object(m), Some(any)) if m.len() == 1 => any.iter().all(sound),
-                _ => eval_when(w, "").is_ok(),
-            }
-        }
-        (!sound(&w)).then(|| {
-            "it must be a boolean parameter, `eq`, `ne` or `any`, or a list of these".into()
-        })
+        when_problem(&self.when, defaults)
     }
+}
+
+/// What is wrong with a `when` that no run reads, given the defaults of all the recipe's parameters.
+pub(crate) fn when_problem(
+    when: &Option<Value>,
+    defaults: &BTreeMap<String, Value>,
+) -> Option<String> {
+    let mut w = when.clone()?;
+    match substitute(&mut w, "", defaults) {
+        Err(ParamError::Undeclared { name, .. }) => {
+            return Some(format!(
+                "it uses `{name}`, which the recipe does not declare"
+            ));
+        }
+        Err(_) => return Some("`${params.<name>}` must be the whole value".into()),
+        Ok(()) => {}
+    }
+    // `eval_when` stops at the first part that decides, so each part is asked by itself
+    fn sound(w: &Value) -> bool {
+        match (w, w.get("any").and_then(Value::as_array)) {
+            (Value::Array(a), _) => a.iter().all(sound),
+            (Value::Object(m), Some(any)) if m.len() == 1 => any.iter().all(sound),
+            _ => eval_when(w, "").is_ok(),
+        }
+    }
+    (!sound(&w))
+        .then(|| "it must be a boolean parameter, `eq`, `ne` or `any`, or a list of these".into())
 }
 
 impl Recipe {

@@ -79,6 +79,13 @@ pub enum CheckError {
         param: String,
         why: String,
     },
+    /// A model in `service_models:` with neither a name nor a title, or with a `when` that uses an unknown parameter or is no condition.
+    BadServiceModel {
+        service: String,
+        why: String,
+    },
+    /// Words in `types:` for a type that does not exist.
+    UnknownType(String),
     /// A title for a value that is not one of the parameter's `values`.
     UnknownValue {
         param: String,
