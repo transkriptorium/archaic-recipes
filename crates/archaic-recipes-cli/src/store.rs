@@ -177,7 +177,7 @@ pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<(
 }
 
 /// File names directly under the root.
-async fn names(op: &Operator) -> Result<Vec<String>, String> {
+pub async fn names(op: &Operator) -> Result<Vec<String>, String> {
     let entries = op.list("/").await.map_err(err)?;
     Ok(entries
         .into_iter()
@@ -193,13 +193,16 @@ pub fn is_image(name: &str) -> bool {
 
 /// Image names, sorted.
 pub async fn images(op: &Operator) -> Result<Vec<String>, String> {
-    let mut v: Vec<String> = names(op)
-        .await?
-        .into_iter()
-        .filter(|n| is_image(n))
-        .collect();
+    let mut v = names(op).await?;
+    v.retain(|n| is_image(n));
     v.sort();
     Ok(v)
+}
+
+/// Whether both are one folder or prefix; the store resolves links and `..` in a local root.
+pub fn same_place(a: &Operator, b: &Operator) -> bool {
+    let (a, b) = (a.info(), b.info());
+    (a.scheme(), a.name(), a.root()) == (b.scheme(), b.name(), b.root())
 }
 
 fn stems(names: &[String], suffix: &str) -> BTreeSet<String> {
