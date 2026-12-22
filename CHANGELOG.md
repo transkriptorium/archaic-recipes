@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.11.0
+
+A recipe can explain itself to people. All new fields are optional and change no run and no output; a recipe without them serialises as before.
+
+- A text is a string, or a map from language code to string.
+- A recipe may have a `title`, a `doc` and `stages`; a node a `title`, a `doc` and a `stage`; a parameter a `title` and, for an enum, `value_titles`. A parameter's `doc` may now be in several languages too.
+- `check` refuses empty texts, bad language codes, stages that are not declared or declared twice, and titles for unknown values.
+
+A recipe that already had one of these keys with another meaning, which older versions ignored, can now fail to load or to pass `check`.
+
+API changes:
+
+- New types `Text` and `Stage`. `Recipe`, `Node` and `ParamDecl` have new fields, so code that builds them field by field needs them.
+- `ParamDecl::doc` is a `Text` instead of a `String`; `doc.get("en")` gives the string.
+- `CheckError` has the variants `BadText`, `UnknownStage`, `DuplicateStage` and `UnknownValue`.
+
 ## 0.10.0
 
 One page to many files, page images with their documents, and one transform without a recipe. The README describes each.

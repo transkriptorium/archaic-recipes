@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.10.0.
+Status: v0.11.0.
 
 ## Install
 
@@ -187,6 +187,46 @@ archaic-recipes block my.cut_lines --input pages --tsdo documents --out lines --
 ```
 
 The first lists the transforms. The second prints one transform's inputs, outputs and options as JSON, the command that runs it, and the files it writes for a page; or, if it cannot be run this way, why it needs a recipe. The third runs it as a recipe with this one step would, and writes the same files. `--params` takes a JSON object or `@file.json`; `--concurrency` (8), `--force`, `--only` and `--memory-budget` work as in `run`. An ALTO is written as `<page>.alto.xml` whatever the port is called. A transform with a port that has no file form, such as a pool of lines, is refused by the name of the port, and one that calls a model server needs a recipe.
+
+### Words for people
+
+A recipe can say what it is and what each of its steps and parameters does, for a page that shows it to people. All of this is optional, and no run reads it:
+
+```yaml
+name: cut-lines
+version: 1
+title: {en: "Lines of a page", es: "Líneas de una página"}
+doc: "Cuts every line out of the page image."
+meter: page
+stages:                      # in the order they are shown
+  - {id: find, title: {en: "Find the lines", es: "Encontrar las líneas"}}
+  - {id: save, title: {en: "Save", es: "Guardar"}, doc: {en: "What you get."}}
+params:
+  - name: edges
+    type: enum
+    default: straight
+    values: [straight, "off"]
+    title: {en: "Edges", es: "Bordes"}
+    value_titles: {straight: {en: "Straight", es: "Rectos"}, "off": {en: "As they are", es: "Como están"}}
+    doc: {en: "How the edges are drawn.", es: "Cómo se trazan los bordes."}
+inputs: [{name: image, type: image}]
+outputs: [{name: lines, type: files, wire: cut.lines}]
+nodes:
+  - id: cut
+    name: my.cut_lines
+    stage: find
+    title: {en: "Cut them out", es: "Recortarlas"}
+    doc: {en: "Makes one image of each line.", es: "Hace una imagen de cada línea."}
+    params: {edges: "${params.edges}"}
+    inputs: {image: input.image}
+    outputs: {lines: image}
+```
+
+- A text is a string, which counts for every language, or a map from language code to string. `Text::get("es")` gives the Spanish one, else the English one, else the first.
+- The steps of a stage are shown in the order of `nodes:`.
+- `check` refuses an empty text, a bad language code, a stage that is not declared or declared twice, and a title for a value that is not in `values`. A stage without steps is allowed.
+- `${params.x}` inside a text stays as it is.
+- Put quotes around `on`, `off`, `yes` and `no`, also as keys: the engine reads them as text either way, but many other YAML readers take them for true and false.
 
 ### Model requirements
 

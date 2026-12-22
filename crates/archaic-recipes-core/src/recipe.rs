@@ -1,4 +1,5 @@
 use crate::ports::PortType;
+use crate::words::{Stage, Text};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -61,6 +62,13 @@ fn one() -> u32 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
+    /// What the step is called for people, what it does, and the stage it is shown in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
     #[serde(flatten)]
     pub kind: NodeKind,
     #[serde(default)]
@@ -129,6 +137,14 @@ pub struct ModelReq {
 pub struct Recipe {
     pub name: String,
     pub version: u32,
+    /// What the recipe is called for people, and what it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<Text>,
+    /// The parts its steps are shown in, in this order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<Stage>,
     #[serde(default)]
     pub standalone: bool,
     pub meter: MeterUnit,

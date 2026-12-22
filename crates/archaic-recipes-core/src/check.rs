@@ -63,6 +63,22 @@ pub enum CheckError {
         path: String,
         why: String,
     },
+    /// An empty text, one without a language, or a bad language code; `at` says whose it is, as in "node `cut`, title".
+    BadText {
+        at: String,
+        why: String,
+    },
+    /// A node in a stage that `stages:` does not declare.
+    UnknownStage {
+        node: String,
+        stage: String,
+    },
+    DuplicateStage(String),
+    /// A title for a value that is not one of the parameter's `values`.
+    UnknownValue {
+        param: String,
+        value: String,
+    },
 }
 
 const ONLY_FILES: &str =
@@ -197,6 +213,7 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
             port: d.name.clone(),
         });
     }
+    errs.extend(crate::words::problems(r));
     let mut one_to_many = false;
     let mut seen = BTreeSet::new();
     for n in &r.nodes {

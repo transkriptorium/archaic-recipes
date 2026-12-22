@@ -135,6 +135,7 @@ fn say(e: &CheckError) -> String {
         CheckError::BadParams { node, path, why } => {
             format!("node `{node}`, params at `{path}`: {why}")
         }
+        CheckError::BadText { at, why } => format!("{at}: {why}"),
         e => format!("{e:?}"),
     }
 }
@@ -292,6 +293,9 @@ fn block_recipe(
     let r = Recipe {
         name: name.into(),
         version: 1,
+        title: None,
+        doc: None,
+        stages: vec![],
         standalone: true,
         meter: MeterUnit::Page,
         inputs: sig.inputs.iter().map(input).collect(),

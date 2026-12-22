@@ -1,5 +1,7 @@
 //! Recipe parameters: declared in the recipe's `params:` block, given per run, substituted into the nodes.
 use crate::recipe::{Node, Recipe};
+use crate::words::Text;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -15,16 +17,22 @@ pub enum ParamType {
     Json,
 }
 
-/// One declared parameter: `{name, type, default, values?, min?, max?, doc}`.
+/// One declared parameter: `{name, type, default, title?, values?, value_titles?, min?, max?, schema?, doc}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamDecl {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: ParamType,
     pub default: Value,
+    /// What it is called for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
     /// The allowed strings of an `enum`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<Vec<String>>,
+    /// What an `enum`'s values are called for people.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub value_titles: IndexMap<String, Text>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -33,7 +41,7 @@ pub struct ParamDecl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<Value>,
     #[serde(default)]
-    pub doc: String,
+    pub doc: Text,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
