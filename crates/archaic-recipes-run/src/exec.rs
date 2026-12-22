@@ -116,7 +116,8 @@ pub struct RunSummary {
 }
 
 pub struct RunOptions {
-    /// Total time one service call may take, unless its node says otherwise.
+    /// Total time one service call may take, unless its node says otherwise, and the time a one-to-many step may take to read a page's document
+    /// (`TransformSet::reading`).
     pub timeout: Duration,
     /// The memory a one-to-many step's pages share, with every other run on this budget.
     pub budget: Arc<Budget>,
@@ -807,7 +808,9 @@ pub async fn run_with_timeout(
 /// (a node's `timeout_secs`, else `options.timeout`) is a retryable error.
 /// A page of a recipe with a one-to-many step starts once the budget has room for it, one page of the run waiting at a time; other recipes never ask the
 /// budget. Dropping the run ends it but for what was already handed to a thread, whose memory goes back when it is done; files already written stay,
-/// without the page's list. A run nobody polls keeps its memory, and so holds up the other runs on the budget: drop it instead.
+/// without the page's list. A run nobody polls keeps its memory, and so holds up the other runs on the budget. It also keeps its turn to reserve, or gets it
+/// and does not use it; then every page that has to wait for memory or reads a document first (`TransformSet::reading`) waits too, however much is
+/// free, and no time limit helps. Drop such a run: that gives all of it back.
 pub async fn run_with(
     set: Arc<dyn transform::TransformSet>,
     plan: &Plan,
@@ -853,7 +856,7 @@ pub async fn run_with(
         })
         .collect();
     let cx = Ctx {
-        fan: Fan::of(plan, &set, out, budget, max_items, &sems),
+        fan: Fan::of(plan, &set, out, budget, max_items, timeout, &sems),
         plan,
         services,
         chats: transform::chats(services, &plan.models, &client, timeout),
@@ -905,7 +908,10 @@ pub async fn run_with(
                             Entry::Vacant(free) => {
                                 free.insert(p.id.clone());
                                 door.push(async move {
-                                    let a = f.admit(&p.id, &p.inputs).await;
+                                    // before `p`, so that it goes after it when the run is dropped
+                                    let mut hold = None;
+                                    let mut p = p;
+                                    let a = f.admit(&p.id, &mut p.inputs, &mut hold).await;
                                     (seq, p, a.map(Some).map_err(|e| format!("{}: {e}", f.node.id)))
                                 });
                             }
