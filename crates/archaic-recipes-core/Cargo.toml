@@ -12,4 +12,5 @@ serde_yaml.workspace = true
 thiserror.workspace = true
 base64.workspace = true
 jsonschema.workspace = true
+indexmap = { version = "2", features = ["serde"] }
 image = { workspace = true, features = ["jpeg", "png"] }

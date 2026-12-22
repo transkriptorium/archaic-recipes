@@ -39,7 +39,7 @@ fn declarations_are_public() {
     let names: Vec<_> = r.params().iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, ["on", "n", "f", "mode"]);
     assert_eq!(r.params()[3].values.as_deref().unwrap(), ["plain", "fancy"]);
-    assert_eq!(r.params()[0].doc, "run the middle step");
+    assert_eq!(r.params()[0].doc.get("en"), "run the middle step");
 }
 
 #[test]

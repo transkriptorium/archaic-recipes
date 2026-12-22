@@ -1,5 +1,7 @@
 //! Recipe parameters: declared in the recipe's `params:` block, given per run, substituted into the nodes.
 use crate::recipe::{Node, Recipe};
+use crate::words::Text;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -15,16 +17,22 @@ pub enum ParamType {
     Json,
 }
 
-/// One declared parameter: `{name, type, default, values?, min?, max?, doc}`.
+/// One declared parameter: `{name, type, default, title?, values?, value_titles?, min?, max?, schema?, doc}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamDecl {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: ParamType,
     pub default: Value,
+    /// What it is called for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
     /// The allowed strings of an `enum`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<Vec<String>>,
+    /// What an `enum`'s values are called for people.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub value_titles: IndexMap<String, Text>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -33,7 +41,11 @@ pub struct ParamDecl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<Value>,
     #[serde(default)]
-    pub doc: String,
+    pub doc: Text,
+    /// When the parameter counts, written as a node's `when`. A statement for people and for programs that show the recipe: no run reads it, and the
+    /// parameter can be set all the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -285,16 +297,72 @@ fn eval_when(w: &Value, node: &str) -> Result<bool, ParamError> {
     }
 }
 
+/// Whether a `when` holds for these parameter values (`Recipe::values`), as `Recipe::resolve` decides it.
+fn holds(
+    when: &Option<Value>,
+    owner: &str,
+    vals: &BTreeMap<String, Value>,
+) -> Result<bool, ParamError> {
+    let Some(mut w) = when.clone() else {
+        return Ok(true);
+    };
+    substitute(&mut w, owner, vals)?;
+    eval_when(&w, owner)
+}
+
+impl Node {
+    /// Whether the step is part of a run with these values (`Recipe::values`). It looks at this step alone: `resolve` can still refuse the values, for example
+    /// because a step that is on reads one that is off. A page that shows a choice of values calls `resolve` too, for its error.
+    pub fn active(&self, values: &BTreeMap<String, Value>) -> Result<bool, ParamError> {
+        holds(&self.when, &self.id, values)
+    }
+}
+
+impl ParamDecl {
+    /// Whether the parameter counts in a run with these values (`Recipe::values`). As with `Node::active`, `resolve` can still refuse the values.
+    pub fn active(&self, values: &BTreeMap<String, Value>) -> Result<bool, ParamError> {
+        holds(&self.when, &self.name, values)
+    }
+
+    /// What is wrong with its `when`, given the defaults of all the recipe's parameters.
+    pub(crate) fn when_problem(&self, defaults: &BTreeMap<String, Value>) -> Option<String> {
+        let mut w = self.when.clone()?;
+        if w.to_string()
+            .contains(&format!("${{params.{}}}", self.name))
+        {
+            return Some("it names the parameter itself".into());
+        }
+        match substitute(&mut w, &self.name, defaults) {
+            Err(ParamError::Undeclared { name, .. }) => {
+                return Some(format!(
+                    "it uses `{name}`, which the recipe does not declare"
+                ));
+            }
+            Err(_) => return Some("`${params.<name>}` must be the whole value".into()),
+            Ok(()) => {}
+        }
+        // `eval_when` stops at the first part that decides, so each part is asked by itself
+        fn sound(w: &Value) -> bool {
+            match (w, w.get("any").and_then(Value::as_array)) {
+                (Value::Array(a), _) => a.iter().all(sound),
+                (Value::Object(m), Some(any)) if m.len() == 1 => any.iter().all(sound),
+                _ => eval_when(w, "").is_ok(),
+            }
+        }
+        (!sound(&w)).then(|| {
+            "it must be a boolean parameter, `eq`, `ne` or `any`, or a list of these".into()
+        })
+    }
+}
+
 impl Recipe {
     /// The declared parameters, for a host that lists them and validates a request against them.
     pub fn params(&self) -> &[ParamDecl] {
         &self.params
     }
 
-    /// The recipe for one run: every value checked against its declaration (unknown name, wrong type, out of range, a bad default), defaults filled in,
-    /// `${params.<name>}` replaced by the typed value in each node's `params`, and nodes whose `when` is false removed. A removed node's outputs are
-    /// taken from its input of the same name (a node `b` off: what read `b.alto` reads the `alto` that fed `b`).
-    pub fn resolve(&self, run: &RunParams) -> Result<Recipe, ParamError> {
+    /// The value of every parameter in one run: the given ones, checked against their declarations, and the defaults of the others.
+    pub fn values(&self, run: &RunParams) -> Result<BTreeMap<String, Value>, ParamError> {
         for name in run.0.keys() {
             if !self.params.iter().any(|d| &d.name == name) {
                 return Err(ParamError::Unknown(name.clone()));
@@ -330,6 +398,14 @@ impl Recipe {
             };
             vals.insert(d.name.clone(), v);
         }
+        Ok(vals)
+    }
+
+    /// The recipe for one run: every value checked against its declaration (unknown name, wrong type, out of range, a bad default), defaults filled in,
+    /// `${params.<name>}` replaced by the typed value in each node's `params`, and nodes whose `when` is false removed. A removed node's outputs are
+    /// taken from its input of the same name (a node `b` off: what read `b.alto` reads the `alto` that fed `b`).
+    pub fn resolve(&self, run: &RunParams) -> Result<Recipe, ParamError> {
+        let vals = self.values(run)?;
         let mut r = self.clone();
         let mut off: Vec<Node> = vec![];
         let mut kept = vec![];

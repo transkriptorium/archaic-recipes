@@ -1,4 +1,5 @@
 use crate::ports::PortType;
+use crate::words::{Stage, Text};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -6,6 +7,9 @@ use std::collections::BTreeMap;
 pub enum RecipeError {
     #[error("invalid recipe: {0}")]
     Yaml(#[from] serde_yaml::Error),
+    /// A text for people that is neither a text nor a map of texts; `at` says whose it is, as in "node `cut`, title".
+    #[error("invalid recipe: {at}: {why}")]
+    Text { at: String, why: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +65,13 @@ fn one() -> u32 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
+    /// What the step is called for people, what it does, and the stage it is shown in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
     #[serde(flatten)]
     pub kind: NodeKind,
     #[serde(default)]
@@ -129,6 +140,14 @@ pub struct ModelReq {
 pub struct Recipe {
     pub name: String,
     pub version: u32,
+    /// What the recipe is called for people, and what it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<Text>,
+    /// The parts its steps are shown in, in this order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<Stage>,
     #[serde(default)]
     pub standalone: bool,
     pub meter: MeterUnit,
@@ -177,6 +196,9 @@ impl Recipe {
 
     /// Syntactic only; `check` validates.
     pub fn from_yaml(s: &str) -> Result<Recipe, RecipeError> {
-        Ok(serde_yaml::from_str(s)?)
+        serde_yaml::from_str(s).map_err(|e| match crate::words::unreadable(s) {
+            Some((at, why)) => RecipeError::Text { at, why },
+            None => e.into(),
+        })
     }
 }
