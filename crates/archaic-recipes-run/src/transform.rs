@@ -1,3 +1,4 @@
+use crate::items::{Items, Needs};
 use crate::layout_http::HttpLayout;
 use crate::pool::{AnyPool, LineId, RegionId, Threshold, UnitNotes};
 use crate::service::{Pool, ServiceMap};
@@ -73,6 +74,33 @@ pub trait TransformSet: Send + Sync {
         _chat: Option<&dyn ChatClient>,
     ) -> Result<(UnitOut, Option<(u64, u64)>), String> {
         Err(format!("`{name}` is not a per-unit transform"))
+    }
+    /// The ports of transform `name` that carry many values; one with such an output is a one-to-many step, run through `needs` and `start`.
+    fn many(&self, _name: &str) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+    /// The JSON Schema of the transform's params; the recipe check holds a node's `params` against it (without a model transform's `priority`).
+    fn options(&self, _name: &str) -> Option<serde_json::Value> {
+        None
+    }
+    /// What a one-to-many step needs for this page, asked before the page starts: read headers and sizes, decode nothing.
+    fn needs(
+        &self,
+        name: &str,
+        _ins: &Ports,
+        _params: &serde_json::Value,
+    ) -> Result<Needs, String> {
+        Err(format!("`{name}` is not a one-to-many transform"))
+    }
+    /// Starts a one-to-many step on a page: its list, and the means to make each item.
+    fn start(
+        &self,
+        name: &str,
+        _ins: &Ports,
+        _params: &serde_json::Value,
+        _deps: &Deps,
+    ) -> Result<Arc<dyn Items>, String> {
+        Err(format!("`{name}` is not a one-to-many transform"))
     }
 }
 

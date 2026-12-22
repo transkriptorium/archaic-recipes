@@ -135,7 +135,7 @@ fn text_of(v: &Value) -> Option<String> {
         Value::Text(s) => s.to_string(),
         Value::Alto(_) | Value::Doc(_) => v.alto_xml()?,
         Value::Layout(_) | Value::PeroResult(_) | Value::Json(_) => v.to_json()?.to_string(),
-        Value::Image(_) | Value::Pool(_) => return None,
+        Value::Image(_) | Value::Pool(_) | Value::Tsdo(_) => return None,
     })
 }
 
@@ -151,6 +151,8 @@ fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
         )),
         PortType::Image => return Err("a service cannot return an image".into()),
         PortType::Pool => return Err("a service cannot return a pool".into()),
+        PortType::Tsdo => return Err("a service cannot return a tsdo".into()),
+        PortType::Files => return Err("a service cannot return files".into()),
     })
 }
 
@@ -431,5 +433,20 @@ mod tests {
             t.contains("{\"k\":1}") && t.contains("<a/>") && t.ends_with(&format!("--{b}--\r\n"))
         );
         assert!(body.windows(5).any(|w| w == b"\xff\x00img"));
+    }
+
+    #[tokio::test]
+    async fn a_json_call_refuses_a_tsdo_and_a_service_returns_none() {
+        let doc = crate::value::TsdoDoc::from_file("p.json".into(), Bytes::from_static(b"{}"));
+        let ins = BTreeMap::from([("page".to_string(), Value::Tsdo(Arc::new(doc)))]);
+        let none = BTreeMap::new();
+        // refused before anything is sent: nothing listens there
+        let url = Url::parse("http://127.0.0.1:1/").unwrap();
+        let (client, headers) = (Client::new(), BTreeMap::new());
+        let r = call(&client, url, "p", &ins, &none, &Json::Null, &headers, true);
+        let (e, retry) = r.await.err().unwrap();
+        assert!(e == "`page` has no JSON form" && !retry, "{e}");
+        assert!(decode(PortType::Tsdo, &Json::Null).is_err());
+        assert!(decode(PortType::Files, &Json::Null).is_err());
     }
 }

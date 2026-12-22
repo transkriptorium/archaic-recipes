@@ -13,7 +13,7 @@ const BANNED: [&str; 8] = [
     "Anthropic",
 ];
 /// Names of private recipes, transforms and hosts, stored reversed so this file does not spell them out.
-const BANNED_REVERSED: [&str; 16] = [
+const BANNED_REVERSED: [&str; 17] = [
     "tneciv",
     "redaeRtsaP",
     "newQ",
@@ -30,6 +30,7 @@ const BANNED_REVERSED: [&str; 16] = [
     "esilanif",
     "deppihs_erapmoc",
     "derohtuA-oC",
+    "sr-st",
 ];
 
 #[test]
@@ -79,4 +80,13 @@ fn tracked_text_files_name_nothing_private() {
         "private names in tracked files:\n{}",
         hits.join("\n")
     );
+}
+
+/// The engine carries a host's page documents without knowing their library, so it never depends on it.
+#[test]
+fn the_lock_file_has_no_page_document_library() {
+    let lock = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock");
+    let name: String = "sr-st".chars().rev().collect();
+    let lock = std::fs::read_to_string(lock).unwrap();
+    assert!(!lock.contains(&format!("name = \"{name}\"")));
 }

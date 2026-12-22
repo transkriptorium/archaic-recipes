@@ -1,4 +1,4 @@
-use archaic_recipes_core::{NodeKind, Recipe, RunParams, check};
+use archaic_recipes_core::{CheckError, NodeKind, Recipe, RunParams, check};
 use archaic_recipes_run::{
     JsonlSink, OutputWriter, PageInput, ServiceMap, StatsSink, UsageEvent, UsageSink, Value,
     run_with_timeout,
@@ -73,6 +73,17 @@ enum Cmd {
     },
 }
 
+/// A check error for the recipe's author.
+fn say(e: &CheckError) -> String {
+    match e {
+        CheckError::Many { node, port, why } => format!("`{node}.{port}`: {why}"),
+        CheckError::BadParams { node, path, why } => {
+            format!("node `{node}`, params at `{path}`: {why}")
+        }
+        e => format!("{e:?}"),
+    }
+}
+
 fn load(
     set: &dyn TransformSet,
     recipe: &Path,
@@ -85,12 +96,8 @@ fn load(
     let r = r
         .resolve(&RunParams::from_pairs(&r, params).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    let plan = check(&r, &archaic_recipes_run::catalogue(set)).map_err(|errs| {
-        errs.iter()
-            .map(|e| format!("{e:?}"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
+    let plan = check(&r, &archaic_recipes_run::catalogue(set))
+        .map_err(|errs| errs.iter().map(say).collect::<Vec<_>>().join("\n"))?;
     let map = ServiceMap::from_yaml(&read(services)?)?;
     let missing: Vec<_> = r
         .nodes
@@ -107,13 +114,13 @@ fn load(
         return Err(missing.join("\n"));
     }
     // besides `alto` and `source`, an output must have a JSON form: it is written beside the ALTO (see `Writer`)
-    use archaic_recipes_core::PortType::{Json, Layout, PeroResult};
+    use archaic_recipes_core::PortType::{Files, Json, Layout, PeroResult, Tsdo};
     for o in &r.outputs {
-        if !["alto", "source"].contains(&o.name.as_str())
-            && ![Json, Layout, PeroResult].contains(&o.ty)
+        if ![Json, Layout, PeroResult].contains(&o.ty)
+            && (!["alto", "source"].contains(&o.name.as_str()) || [Tsdo, Files].contains(&o.ty))
         {
             return Err(format!(
-                "recipe output `{}`: besides alto and source, this CLI writes json, layout and pero_result outputs only",
+                "recipe output `{}`: this CLI writes json, layout and pero_result outputs only, besides an ALTO named `alto` and a `source`",
                 o.name
             ));
         }
@@ -898,6 +905,39 @@ mod tests {
         std::fs::write(d.join("img.yaml"), img).unwrap();
         let e = load(&set, &d.join("img.yaml"), &d.join("services.yaml"), &[]).unwrap_err();
         assert!(e.contains("`page`"), "{e}");
+        // nor does the name `alto` let a page document through: it would be written nowhere and the page count as done
+        let doc = RECIPE
+            .replace(
+                "type: image}\noutputs:",
+                "type: image}\n  - {name: doc, type: tsdo}\noutputs:",
+            )
+            .replace(
+                "type: alto, wire: merge.alto",
+                "type: tsdo, wire: input.doc",
+            );
+        std::fs::write(d.join("doc.yaml"), doc).unwrap();
+        let e = load(&set, &d.join("doc.yaml"), &d.join("services.yaml"), &[]).unwrap_err();
+        assert!(e.contains("`alto`") && !e.contains("besides alto"), "{e}");
+    }
+
+    #[test]
+    fn a_check_error_about_many_or_params_reads_as_a_sentence() {
+        let many = CheckError::Many {
+            node: "a".into(),
+            port: "tiles".into(),
+            why: "why",
+        };
+        assert_eq!(say(&many), "`a.tiles`: why");
+        let params = CheckError::BadParams {
+            node: "a".into(),
+            path: "/pad".into(),
+            why: "\"3\" is not of type \"integer\"".into(),
+        };
+        assert_eq!(
+            say(&params),
+            "node `a`, params at `/pad`: \"3\" is not of type \"integer\""
+        );
+        assert_eq!(say(&CheckError::Cycle), "Cycle");
     }
 
     #[test]
