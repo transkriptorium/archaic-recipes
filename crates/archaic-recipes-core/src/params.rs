@@ -318,6 +318,17 @@ impl Node {
     }
 }
 
+impl crate::recipe::ServiceModel {
+    /// Whether the service runs this model with these values (`Recipe::values`).
+    pub fn active(&self, values: &BTreeMap<String, Value>) -> Result<bool, ParamError> {
+        holds(
+            &self.when,
+            self.model.as_deref().unwrap_or("service_models"),
+            values,
+        )
+    }
+}
+
 impl ParamDecl {
     /// Whether the parameter counts in a run with these values (`Recipe::values`). As with `Node::active`, `resolve` can still refuse the values.
     pub fn active(&self, values: &BTreeMap<String, Value>) -> Result<bool, ParamError> {

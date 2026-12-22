@@ -246,7 +246,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         if model.is_some_and(|m| !r.models.contains_key(m)) {
             errs.push(CheckError::UndeclaredModel(n.id.clone()));
         }
-        for s in n.uses.iter().filter(|s| !cat.contracts.contains_key(*s)) {
+        // `layout` is no contract: a transform that calls it has its client from the engine, and names it for whoever reads the recipe
+        for s in n
+            .uses
+            .iter()
+            .filter(|s| !cat.contracts.contains_key(*s) && *s != "layout")
+        {
             errs.push(CheckError::UnknownUses {
                 node: n.id.clone(),
                 service: s.clone(),

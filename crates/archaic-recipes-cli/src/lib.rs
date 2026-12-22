@@ -273,6 +273,7 @@ fn block_recipe(
         outputs.push(PortDecl {
             name: name.into(),
             ty,
+            title: None,
             wire: Some(Wire {
                 from: format!("{node}.{port}"),
             }),
@@ -281,6 +282,7 @@ fn block_recipe(
     let input = |(port, &ty): (&String, &PortType)| PortDecl {
         name: port.clone(),
         ty,
+        title: None,
         wire: None,
     };
     let wire = |port: &String| {
@@ -296,6 +298,8 @@ fn block_recipe(
         version: 1,
         title: None,
         doc: None,
+        service_models: BTreeMap::new(),
+        types: BTreeMap::new(),
         stages: vec![],
         standalone: true,
         meter: MeterUnit::Page,

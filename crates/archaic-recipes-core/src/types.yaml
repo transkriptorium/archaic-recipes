@@ -1,0 +1,62 @@
+# What travels between the steps, in words: one entry per port type. `name` is the field's name in the data. The fields are those of the code:
+# LayoutRegion (layout.rs), PeroPage (archaic-recipes-run, pero.rs), Pool and RegionInfo (pool.rs). A recipe can say more of a type under its own `types:`.
+image:
+  title: {en: "page image", es: "imagen de la página"}
+  doc: {en: "The picture of one page, or a picture made from it, as a file.", es: "La imagen de una página, o una imagen hecha a partir de ella, como archivo."}
+  format: {en: "JPEG or PNG", es: "JPEG o PNG"}
+  many: {en: "One per page", es: "Una por página"}
+layout:
+  title: {en: "blocks", es: "bloques"}
+  doc: {en: "The blocks found on the page, such as columns of text, headings, tables and pictures.", es: "Los bloques encontrados en la página, como columnas de texto, títulos, tablas e imágenes."}
+  format: {en: "JSON", es: "JSON"}
+  many: {en: "A list, one item per block", es: "Una lista, un elemento por bloque"}
+  fields:
+    - {name: label, doc: {en: "What kind of block it is", es: "Qué tipo de bloque es"}}
+    - {name: score, doc: {en: "How sure the detector is, from 0 to 1", es: "Lo seguro que está el detector, de 0 a 1"}}
+    - {name: bbox, doc: {en: "The box: left, top, right and bottom, in pixels", es: "La caja: izquierda, arriba, derecha y abajo, en píxeles"}}
+pero_result:
+  title: {en: "OCR result", es: "resultado del OCR"}
+  doc: {en: "What the OCR reader found on the page: its blocks, and in each its lines and words.", es: "Lo que el lector OCR encontró en la página: sus bloques y, en cada uno, sus líneas y palabras."}
+  format: {en: "JSON", es: "JSON"}
+  many: {en: "One per page, with a list of blocks and their lines", es: "Uno por página, con una lista de bloques y sus líneas"}
+  fields:
+    - {name: id, doc: {en: "The line's name on the page", es: "El nombre de la línea en la página"}}
+    - {name: polygon, doc: {en: "The outline of the line", es: "El contorno de la línea"}}
+    - {name: baseline, doc: {en: "The line the letters stand on", es: "La línea sobre la que se apoyan las letras"}}
+    - {name: text, doc: {en: "What was read", es: "Lo que se leyó"}}
+    - {name: conf, doc: {en: "How sure the reader is of the line, from 0 to 1", es: "Lo seguro que está el lector de la línea, de 0 a 1"}}
+    - {name: words, doc: {en: "Its words, each with box, confidence and other readings", es: "Sus palabras, cada una con caja, confianza y otras lecturas"}}
+    - {name: logits, doc: {en: "The chance of each letter at each point of the line, when a step asks for it", es: "La probabilidad de cada letra en cada punto de la línea, cuando un paso la pide"}}
+alto: &page
+  title: {en: "page", es: "página"}
+  doc: {en: "The whole page as one document: blocks, lines and words with their text and position.", es: "La página entera como un documento: bloques, líneas y palabras con su texto y su posición."}
+  format: {en: "ALTO, an XML standard of libraries", es: "ALTO, un estándar XML de las bibliotecas"}
+  many: {en: "One per page", es: "Uno por página"}
+doc: *page
+tsdo:
+  title: {en: "page", es: "página"}
+  doc: {en: "The whole page as one document, in the program's own format.", es: "La página entera como un documento, en el formato propio del programa."}
+  many: {en: "One per page", es: "Uno por página"}
+pool:
+  title: {en: "lines", es: "líneas"}
+  doc: {en: "The page taken apart into its lines, so that many can be worked on at once. The page's blocks and tables come with them.", es: "La página separada en sus líneas, para trabajar en muchas a la vez. Los bloques y las tablas de la página van con ellas."}
+  format: {en: "Kept in memory, never a file", es: "Se guarda en memoria, nunca es un archivo"}
+  many: {en: "A list, one item per line, in reading order", es: "Una lista, un elemento por línea, en orden de lectura"}
+  fields:
+    - {name: id, doc: {en: "The line's name on the page", es: "El nombre de la línea en la página"}}
+    - {name: score, doc: {en: "How sure the reading is, from 0 to 1", es: "Lo segura que es la lectura, de 0 a 1"}}
+    - {name: region, doc: {en: "The block it belongs to", es: "El bloque al que pertenece"}}
+    - {name: notes, doc: {en: "What a step kept with the line for a later one", es: "Lo que un paso guardó con la línea para otro posterior"}}
+text:
+  title: {en: "text", es: "texto"}
+  doc: {en: "Plain text.", es: "Texto sin formato."}
+  many: {en: "One per page", es: "Uno por página"}
+json:
+  title: {en: "data", es: "datos"}
+  doc: {en: "A list or table for a program to read. What is in it depends on the step that makes it.", es: "Una lista o tabla para que la lea un programa. Lo que contiene depende del paso que la hace."}
+  format: {en: "JSON", es: "JSON"}
+  many: {en: "One per page", es: "Uno por página"}
+files:
+  title: {en: "files", es: "archivos"}
+  doc: {en: "The files a step makes of one page, and their list.", es: "Los archivos que un paso hace de una página, y su lista."}
+  many: {en: "Several per page", es: "Varios por página"}
