@@ -145,6 +145,7 @@ dependencies = [
  "clap",
  "flate2",
  "futures",
+ "icu_normalizer",
  "image",
  "opendal",
  "parquet",

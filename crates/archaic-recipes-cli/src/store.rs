@@ -177,7 +177,7 @@ pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<(
 }
 
 /// File names directly under the root.
-async fn names(op: &Operator) -> Result<Vec<String>, String> {
+pub async fn names(op: &Operator) -> Result<Vec<String>, String> {
     let entries = op.list("/").await.map_err(err)?;
     Ok(entries
         .into_iter()
@@ -193,13 +193,24 @@ pub fn is_image(name: &str) -> bool {
 
 /// Image names, sorted.
 pub async fn images(op: &Operator) -> Result<Vec<String>, String> {
-    let mut v: Vec<String> = names(op)
-        .await?
-        .into_iter()
-        .filter(|n| is_image(n))
-        .collect();
+    let mut v = names(op).await?;
+    v.retain(|n| is_image(n));
     v.sort();
     Ok(v)
+}
+
+/// The path of `place` as seen from `out`: empty when they are one folder or prefix, `sub/` when it lies in it, None when it lies elsewhere. The store
+/// resolves links and `..` in a local root.
+pub fn inside(out: &Operator, place: &Operator) -> Option<String> {
+    let (out, place) = (out.info(), place.info());
+    let root = |r: String| format!("{}/", r.trim_end_matches('/'));
+    ((out.scheme(), out.name()) == (place.scheme(), place.name()))
+        .then(|| {
+            root(place.root())
+                .strip_prefix(&root(out.root()))
+                .map(String::from)
+        })
+        .flatten()
 }
 
 fn stems(names: &[String], suffix: &str) -> BTreeSet<String> {
