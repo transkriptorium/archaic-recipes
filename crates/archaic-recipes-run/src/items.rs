@@ -5,8 +5,9 @@ use serde_json::{Map, Value as Json, json};
 /// One thing a step will make of the page. Two items may share an id, so an item is known by its place in the list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
+    /// Names its file. It is not in the row: put it in `fields` if the list should have it.
     pub id: String,
-    /// What its row in the list says besides how it ended.
+    /// What its row in the list says besides how it ended. `order`, `status` and `error` are the engine's: a field of that name is dropped.
     pub fields: Map<String, Json>,
 }
 
@@ -27,7 +28,7 @@ pub struct Needs {
 /// How an item ended.
 #[derive(Debug, Clone, PartialEq)]
 pub enum End {
-    /// Made; the fields its row gets.
+    /// Made; the fields its row gets, over the item's own (see `Item::fields` for the reserved names).
     Done(Map<String, Json>),
     LeftOut,
     Failed(String),
@@ -54,24 +55,31 @@ impl Ledger {
         self.0.iter().filter(|(_, e)| e.is_none()).count()
     }
 
-    /// One row per item in list order: `order`, the item's fields, `status`, then what `End::Done` brought or the `error`. An open item has no `status`.
+    /// One row per item in list order: the item's fields, what `End::Done` brought, and the engine's own `order` (from 0), `status` (`done`, `left_out` or
+    /// `failed`; none while the item is open) and, when it failed, `error`.
     pub fn rows(&self) -> Vec<Json> {
         self.0
             .iter()
             .enumerate()
             .map(|(order, (fields, end))| {
-                let mut row = Map::from_iter([("order".to_string(), json!(order))]);
-                row.extend(fields.clone());
-                let (status, more) = match end {
+                let mut row = fields.clone();
+                if let Some(End::Done(more)) = end {
+                    row.extend(more.clone());
+                }
+                // last, so a host's column never changes an item's place or state
+                row.insert("order".into(), json!(order));
+                row.remove("status");
+                row.remove("error");
+                let status = match end {
                     None => return Json::Object(row),
-                    Some(End::Done(more)) => ("done", more.clone()),
-                    Some(End::LeftOut) => ("left_out", Map::new()),
+                    Some(End::Done(_)) => "done",
+                    Some(End::LeftOut) => "left_out",
                     Some(End::Failed(e)) => {
-                        ("failed", Map::from_iter([("error".to_string(), json!(e))]))
+                        row.insert("error".into(), json!(e));
+                        "failed"
                     }
                 };
                 row.insert("status".into(), json!(status));
-                row.extend(more);
                 Json::Object(row)
             })
             .collect()
@@ -124,6 +132,28 @@ mod tests {
                 json!({"order": 0, "tile": "a", "x": 0, "status": "done", "file": "p/a.png"}),
                 json!({"order": 1, "tile": "b", "x": 1, "status": "left_out"}),
                 json!({"order": 2, "tile": "c", "x": 2, "status": "failed", "error": "too big"}),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_items_own_fields_never_change_its_place_or_state() {
+        let own = json!({"order": 9, "status": "mine", "error": "mine", "x": 1});
+        let item = Item {
+            id: "a".into(),
+            fields: map(own.clone()),
+        };
+        let mut l = Ledger::new(&[item.clone(), item.clone(), item]);
+        assert_eq!(l.rows()[1], json!({"order": 1, "x": 1}));
+        l.tick(0, End::Done(map(own)));
+        l.tick(1, End::LeftOut);
+        l.tick(2, End::Failed("too big".into()));
+        assert_eq!(
+            l.rows(),
+            [
+                json!({"order": 0, "x": 1, "status": "done"}),
+                json!({"order": 1, "x": 1, "status": "left_out"}),
+                json!({"order": 2, "x": 1, "status": "failed", "error": "too big"}),
             ]
         );
     }

@@ -72,7 +72,8 @@ impl TsdoDoc {
         }
     }
 
-    /// The page, parsed by `read` (file name, bytes) on first use and shared after, as `AltoText` does.
+    /// The page, parsed by `read` (file name, bytes) on first use and shared after, as `AltoText` does. Two first
+    /// uses at once both parse it and keep one result, so its memory may be used twice for a moment.
     pub fn page(
         &self,
         read: impl FnOnce(&str, &[u8]) -> Result<Arc<dyn AnyTsdo>, String>,

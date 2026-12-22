@@ -45,7 +45,7 @@ pub enum CheckError {
         node: String,
         why: &'static str,
     },
-    /// A contract service the transform set declares wrongly: `field` is `name` or `inputs`.
+    /// A contract service the transform set declares wrongly: `field` is `name`, `inputs` or `outputs`.
     BadContract {
         service: String,
         field: &'static str,
@@ -65,7 +65,8 @@ pub enum CheckError {
     },
 }
 
-const ONLY_FILES: &str = "only a `files` output takes many yet";
+const ONLY_FILES: &str =
+    "this wire or port carries many values; only a recipe output of type `files` takes them yet";
 
 /// What is wrong with a contract declaration, as (field, why).
 fn contract_problem(
@@ -76,6 +77,12 @@ fn contract_problem(
     let images = k.inputs.values().filter(|t| **t == PortType::Image).count();
     if name == "layout" || name == "pero" {
         return Some(("name", "layout and pero are the engine's own services"));
+    }
+    if k.outputs
+        .values()
+        .any(|t| matches!(t, PortType::Tsdo | PortType::Files))
+    {
+        return Some(("outputs", "a service returns no tsdo and no files"));
     }
     match k.request {
         Request::Image if images != 1 || k.inputs.len() != 1 => {
@@ -122,6 +129,15 @@ fn is_many(cat: &Catalogue, n: &Node, port: &str) -> bool {
     matches!(&n.kind, NodeKind::Transform { name } if cat.many.get(name).is_some_and(|p| p.contains(port)))
 }
 
+/// Whether a node or a recipe output reads this wire.
+fn is_read(r: &Recipe, wire: &str) -> bool {
+    r.nodes
+        .iter()
+        .flat_map(|n| n.inputs.values())
+        .chain(r.outputs.iter().filter_map(|o| o.wire.as_ref()))
+        .any(|w| w.from == wire)
+}
+
 /// Whether what a wire points at is many values.
 fn carries_many(r: &Recipe, cat: &Catalogue, wire: &str) -> bool {
     wire.split_once('.')
@@ -143,9 +159,14 @@ fn params_problem(n: &Node, cat: &Catalogue) -> Option<CheckError> {
     }
     // the engine's own param: it takes `priority` out before a model transform reads the rest
     if cat.model_transforms.contains(name)
-        && let Some(m) = params.as_object_mut()
+        && let Some(p) = params.as_object_mut().and_then(|m| m.remove("priority"))
+        && p.as_i64().is_none()
     {
-        m.remove("priority");
+        return Some(CheckError::BadParams {
+            node: n.id.clone(),
+            path: "/priority".into(),
+            why: format!("{p} is not a whole number"),
+        });
     }
     let (path, why) = crate::params::schema_error(schema, &params)?;
     Some(CheckError::BadParams {
@@ -258,6 +279,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
             }
             if std::mem::replace(&mut one_to_many, true) {
                 errs.push(many(port, "a recipe has at most one one-to-many step"));
+            } else if !is_read(r, &format!("{}.{port}", n.id)) {
+                // a reader other than a `files` output is refused where it reads
+                errs.push(many(
+                    port,
+                    "no output lists what this step makes: add `{name: <name>, type: files, wire: <node>.<port>}` to the recipe's `outputs`",
+                ));
             }
         }
         let per_unit = |why| CheckError::PerUnit {

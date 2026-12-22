@@ -634,7 +634,7 @@ fn a_files_output_needs_many_images() {
 
 #[test]
 fn a_many_wire_goes_nowhere_but_a_files_output() {
-    let why = "only a `files` output takes many yet";
+    let why = "this wire or port carries many values; only a recipe output of type `files` takes them yet";
     let see = "  - {id: s, name: see, inputs: {image: a.tiles}, outputs: {o: image}}\n";
     assert_eq!(
         many_check(TILES, &format!("{CUT}{see}")).unwrap_err(),
@@ -687,6 +687,24 @@ fn a_one_to_many_step_has_one_output_reads_recipe_inputs_and_is_alone() {
 }
 
 #[test]
+fn a_one_to_many_step_must_feed_a_files_output() {
+    let unread = |r: Result<Plan, Vec<CheckError>>| match r.unwrap_err().as_slice() {
+        [CheckError::Many { node, port, why }] => {
+            assert_eq!((node.as_str(), port.as_str()), ("a", "tiles"));
+            assert!(why.contains("type: files, wire: <node>.<port>"), "{why}");
+        }
+        e => panic!("{e:?}"),
+    };
+    unread(many_check("", CUT));
+    // another output does not read it
+    let see = "  - {id: s, name: see, inputs: {image: input.image}, outputs: {o: image}}\n";
+    unread(many_check(
+        "{name: one, type: image, wire: s.o}",
+        &format!("{CUT}{see}"),
+    ));
+}
+
+#[test]
 fn files_is_a_type_of_recipe_outputs_only() {
     let unknown = |node: &str, port: &str| CheckError::UnknownPort {
         node: node.into(),
@@ -731,7 +749,7 @@ fn params_are_checked_against_the_transforms_options() {
     let mut c = many_cat();
     c.options.get_mut("cut").unwrap()["required"] = serde_json::json!(["pad"]);
     let r = Recipe::from_yaml(&format!(
-        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\nnodes:\n{CUT}"
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\noutputs: [{TILES}]\nnodes:\n{CUT}"
     ))
     .unwrap();
     let e = check(&r, &c).unwrap_err();
@@ -745,11 +763,35 @@ fn params_are_checked_against_the_transforms_options() {
 fn the_engines_own_priority_is_not_an_option_of_a_model_transform() {
     let mut c = many_cat();
     let r = Recipe::from_yaml(&format!(
-        "name: t\nversion: 1\nmeter: page\nmodels: {{vllm: {{model: org/m}}}}\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\nnodes:\n{}",
+        "name: t\nversion: 1\nmeter: page\nmodels: {{vllm: {{model: org/m}}}}\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\noutputs: [{TILES}]\nnodes:\n{}",
         CUT.replace("id: a,", "id: a, params: {priority: 2},")
     ))
     .unwrap();
     assert!(check(&r, &c).is_err());
     c.model_transforms.insert("cut".into());
     assert!(check(&r, &c).is_ok());
+    // but it must be a whole number, as the run reads it
+    let mut r = r;
+    r.nodes[0].params = serde_json::json!({"priority": "high"});
+    let e = check(&r, &c).unwrap_err();
+    assert!(
+        matches!(&e[..], [CheckError::BadParams { path, .. }] if path == "/priority"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn a_contract_service_returns_no_tsdo_and_no_files() {
+    for ty in ["tsdo", "files"] {
+        let mut c = cat();
+        let k =
+            format!("{{path: /p, request: image, inputs: {{image: image}}, outputs: {{o: {ty}}}}}");
+        c.contracts
+            .insert("seg".into(), serde_yaml::from_str(&k).unwrap());
+        let e = check(&Recipe::from_yaml(OK).unwrap(), &c).unwrap_err();
+        assert!(
+            matches!(&e[..], [CheckError::BadContract { service, field: "outputs", .. }] if service == "seg"),
+            "{e:?}"
+        );
+    }
 }
