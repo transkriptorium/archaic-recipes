@@ -157,8 +157,8 @@ struct Writer {
     /// output name -> wire
     wires: BTreeMap<String, String>,
     truncated: Mutex<Vec<String>>,
-    /// Keys of files that were there before and may be the user's: not overwritten, and not removed when a page fails.
-    keep: std::sync::OnceLock<HashSet<String>>,
+    /// What this run wrote for the pages in flight, in order: all that a failed page takes back.
+    wrote: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl OutputWriter for Writer {
@@ -171,10 +171,9 @@ impl OutputWriter for Writer {
             let r = self.write_all(pid, outputs).await;
             if r.is_err() {
                 // extras written before a failed ALTO must not look like a page's results
-                if let Err(e) = self.clear(pid).await {
-                    eprintln!("{pid}: {e}");
-                }
+                self.take_back(pid).await;
             }
+            self.wrote.lock().unwrap().remove(pid);
             r
         })
     }
@@ -203,31 +202,39 @@ impl Writer {
             .collect()
     }
 
-    fn keeps(&self, name: &str) -> bool {
-        self.keep
-            .get()
-            .is_some_and(|k| k.contains(&pairs::same_file_key(name)))
-    }
-
-    /// Writes one of the page's outputs.
-    async fn output(&self, name: &str, body: Vec<u8>) -> std::io::Result<()> {
-        if self.keeps(name) {
-            let old = self.out.read(name).await.map(|b| b.to_vec());
-            return if old.is_ok_and(|b| b == body) {
-                Ok(())
-            } else {
-                Err(std::io::Error::other(format!(
+    /// Writes one of the page's outputs where nothing is. The same bytes are left as they are; anything else may be the user's, stays, and is an error.
+    async fn output(&self, pid: &str, name: &str, body: Vec<u8>) -> std::io::Result<()> {
+        match self.out.read(name).await {
+            Ok(old) if old.to_vec() == body => return Ok(()),
+            Ok(_) => {
+                return Err(std::io::Error::other(format!(
                     "{name} is already there with other content and may not be a result: --force replaces it"
-                )))
-            };
+                )));
+            }
+            Err(e) if e.kind() == opendal::ErrorKind::NotFound => {}
+            Err(e) => return Err(std::io::Error::other(format!("{name}: {}", store::err(e)))),
         }
+        // before the write: one that reports an error may have landed
+        let note = |mut all: std::sync::MutexGuard<HashMap<String, Vec<String>>>| {
+            all.entry(pid.into()).or_default().push(name.into())
+        };
+        note(self.wrote.lock().unwrap());
         put(&self.out, name, body).await
     }
 
-    /// Drops those files, so a page that fails leaves nothing
-    /// stale: before `--force` reprocesses it, and after a failed write.
+    /// Deletes what this run wrote for a page, the last first.
+    async fn take_back(&self, pid: &str) {
+        let wrote = self.wrote.lock().unwrap().remove(pid).unwrap_or_default();
+        for n in wrote.iter().rev() {
+            if let Err(e) = self.out.delete(n).await {
+                eprintln!("{pid}: {n} could not be removed: {}", store::err(e));
+            }
+        }
+    }
+
+    /// Drops a page's old outputs before `--force` reprocesses it, so that a page that now fails leaves nothing stale.
     async fn clear(&self, pid: &str) -> Result<(), String> {
-        for n in self.names(pid).into_iter().filter(|n| !self.keeps(n)) {
+        for n in self.names(pid) {
             self.out.delete(&n).await.map_err(store::err)?;
         }
         Ok(())
@@ -251,11 +258,11 @@ impl Writer {
                     ),
                     j => ("json", j.to_string()),
                 };
-                self.output(&format!("{pid}.{name}.{ext}"), body.into_bytes())
+                self.output(pid, &format!("{pid}.{name}.{ext}"), body.into_bytes())
                     .await?;
             }
             if let Some(a) = get("alto").and_then(Value::alto_xml) {
-                self.output(&format!("{pid}.alto.xml"), a.into_bytes())
+                self.output(pid, &format!("{pid}.alto.xml"), a.into_bytes())
                     .await?;
             }
             if let Some(Value::PeroResult(p)) = get("source")
@@ -352,13 +359,13 @@ async fn listed(at: &Place) -> Result<Vec<String>, String> {
     }
 }
 
-/// The run's pages, and every document that was considered. `images` is where the recipe's image comes from, `docs` where its page document does (`plain`
+/// The run's pages. `images` is where the recipe's image comes from, `docs` where its page document does (`plain`
 /// when the user named that place for them), None for an input the recipe lacks.
 async fn find_pages(
     images: Option<&Place>,
     docs: Option<(&Place, bool)>,
     alto: bool,
-) -> Result<(Paired, Vec<String>), String> {
+) -> Result<Paired, String> {
     let mut all = match images {
         None => vec![],
         Some((_, Some(n))) if !store::is_image(n) => {
@@ -370,7 +377,7 @@ async fn find_pages(
     all.sort();
     let mut imgs: Vec<_> = all.iter().filter(|n| store::is_image(n)).cloned().collect();
     let Some((at, plain)) = docs else {
-        return Ok((pairs::images_only(&imgs), vec![]));
+        return Ok(pairs::images_only(&imgs));
     };
     let stem = |n: &str| n.rsplit_once('.').map_or(n, |(s, _)| s).to_string();
     if let Some(n) = &at.1 {
@@ -386,11 +393,10 @@ async fn find_pages(
         };
         if let Some(id) = id {
             let page = (id, imgs.pop(), Some(n.clone()));
-            let paired = Paired {
+            return Ok(Paired {
                 pages: vec![page],
                 ..Default::default()
-            };
-            return Ok((paired, vec![]));
+            });
         }
     }
     // one listing serves a folder with both
@@ -403,7 +409,7 @@ async fn find_pages(
             .is_some_and(|(_, rank)| !alto || rank == pairs::ALTO)
     });
     if images.is_none() {
-        return Ok((pairs::documents_only(&names), names));
+        return Ok(pairs::documents_only(&names));
     }
     let p = match images {
         // the folder's other documents have nothing to do with this page
@@ -429,47 +435,44 @@ async fn find_pages(
             "{what}: looked for <image name without its extension> and one of {suffixes}{more}; --tsdo names another file or folder"
         ));
     }
-    Ok((p, names))
+    Ok(p)
 }
 
 /// Keeps the run's results and its input apart. An image or document of the run whose name is among those the run writes or deletes, for any page, is an
-/// error, before anything is written. Another document with such a name is most likely an earlier run's result: it is no input, and its key is returned, for
-/// the writer not to overwrite it unasked. `at` is where the documents or images lie, as seen from `--out` (see `store::inside`).
+/// error, before anything is written. Another document with such a name is most likely an earlier run's result: it is no input and not reported. `at` is where the documents or images lie, as seen from `--out` (see `store::inside`).
 fn keep_apart(
     found: &mut Paired,
-    docs: &[String],
     w: &Writer,
     images_at: Option<String>,
     docs_at: Option<String>,
-) -> Result<HashSet<String>, String> {
+) -> Result<(), String> {
     if images_at.is_none() && docs_at.is_none() {
-        return Ok(HashSet::new());
+        return Ok(());
     }
     let written = w.all_names(found.pages.iter().map(|p| p.0.as_str()));
     let hit = |at: &Option<String>, n: &str| {
         let key = pairs::same_file_key(&format!("{}{n}", at.as_ref()?));
-        Some((written.get(&key)?, key))
+        written.get(&key)
     };
-    let mut used = HashSet::new();
     for (_, image, doc) in &found.pages {
         for (at, n) in [(&images_at, image), (&docs_at, doc)] {
             let Some(n) = n else { continue };
-            if let Some((own, _)) = hit(at, n) {
+            if let Some(own) = hit(at, n) {
                 return Err(format!(
                     "{n} is an input of this run, and the run would write {own} over it: choose another --out"
                 ));
             }
-            used.insert(n.as_str());
         }
     }
-    let mut results = HashSet::new();
-    for n in docs.iter().filter(|n| !used.contains(n.as_str())) {
-        if let Some((_, key)) = hit(&docs_at, n) {
-            found.unpaired.retain(|u| u != n);
-            results.insert(key);
-        }
-    }
-    Ok(results)
+    found
+        .unpaired
+        .retain(|u| store::is_image(u) || hit(&docs_at, u).is_none());
+    Ok(())
+}
+
+/// Whether a `summary.json` is one of ours.
+fn is_summary(b: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(b).is_ok_and(|s| s.get("pages_ok").is_some())
 }
 
 /// What a person should see before the pages run: one pair as an example, for the names are all that was compared, then what is ignored or not run. Of
@@ -673,8 +676,17 @@ async fn run_cmd(
             .filter_map(|o| Some((o.name.clone(), o.wire.as_ref()?.from.clone())))
             .collect(),
         truncated: Mutex::default(),
-        keep: Default::default(),
+        wrote: Mutex::default(),
     });
+    // the one name every run writes: a file of the user's stays, unless `--force`
+    match out.read("summary.json").await {
+        _ if force => {}
+        Ok(b) if !is_summary(&b.to_vec()) => {
+            return Err("summary.json in --out is not from a run: choose another --out, or --force replaces it".into());
+        }
+        Err(e) if e.kind() != opendal::ErrorKind::NotFound => return Err(store::err(e)),
+        _ => {}
+    }
     let skipped = Skipped::default();
     // without an output `alto`, an ALTO in `--out` is not this recipe's result
     let done = if force || !w.wires.contains_key("alto") {
@@ -708,14 +720,24 @@ async fn run_cmd(
                     ));
                 }
             }
-            let (mut found, seen) = find_pages(images, docs, alto).await?;
+            let mut found = find_pages(images, docs, alto).await?;
             let images_at = images.and_then(|i| store::inside(&out, &i.0));
-            let results = keep_apart(&mut found, &seen, &w, images_at, docs_at)?;
-            if !force {
-                let _ = w.keep.set(results);
-            }
-            for l in notes(&found) {
+            keep_apart(&mut found, &w, images_at, docs_at)?;
+            // two files named one by one are a pair because the user says so
+            let named = at.1.is_some() && tsdo.as_ref().is_some_and(|t| t.1.is_some());
+            for l in notes(&found).into_iter().skip(usize::from(named)) {
                 eprintln!("{l}");
+            }
+            if force {
+                let own = w.all_names(found.pages.iter().map(|p| p.0.as_str()));
+                let mut old = store::names(&out).await?;
+                old.retain(|n| n != "summary.json" && own.contains_key(&pairs::same_file_key(n)));
+                if let Some(n) = old.first() {
+                    eprintln!(
+                        "--force replaces {} files in --out, for example {n}",
+                        old.len()
+                    );
+                }
             }
             unpaired = found.unpaired;
             // pages with an ALTO already are not read
@@ -777,23 +799,23 @@ async fn run_cmd(
         doc_input.as_ref().is_some_and(|d| d.ty == PortType::Tsdo),
     );
     let failed = unread.clone();
+    let refused = Failed::default();
+    let no_room = refused.clone();
     let feed = pages.filter_map(move |PageFiles { id, image, partner }| {
         let (w2, d2, failed) = (w2.clone(), d2.clone(), failed.clone());
+        let refused = no_room.clone();
         let (image_name, doc_name) = (image_name.clone(), doc_name.clone());
         async move {
             if writes_alto
                 && let Some((pw, ph)) = image.as_ref().and_then(|b| size_of(b))
                 && pw.min(ph) < MIN_PAGE_SIDE
             {
-                let wrote = put(
-                    &w2.out,
-                    &format!("{id}.alto.xml"),
-                    empty_alto(&id, pw, ph).into(),
-                )
-                .await;
-                if let Err(e) = wrote {
-                    eprintln!("{id}: {e}");
+                let alto = empty_alto(&id, pw, ph).into();
+                if let Err(e) = w2.output(&id, &format!("{id}.alto.xml"), alto).await {
+                    refused.lock().unwrap().push((id, e.to_string()));
+                    return None;
                 }
+                w2.wrote.lock().unwrap().remove(&id);
                 d2.lock().unwrap().push(id);
                 return None;
             }
@@ -840,6 +862,7 @@ async fn run_cmd(
         std::time::Duration::from_secs(timeout_secs),
     )
     .await;
+    s.pages_failed.append(&mut refused.lock().unwrap());
     // an image that cannot be read alone is skipped, as ever; half a pair is a failed page
     if doc_input.is_some() {
         s.pages_failed.append(&mut unread.lock().unwrap());
@@ -1358,6 +1381,7 @@ mod tests {
                 ("test.image".into(), sig(&[image])),
                 ("test.raw".into(), json(&[image, page])),
                 ("test.rawdoc".into(), json(&[page])),
+                ("test.rawimage".into(), json(&[image])),
                 (
                     "test.rawalto".into(),
                     json(&[image, ("page", PortType::Alto)]),
@@ -1789,6 +1813,120 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// One page or a folder, for each kind of input: a file that is there and is no input is not overwritten without `--force`, nor taken away when the page
+    /// fails. With `--force` it is replaced, an input never.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_that_is_there_is_not_overwritten_unasked() {
+        let alto = "{name: doc, type: alto}";
+        let image = raw()
+            .replace("test.raw", "test.rawimage")
+            .replace(&format!(", {DOC}"), "")
+            .replace(", page: input.doc", "");
+        let doc = raw()
+            .replace("test.raw", "test.rawdoc")
+            .replace(&format!("{IMAGE}, "), "")
+            .replace("image: input.scan, ", "");
+        let of_alto = raw().replace(DOC, alto).replace("test.raw", "test.rawalto");
+        let one = |n: &'static str| Some(Some(n));
+        // recipe, --input, --tsdo
+        let forms = [
+            (raw(), Some("a.jpg"), one("a.json")),
+            (raw(), None, one("a.json")),
+            (raw(), Some("a.jpg"), Some(None)),
+            (raw(), Some("a.jpg"), None),
+            (of_alto, Some("a.jpg"), one("a.alto.xml")),
+            (doc, Some("a.json"), None),
+            (image.clone(), Some("a.jpg"), None),
+            (image, None, None),
+        ];
+        for (i, (recipe, input, tsdo)) in forms.into_iter().enumerate() {
+            let (dir, at, out) = shared(
+                "there",
+                &["a.jpg", "a.json", "a.tsdo.json", "a.alto.xml", "a.raw.json"],
+            );
+            let docs = || tsdo.map(&at);
+            let (ok, s) = join(&recipe, at(input), docs(), &out, None, false)
+                .await
+                .unwrap();
+            assert!(
+                !ok && s["pages_failed"].as_array().unwrap().len() == 1,
+                "{i}: {s}"
+            );
+            let e = s["pages_failed"][0]["error"].as_str().unwrap();
+            assert!(
+                e.contains("a.raw.json") && e.contains("--force"),
+                "{i}: {e}"
+            );
+            assert_eq!(text(&out, "a.raw.json").await, "mine a.raw.json", "{i}");
+            assert!(
+                join(&recipe, at(input), docs(), &out, None, true)
+                    .await
+                    .unwrap()
+                    .0,
+                "{i}"
+            );
+            assert_ne!(text(&out, "a.raw.json").await, "mine a.raw.json", "{i}");
+            for n in ["a.json", "a.tsdo.json", "a.alto.xml"] {
+                assert_eq!(text(&out, n).await, format!("mine {n}"), "{i}");
+            }
+            // our own result is no obstacle
+            assert!(
+                join(&recipe, at(input), docs(), &out, None, false)
+                    .await
+                    .unwrap()
+                    .0,
+                "{i}"
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        // the named document itself is what would be overwritten
+        let (dir, at, out) = shared("there2", &["a.jpg", "a.raw.json"]);
+        for force in [false, true] {
+            let e = join(
+                &raw(),
+                at(Some("a.jpg")),
+                Some(at(Some("a.raw.json"))),
+                &out,
+                None,
+                force,
+            )
+            .await;
+            assert!(e.unwrap_err().contains("--out"));
+            assert_eq!(text(&out, "a.raw.json").await, "mine a.raw.json");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        // a folder of its own, and a summary that is not ours
+        let out = mem();
+        out.write("summary.json", "{\"mine\": 1}").await.unwrap();
+        let input = || async { folder(&["a.jpg", "a.tsdo.json"]).await.into_place() };
+        let e = join(&raw(), input().await, None, &out, None, false)
+            .await
+            .unwrap_err();
+        assert!(e.contains("summary.json"), "{e}");
+        assert_eq!(text(&out, "summary.json").await, "{\"mine\": 1}");
+        assert!(
+            join(&raw(), input().await, None, &out, None, true)
+                .await
+                .unwrap()
+                .0
+        );
+        assert!(
+            join(&raw(), input().await, None, &out, None, false)
+                .await
+                .unwrap()
+                .0
+        );
+        // the same name in capitals is another file here
+        let out = mem();
+        out.write("a.RAW.json", "mine").await.unwrap();
+        assert!(
+            join(&raw(), input().await, None, &out, None, false)
+                .await
+                .unwrap()
+                .0
+        );
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_run_that_did_nothing_is_no_success() {
         // the ALTO is the input, not a result
@@ -2083,7 +2221,7 @@ mod tests {
         );
         let pages = async |only: Option<&str>| {
             let at = (op.clone(), only.map(String::from));
-            find_pages(Some(&at), None, false).await.map(|f| f.0)
+            find_pages(Some(&at), None, false).await
         };
         let found = pages(None).await.unwrap();
         let ids: Vec<_> = found.pages.iter().map(|p| p.0.as_str()).collect();
