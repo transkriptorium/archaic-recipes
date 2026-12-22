@@ -261,11 +261,12 @@ async fn files_go_to_sftp_and_back() {
     common::files_on_a_store(&op, &at("in"), &at("out"), &envs).await;
     // the folder goes with the last of its files
     op.delete("out/p1/t2.png").await.unwrap();
-    op.write("out/p1.lines.jsonl/x", "in the way")
-        .await
-        .unwrap();
+    op.write("out/p1.note.txt/x", "in the way").await.unwrap();
     let r = std::env::temp_dir().join(format!("ar-sftp-{base}.yaml"));
-    std::fs::write(&r, common::recipe("{}", "", "")).unwrap();
+    let note = ", {name: note, type: text, wire: n.note}";
+    let node =
+        "  - {id: n, name: test.note, inputs: {image: input.image}, outputs: {note: text}}\n";
+    std::fs::write(&r, common::recipe("{}", note, node)).unwrap();
     let o = common::cli(
         &[
             "run",
@@ -278,6 +279,10 @@ async fn files_go_to_sftp_and_back() {
         &envs,
     );
     assert_eq!(o.status.code(), Some(1));
-    assert!(!op.exists("out/p1/").await.unwrap());
+    assert!(
+        !op.exists("out/p1/").await.unwrap(),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     std::fs::remove_file(&r).unwrap();
 }

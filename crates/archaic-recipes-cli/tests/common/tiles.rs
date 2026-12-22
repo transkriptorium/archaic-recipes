@@ -1,5 +1,5 @@
 //! A toy transform set for the tests of `files`, `text` and `tsdo` outputs.
-//! `test.tiles` cuts an image into tiles 10 pixels wide, so its width gives their number; `fail` lists tiles that fail, `invert` changes every tile's bytes.
+//! `test.tiles` cuts an image into tiles 10 pixels wide, so its width gives their number; `fail` lists tiles that fail, `invert` changes every tile's bytes, `ms` is what a tile takes.
 //! `test.note` gives the image's size as text; `test.doc` passes a page document on.
 use archaic_recipes_core::{PortType, TransformSig, chat::ChatClient};
 use archaic_recipes_run::transform::{Applied, Deps, Ports};
@@ -47,6 +47,8 @@ impl Items for Page {
         if fail.is_some_and(|f| f.contains(&json!(place))) {
             return Err(format!("tile {place} is broken"));
         }
+        let ms = self.params["ms"].as_u64().unwrap_or(0);
+        std::thread::sleep(std::time::Duration::from_millis(ms));
         let (x, h) = (place as u32 * 10, self.image.height());
         let mut tile = image::imageops::crop_imm(&self.image, x, 0, 10, h).to_image();
         if self.params["invert"] == true {
@@ -85,6 +87,10 @@ impl TransformSet for Tiles {
                 sig(vec![image.clone()], port("note", PortType::Text)),
             ),
             (
+                "test.size".into(),
+                sig(vec![image.clone()], port("size", PortType::Json)),
+            ),
+            (
                 "test.doc".into(),
                 sig(
                     vec![image, port("page", PortType::Tsdo)],
@@ -98,10 +104,16 @@ impl TransformSet for Tiles {
         BTreeSet::from_iter((name == "test.tiles").then(|| "tiles".to_string()))
     }
     fn needs(&self, _: &str, ins: &Ports, _: &Json) -> Result<Needs, String> {
-        let (w, h) = decode(ins)?.dimensions();
+        let Some(Value::Image(b)) = ins.get("image") else {
+            return Err("no image".into());
+        };
+        let header = image::ImageReader::with_format(Cursor::new(&**b), ImageFormat::Png);
+        let (w, h) = header.into_dimensions().map_err(|e| e.to_string())?;
         Ok(Needs {
-            page: u64::from(w * h * 3),
-            items: vec![u64::from(h * 30); w as usize / 10],
+            // the pixels, and the decoder's copy of them
+            page: u64::from(w * h * 6),
+            // a tile's pixels and its PNG
+            items: vec![u64::from(h * 60); w as usize / 10],
         })
     }
     fn start(
@@ -137,7 +149,10 @@ impl TransformSet for Tiles {
             }
             _ => {
                 let (w, h) = decode(ins)?.dimensions();
-                ("note", Value::Text(Arc::new(format!("{w} x {h}"))))
+                match name {
+                    "test.size" => ("size", Value::Json(Arc::new(json!({"w": w, "h": h})))),
+                    _ => ("note", Value::Text(Arc::new(format!("{w} x {h}")))),
+                }
             }
         };
         Ok(([(port.to_string(), v)].into(), None, None))

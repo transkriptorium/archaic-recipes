@@ -82,6 +82,25 @@ impl Dir {
             summary: serde_json::from_slice(&summary).unwrap_or_default(),
         }
     }
+    /// A run that goes on by itself.
+    fn start(&self, out: &str) -> std::process::Child {
+        let p = |n: &str| self.0.join(n).to_str().unwrap().to_string();
+        let args = [
+            "run",
+            &p("recipe.yaml"),
+            "--input",
+            &p("in"),
+            "--out",
+            &p(out),
+        ]
+        .map(String::from);
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        common::command(&args, &[])
+            .stderr(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
     fn run(&self, more: &[&str]) -> Ran {
         self.run_at("out", more)
     }
@@ -140,6 +159,11 @@ fn files_go_into_the_pages_folder_and_their_list_beside_it() {
     assert!(m["items_in_flight_peak"].as_u64() >= Some(1) && m["waited_ms"].is_u64());
     assert_eq!(m["process_peak_bytes"].is_u64(), cfg!(target_os = "linux"));
     assert!(!r.err.contains("items failed"), "{}", r.err);
+    assert!(
+        r.err.contains("memory: ") && !r.err.contains("warning"),
+        "{}",
+        r.err
+    );
 }
 
 #[test]
@@ -329,6 +353,68 @@ fn the_output_may_be_the_input_folder() {
     );
 }
 
+/// One run at a time on a local `--out`: the second stops before it touches anything, and a killed run holds nothing back. Its pages are finished by the next
+/// run, with other params too.
+#[test]
+fn a_second_run_stops_and_a_killed_one_is_taken_over() {
+    let d = Dir::new("lock", &[("p1.png", 200)]);
+    d.write("out/p1/own.png", "mine");
+    d.recipe(&recipe("{ms: 100}", "", ""));
+    let mut first = d.start("out");
+    let some = |n: usize| {
+        for _ in 0..500 {
+            if d.ls("out/p1").len() > n {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the first run writes nothing");
+    };
+    some(3);
+    for more in [&[][..], &["--force"]] {
+        let r = d.run(more);
+        assert!(r.code == 2 && r.err.contains("another run"), "{}", r.err);
+    }
+    assert!(first.try_wait().unwrap().is_none(), "the first run goes on");
+    // SIGKILL
+    first.kill().unwrap();
+    first.wait().unwrap();
+    assert!(d.ls("out/p1").len() < 21 && !d.has("out/p1.lines.jsonl"));
+    d.recipe(&recipe("{invert: true}", "", ""));
+    std::fs::write(d.0.join("in/p1.png"), png(30, 20)).unwrap();
+    let r = d.run(&[]);
+    assert_eq!((r.code, r.pages()), (0, (1, 0, 0)), "{}", r.why());
+    assert!(r.err.contains("1 unfinished pages taken over"), "{}", r.err);
+    assert_eq!(d.ls("out/p1"), ["own.png", "t0.png", "t1.png", "t2.png"]);
+    assert_eq!(d.ls("out"), ["p1", "p1.lines.jsonl", "summary.json"]);
+    assert!(!d.run(&[]).err.contains("taken over"));
+}
+
+/// Results of a version without records: named before the run, not overwritten, and `--force` replaces them.
+#[test]
+fn files_that_nothing_proves_are_named() {
+    let d = Dir::new("older", &[("p1.png", 20), ("p2.png", 20)]);
+    d.recipe(&recipe("{}", NOTE, NOTE_NODE));
+    d.write("out/p1.note.txt/../p1.lines.jsonl", "{\"old\": 1}\n");
+    std::fs::remove_dir_all(d.0.join("out/p1.note.txt")).unwrap();
+    let r = d.run(&[]);
+    assert_eq!((r.code, r.pages()), (1, (1, 0, 1)));
+    assert!(
+        r.err.contains("1 files in --out")
+            && r.err.contains("for example p1.lines.jsonl")
+            && r.err.contains("--force"),
+        "{}",
+        r.err
+    );
+    assert!(
+        r.why().contains("p1.lines.jsonl") && r.why().contains("--force"),
+        "{}",
+        r.why()
+    );
+    assert_eq!(d.read("out/p1.lines.jsonl"), "{\"old\": 1}\n");
+    assert_eq!(d.run(&["--force"]).pages(), (2, 0, 0));
+}
+
 /// The input folder is the folder of a page's files.
 #[test]
 fn a_run_does_not_write_among_its_input_images() {
@@ -371,6 +457,8 @@ fn failed_tiles_are_counted_and_the_page_is_done() {
     d.recipe(&recipe("{fail: [0]}", "", ""));
     let r = d.run(&["--force"]);
     assert_eq!((r.code, r.pages()), (1, (1, 0, 1)));
+    // those of the failed page count too
+    assert!(r.err.contains("2 items failed"), "{}", r.err);
     assert!(!d.has("out/p2.lines.jsonl") && !d.has("out/p2"));
 }
 
@@ -400,11 +488,20 @@ fn the_memory_budget_is_a_size() {
     let r = d.run(&["--memory-budget", "1K"]);
     assert_eq!((r.code, r.pages()), (1, (0, 0, 1)));
     assert!(
-        r.why().contains("7.0 KiB") && r.why().contains("1.0 KiB"),
+        r.why().contains("14.4 KiB") && r.why().contains("1.0 KiB"),
         "{}",
         r.why()
     );
     assert_eq!(r.summary["memory"]["budget_bytes"], 1024);
+    // a budget below what the program itself takes: the last lines say so
+    assert!(
+        r.err
+            .contains("memory: 0 bytes reserved at most of 1.0 KiB, the whole process used")
+            && r.err
+                .contains("warning: the process used more memory than the budget"),
+        "{}",
+        r.err
+    );
     for bad in ["12Q", "", "K", "-1", "99999999999G"] {
         let r = d.run(&[&format!("--memory-budget={bad}")]);
         assert!(

@@ -121,7 +121,7 @@ fn memory_limit(meminfo: &str, cgroup: &str, root: &Path) -> Option<u64> {
 }
 
 /// Bytes for a message.
-pub(crate) fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     let mut n = bytes as f64;
     for unit in ["bytes", "KiB", "MiB", "GiB", "TiB", "PiB"] {
         if n < 1024.0 {

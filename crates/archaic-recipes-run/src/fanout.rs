@@ -162,10 +162,13 @@ impl<'a> Fan<'a> {
             self.name.to_string(),
             self.node.params.clone(),
         );
+        // what the engine hands over it counts itself: the step declares only what it makes of it
+        let files = inputs.values().map(Value::file_len).sum::<u64>();
         let Needs { page, items } = blocking("the needs", page_id, move || {
             set.needs(&name, &ins, &params)
         })
         .await?;
+        let page = page.saturating_add(files);
         if items.len() > self.max_items {
             return Err(format!(
                 "{} items on the page, at most {} are allowed",
@@ -254,6 +257,8 @@ impl<'a> Fan<'a> {
             let names = file_names(&list, "png").into_iter();
             names.map(|n| format!("{folder}/{n}")).collect()
         });
+        let begun = self.out.begin_files(page_id, files).await;
+        begun.map_err(|e| format!("write: {e}"))?;
         let mut ledger = Ledger::new(&list);
         let mut todo = Vec::with_capacity(list.len());
         for place in 0..list.len() {
@@ -294,9 +299,9 @@ impl<'a> Fan<'a> {
         drop(going);
         // the decoded page goes with its last item
         drop(items);
+        let _ = trace.counts.set(ledger.counts());
         result?;
         let rows = finish(&ledger)?;
-        let _ = trace.counts.set(ledger.counts());
         Ok(Json::Array(rows))
     }
 

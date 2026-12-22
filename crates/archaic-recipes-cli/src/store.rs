@@ -159,6 +159,8 @@ pub fn open(spec: &str, create: bool) -> Result<Operator, String> {
 
 /// Writes `name` all-or-nothing. S3 and the local directory do it themselves (single PUT, `atomic_write_dir`). The SFTP writer streams into the final name, so it is staged under `<name>.part` and renamed; a server without `posix-rename` cannot replace an existing file, so then the old one is deleted first (a crash in that gap leaves the page without an ALTO, which resume redoes, never a truncated one).
 pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<()> {
+    #[cfg(test)]
+    kill::step(op)?;
     let r = if op.info().scheme() == "sftp" {
         let tmp = format!("{name}.part");
         let r = async {
@@ -185,6 +187,67 @@ pub async fn remove_empty(op: &Operator, folder: &str) {
     if ["fs", "sftp"].contains(&op.info().scheme()) {
         let _ = op.delete(&format!("{folder}/")).await;
     }
+}
+
+pub async fn delete(op: &Operator, name: &str) -> std::io::Result<()> {
+    #[cfg(test)]
+    kill::step(op)?;
+    let r = op.delete(name).await;
+    r.map_err(|e| std::io::Error::other(err(e)))
+}
+
+/// Deletes many files, on S3 with few requests.
+pub async fn delete_all(op: &Operator, names: Vec<String>) -> std::io::Result<()> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    // a test kills between any two of them
+    #[cfg(test)]
+    for n in &names {
+        delete(op, n).await?;
+    }
+    let r = op.delete_iter(names).await;
+    r.map_err(|e| std::io::Error::other(err(e)))
+}
+
+/// Holds a local `--out` for one run. The system gives it back when the process ends, however it ends. An object store or an SFTP server has no such lock.
+pub fn lock(op: &Operator) -> Result<Option<std::fs::File>, String> {
+    if op.info().scheme() != "fs" {
+        return Ok(None);
+    }
+    let dir = std::path::Path::new(&op.info().root()).join(".archaic-tmp");
+    let path = dir.join("lock");
+    let open = || {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::File::create(&path)
+    };
+    let f = open().map_err(|e| format!("{}: {e}", path.display()))?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "another run is writing to {}: wait until it ends, or choose another --out",
+            op.info().root()
+        )),
+        Err(std::fs::TryLockError::Error(e)) => {
+            eprintln!(
+                "warning: this disk has no locks ({e}): see that no other run writes to the same --out"
+            );
+            Ok(None)
+        }
+    }
+}
+
+/// What is directly in a folder, as `<folder>/<name>`, folders too; none if there is no folder.
+pub async fn names_in(op: &Operator, folder: &str) -> Result<Vec<String>, String> {
+    let entries = match op.list(&format!("{folder}/")).await {
+        Ok(e) => e,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(err(e)),
+    };
+    let names = entries.iter().map(|e| e.name().trim_end_matches('/'));
+    // some stores list the folder itself too
+    let inside = names.filter(|n| !n.is_empty() && *n != folder);
+    Ok(inside.map(|n| format!("{folder}/{n}")).collect())
 }
 
 /// File names directly under the root.
@@ -234,4 +297,43 @@ fn stems(names: &[String], suffix: &str) -> BTreeSet<String> {
 /// Page ids that already have the file that marks a page as done: `<page><suffix>`.
 pub async fn done(op: &Operator, suffix: &str) -> Result<HashSet<String>, String> {
     Ok(stems(&names(op).await?, suffix).into_iter().collect())
+}
+
+/// Ends all writing to one store after some steps, as the kill of the process does.
+#[cfg(test)]
+pub mod kill {
+    use opendal::Operator;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static LEFT: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+
+    fn key(op: &Operator) -> String {
+        format!("{} {}", op.info().name(), op.info().root())
+    }
+
+    /// None: alive again.
+    pub fn after(op: &Operator, steps: Option<usize>) {
+        let mut all = LEFT.lock().unwrap();
+        let all = all.get_or_insert_default();
+        match steps {
+            Some(n) => all.insert(key(op), n),
+            None => all.remove(&key(op)),
+        };
+    }
+
+    pub fn step(op: &Operator) -> std::io::Result<()> {
+        match LEFT
+            .lock()
+            .unwrap()
+            .get_or_insert_default()
+            .get_mut(&key(op))
+        {
+            Some(0) => Err(std::io::Error::other("killed")),
+            Some(n) => {
+                *n -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
 }

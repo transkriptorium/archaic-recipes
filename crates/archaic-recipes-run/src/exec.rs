@@ -35,6 +35,15 @@ pub trait OutputWriter: Send + Sync {
         outputs: &'a BTreeMap<String, Value>,
     ) -> BoxFuture<'a, std::io::Result<()>>;
 
+    /// The files planned for a page, as `write_file` will name them, before the first is made; also when there are none. An error fails the page. Default: nothing.
+    fn begin_files<'a>(
+        &'a self,
+        _page_id: &'a str,
+        _names: &'a [String],
+    ) -> BoxFuture<'a, std::io::Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// One file of a `files` output, as soon as it is made and before the page's `write`. `name` is its path as the page's list has it,
     /// `<page folder>/<file>`, both safe names.
     fn write_file<'a>(
@@ -98,7 +107,7 @@ pub struct RunSummary {
     pub pages_ok: usize,
     pub pages_failed: Vec<(String, String)>,
     pub per_node_ms: BTreeMap<String, u64>,
-    /// Items done, left out and failed on the written pages, for the recipe's one-to-many step.
+    /// Items done, left out and failed, for the recipe's one-to-many step. Of a page that failed only the failed ones: its files are gone.
     pub items: BTreeMap<String, (usize, usize, usize)>,
     /// Time pages waited for memory, summed.
     pub waited_ms: u64,
@@ -913,9 +922,9 @@ pub async fn run_with(
                     for (k, v) in d.ms {
                         *summary.per_node_ms.entry(k).or_insert(0) += v;
                     }
-                    let files = d.trace.files.into_inner().unwrap_or_default();
+                    let files = d.trace.files.into_inner();
                     match d.result {
-                        Err(e) if files.is_empty() => summary.pages_failed.push((d.id, e)),
+                        Err(e) if files.is_none() => summary.pages_failed.push((d.id, e)),
                         result => {
                             let (id, counts, hold) = (d.id, d.trace.counts.into_inner(), d.hold);
                             writing.push(async move {
@@ -926,26 +935,29 @@ pub async fn run_with(
                                     }
                                     Err(e) => Err(e),
                                 };
-                                if r.is_err() && !files.is_empty() {
-                                    out.discard(&id, &files).await;
+                                if let (Err(_), Some(files)) = (&r, &files) {
+                                    out.discard(&id, files).await;
                                 }
                                 drop(hold);
-                                (id, r.map(|()| counts))
+                                (id, r, counts)
                             });
                         }
                     }
                 }
             }
-            Some((id, r)) = writing.next() => match r {
-                Ok(counts) => {
-                    summary.pages_ok += 1;
-                    if let (Some((d, l, f)), Some(all)) = (counts, summary.items.values_mut().next())
-                    {
-                        *all = (all.0 + d, all.1 + l, all.2 + f);
-                    }
+            Some((id, r, counts)) = writing.next() => {
+                let (mut d, mut l, f) = counts.unwrap_or_default();
+                if r.is_err() {
+                    (d, l) = (0, 0);
                 }
+                if let Some(all) = summary.items.values_mut().next() {
+                    *all = (all.0 + d, all.1 + l, all.2 + f);
+                }
+                match r {
+                    Ok(()) => summary.pages_ok += 1,
                 Err(e) => summary.pages_failed.push((id, e)),
-            },
+                }
+            }
             else => break,
         }
     }

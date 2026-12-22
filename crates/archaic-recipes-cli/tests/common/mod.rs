@@ -25,12 +25,15 @@ fn as_cli() {
 }
 
 pub fn cli(args: &[&str], envs: &[(&str, &str)]) -> Output {
-    Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "common::as_cli", "--nocapture"])
+    command(args, envs).output().unwrap()
+}
+
+pub fn command(args: &[&str], envs: &[(&str, &str)]) -> Command {
+    let mut c = Command::new(std::env::current_exe().unwrap());
+    c.args(["--exact", "common::as_cli", "--nocapture"])
         .env(ARGS, args.join("\n"))
-        .envs(envs.iter().copied())
-        .output()
-        .unwrap()
+        .envs(envs.iter().copied());
+    c
 }
 
 /// A recipe that cuts tiles; `params` are the step's, `outputs` and `nodes` come beside it.
@@ -85,6 +88,28 @@ pub async fn files_on_a_store(
     op.delete("out/p1.lines.jsonl").await.unwrap();
     assert_eq!(run(&[]).await.0, json!([1, 1, 0]));
     assert_eq!(run(&["--force"]).await.0, json!([2, 0, 0]));
+    // as a killed run leaves it: a record, files with other bytes, one the page no longer has, and a cut-off upload
+    let list = op.read("out/p1.lines.jsonl").await.unwrap().to_vec();
+    op.delete("out/p1.lines.jsonl").await.unwrap();
+    for n in ["out/p1/t0.png", "out/p1/t9.png", "out/p1/t1.png.part"] {
+        op.write(n, "other").await.unwrap();
+    }
+    let names = ["p1/t0.png", "p1/t1.png", "p1/t9.png", "p1.lines.jsonl"]
+        .map(|n| (n.to_string(), json!([])));
+    let record = json!({"run": "1", "page": "p1", "files": serde_json::Map::from_iter(names)});
+    op.write("out/.archaic-open/p1.open", record.to_string())
+        .await
+        .unwrap();
+    let (pages, err) = run(&[]).await;
+    assert_eq!(pages, json!([1, 1, 0]), "{err}");
+    assert!(err.contains("1 unfinished pages taken over"), "{err}");
+    assert_eq!(op.read("out/p1.lines.jsonl").await.unwrap().to_vec(), list);
+    assert_ne!(op.read("out/p1/t0.png").await.unwrap().to_vec(), b"other");
+    for n in ["out/p1/t9.png", "out/.archaic-open/p1.open"] {
+        assert!(!there(n).await, "{n}");
+    }
+    assert!(out.starts_with("s3") || !there("out/p1/t1.png.part").await);
+    let _ = op.delete("out/p1/t1.png.part").await;
     // the user's own file, and the list gone: only what this run wrote goes
     for n in ["out/p1.lines.jsonl", "out/p1/t0.png", "out/p1/t1.png"] {
         op.delete(n).await.unwrap();

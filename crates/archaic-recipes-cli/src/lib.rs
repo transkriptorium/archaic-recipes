@@ -1,12 +1,11 @@
 use archaic_recipes_core::{CheckError, NodeKind, PortDecl, PortType, Recipe, RunParams, check};
 use archaic_recipes_run::{
-    Budget, JsonlSink, OutputWriter, PageInput, RunOptions, ServiceMap, StatsSink, TsdoDoc,
-    UsageEvent, UsageSink, Value, run_with, safe_name,
+    Budget, JsonlSink, PageInput, RunOptions, ServiceMap, StatsSink, TsdoDoc, UsageEvent,
+    UsageSink, Value, run_with, safe_name,
 };
 use bytes::Bytes;
 use clap::{Parser, Subcommand};
 use futures::StreamExt;
-use futures::future::BoxFuture;
 use futures::stream::{self, LocalBoxStream};
 use opendal::Operator;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -20,9 +19,11 @@ mod store;
 #[cfg(test)]
 #[path = "../tests/common/tiles.rs"]
 mod tiles;
+mod writer;
 use archaic_recipes_run::TransformSet;
 use pairs::Paired;
 use store::put;
+use writer::{OPEN, Writer, suffixes};
 
 /// A page whose shorter side is below this is degenerate: no services, an empty ALTO page.
 const MIN_PAGE_SIDE: u32 = 32;
@@ -157,241 +158,27 @@ impl UsageSink for Both {
     }
 }
 
-/// Writes a page's outputs, each as `<pid>.<output>.<extension>`: `alto.xml` (the output `alto`, without its name), `txt`, `tsdo.json`, `jsonl` for the list
-/// of a `files` output and for any JSON value that is a list (one element per line), else `json`. The output `source` is not written. The files of a `files`
-/// output go into the page's folder as they are made. What marks a page as done is written last (see `marker`).
-///
-/// Nothing of the user's is overwritten or deleted: everything is only written where nothing is, or where the same bytes are (a killed run's), and a failed page takes back only what this run wrote.
-struct Writer {
-    out: Operator,
-    /// The recipe's outputs that have a wire.
-    outputs: Vec<PortDecl>,
-    truncated: Mutex<Vec<String>>,
-    /// What this run wrote for the pages in flight, in order: all that a failed page takes back.
-    wrote: Mutex<HashMap<String, Vec<String>>>,
-}
-
-/// What follows the page id in the names an output may get.
-fn suffixes(o: &PortDecl) -> Vec<String> {
-    let n = &o.name;
-    match (n.as_str(), o.ty) {
-        ("alto", _) => vec![".alto.xml".into()],
-        ("source", _) => vec![],
-        (_, PortType::Files) => vec![format!(".{n}.jsonl")],
-        (_, PortType::Text) => vec![format!(".{n}.txt")],
-        (_, PortType::Tsdo) => vec![format!(".{n}.tsdo.json")],
-        _ => vec![format!(".{n}.json"), format!(".{n}.jsonl")],
-    }
-}
-
-impl OutputWriter for Writer {
-    fn write<'a>(
-        &'a self,
-        pid: &'a str,
-        outputs: &'a BTreeMap<String, Value>,
-    ) -> BoxFuture<'a, std::io::Result<()>> {
-        Box::pin(async move {
-            let r = self.write_all(pid, outputs).await;
-            if r.is_err() {
-                // extras written before a failed ALTO must not look like a page's results
-                self.take_back(pid).await;
-            }
-            self.wrote.lock().unwrap().remove(pid);
-            r
-        })
-    }
-
-    fn write_file<'a>(
-        &'a self,
-        pid: &'a str,
-        name: &'a str,
-        body: Bytes,
-    ) -> BoxFuture<'a, std::io::Result<()>> {
-        Box::pin(self.write_new(pid, name, body.into(), "remove it or choose another --out"))
-    }
-
-    /// By what was written, not by the planned names: one of those may be the user's own file, the reason why the page failed.
-    fn discard<'a>(&'a self, pid: &'a str, _names: &'a [String]) -> BoxFuture<'a, ()> {
-        Box::pin(self.take_back(pid))
-    }
-}
-
-impl Writer {
-    fn has(&self, output: &str) -> bool {
-        self.outputs.iter().any(|o| o.name == output)
-    }
-
-    fn has_files(&self) -> bool {
-        self.outputs.iter().any(|o| o.ty == PortType::Files)
-    }
-
-    /// The output that marks a page as done: `alto`, else the last `files`, `text` or `tsdo` output; without either no page is ever done.
-    fn marker(&self) -> Option<&PortDecl> {
-        let alto = self.outputs.iter().find(|o| o.name == "alto");
-        let marks = [PortType::Files, PortType::Text, PortType::Tsdo];
-        alto.or(self.outputs.iter().rfind(|o| marks.contains(&o.ty)))
-    }
-
-    /// The outputs in the order they are written, the marker last.
-    fn in_order(&self) -> impl Iterator<Item = &PortDecl> {
-        let marker = self.marker();
-        let others = self.outputs.iter().filter(move |o| Some(*o) != marker);
-        others.chain(marker)
-    }
-
-    /// Every file `write` may leave for `pid`, in the order they are written.
-    fn names(&self, pid: &str) -> Vec<String> {
-        let all = self.in_order().flat_map(suffixes);
-        all.map(|s| format!("{pid}{s}")).collect()
-    }
-
-    /// Every name a run with these pages writes or may delete, by its key (`pairs::same_file_key`): the outputs, the summary, and the folder of each page
-    /// that has files.
-    fn all_names<'a>(&self, pages: impl Iterator<Item = &'a str>) -> HashMap<String, String> {
-        let of = |pid| {
-            let folder = self.has_files().then(|| safe_name(pid));
-            self.names(pid).into_iter().chain(folder)
-        };
-        pages
-            .flat_map(of)
-            .chain(["summary.json".to_string()])
-            .map(|n| (pairs::same_file_key(&n), n))
-            .collect()
-    }
-
-    /// Writes `name` where nothing is. The same bytes are left as they are; anything else stays too, and is an error that ends in `advice`.
-    async fn write_new(
-        &self,
-        pid: &str,
-        name: &str,
-        body: Vec<u8>,
-        advice: &str,
-    ) -> std::io::Result<()> {
-        let other = |e: String| std::io::Error::other(e);
-        match self.out.stat(name).await {
-            Err(e) if e.kind() == opendal::ErrorKind::NotFound => {}
-            Err(e) => return Err(other(store::err(e))),
-            Ok(m) => {
-                let same = m.is_file()
-                    && m.content_length() == body.len() as u64
-                    && self
-                        .out
-                        .read(name)
-                        .await
-                        .map_err(|e| other(store::err(e)))?
-                        .to_vec()
-                        == body;
-                return if same {
-                    Ok(())
-                } else {
-                    Err(other(format!(
-                        "{name} is already there with other content and may not be a result: {advice}"
-                    )))
-                };
-            }
-        }
-        // before the write: one that reports an error may have landed
-        let note = |mut all: std::sync::MutexGuard<HashMap<String, Vec<String>>>| {
-            all.entry(pid.into()).or_default().push(name.into())
-        };
-        note(self.wrote.lock().unwrap());
-        put(&self.out, name, body).await
-    }
-
-    /// Deletes what this run wrote for a page, the last first: the list goes before the files it names.
-    async fn take_back(&self, pid: &str) {
-        let wrote = self.wrote.lock().unwrap().remove(pid).unwrap_or_default();
-        for n in wrote.iter().rev() {
-            if let Err(e) = self.out.delete(n).await {
-                eprintln!("{pid}: {n} could not be removed: {}", store::err(e));
-            }
-        }
-        if wrote.iter().any(|n| n.contains('/')) {
-            store::remove_empty(&self.out, &safe_name(pid)).await;
-        }
-    }
-
-    /// Before `--force` reprocesses a page: drops its old outputs, and of its folder the files its old list names. The list goes first: a run killed in between
-    /// then leaves files without a list, not a page that counts as done without its files.
-    async fn clear(&self, pid: &str) -> Result<(), String> {
-        let folder = safe_name(pid);
-        let mut files = vec![];
-        for o in self.outputs.iter().filter(|o| o.ty == PortType::Files) {
-            for s in suffixes(o) {
-                let list = match self.out.read(&format!("{pid}{s}")).await {
-                    Ok(b) => b.to_vec(),
-                    Err(e) if e.kind() == opendal::ErrorKind::NotFound => continue,
-                    Err(e) => return Err(store::err(e)),
-                };
-                let list = String::from_utf8_lossy(&list);
-                files.extend(list.lines().filter_map(|l| own_file(l, &folder)));
-            }
-        }
-        for n in self.names(pid).iter().chain(&files) {
-            self.out.delete(n).await.map_err(store::err)?;
-        }
-        if !files.is_empty() {
-            store::remove_empty(&self.out, &folder).await;
-        }
-        Ok(())
-    }
-
-    async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> std::io::Result<()> {
-        for o in self.in_order() {
-            let Some(v) = o.wire.as_ref().and_then(|w| outputs.get(&w.from)) else {
-                continue;
-            };
-            // a JSON value has two names: the second is a list's
-            let mut list = false;
-            let body = match (o.name.as_str(), v) {
-                ("source", _) => None,
-                ("alto", v) => v.alto_xml().map(String::into_bytes),
-                (_, Value::Text(t)) => Some(t.as_bytes().to_vec()),
-                (_, Value::Tsdo(d)) => Some(d.to_json().map_err(std::io::Error::other)?),
-                (_, v) => v.to_json().map(|j| match &j {
-                    serde_json::Value::Array(rows) => {
-                        list = true;
-                        let lines = rows.iter().map(|r| format!("{r}\n"));
-                        lines.collect::<String>().into_bytes()
-                    }
-                    j => j.to_string().into_bytes(),
-                }),
-            };
-            let all = suffixes(o);
-            let (Some(body), Some(s)) = (body, if list { all.last() } else { all.first() }) else {
-                continue;
-            };
-            let name = format!("{pid}{s}");
-            self.write_new(pid, &name, body, "--force replaces it")
-                .await?;
-        }
-        let source = self.outputs.iter().find(|o| o.name == "source");
-        if let Some(Value::PeroResult(p)) = source
-            .and_then(|o| o.wire.as_ref())
-            .and_then(|w| outputs.get(&w.from))
-            && archaic_recipes_run::pero::PeroPage::from_value(p).is_ok_and(|p| p.truncated())
-        {
-            self.truncated.lock().unwrap().push(pid.to_string());
-        }
-        Ok(())
-    }
-}
-
-/// The file a line of a page's list names, if it lies in the page's folder itself.
-fn own_file(line: &str, folder: &str) -> Option<String> {
-    let row: serde_json::Value = serde_json::from_str(line).ok()?;
-    let file = row["file"].as_str()?;
-    let name = file.strip_prefix(folder)?.strip_prefix('/')?;
-    // every name we give is its own safe name, so a path or `..` never is
-    let stem = name.strip_suffix(".png")?;
-    (!stem.is_empty() && !stem.starts_with('.') && !name.contains(['/', '\\'])).then(|| file.into())
-}
-
 /// The most memory this process has used, where the system tells.
 fn process_peak() -> Option<u64> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
     let l = s.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
     Some(l.split_whitespace().next()?.parse::<u64>().ok()? * 1024)
+}
+
+/// The memory of a run in words. The budget only adds up what the steps say, so the process's own figure is where a wrong one shows.
+fn memory_line(budget: &Budget, process: Option<u64>, waited_ms: u64) -> String {
+    use archaic_recipes_run::budget::size;
+    let used = process.map_or("unknown".into(), size);
+    let mut line = format!(
+        "memory: {} reserved at most of {}, the whole process used {used} at most, pages waited {:.1} s",
+        size(budget.peak()),
+        size(budget.total()),
+        waited_ms as f64 / 1000.0
+    );
+    if process.is_some_and(|p| p > budget.total()) {
+        line += "\nwarning: the process used more memory than the budget. The program itself and one or two input files are never in it; if the difference is larger, a step needs more than it says";
+    }
+    line
 }
 
 /// A size as a person writes it: bytes, or with K, M or G for powers of 1024.
@@ -572,15 +359,16 @@ async fn find_pages(
 }
 
 /// Keeps the run's results and its input apart. An image or document of the run whose name is among those the run writes or deletes, for any page, is an
-/// error, before anything is written. Another document with such a name is most likely an earlier run's result: it is no input and not reported. `at` is where the documents or images lie, as seen from `--out` (see `store::inside`).
+/// error, before anything is written. Another document with such a name is most likely an earlier run's result: it is no input and not reported. Gives the keys of the inputs that lie in `--out`. `at` is where the documents or images lie, as seen from `--out` (see `store::inside`).
 fn keep_apart(
     found: &mut Paired,
     w: &Writer,
     images_at: Option<String>,
     docs_at: Option<String>,
-) -> Result<(), String> {
+) -> Result<HashSet<String>, String> {
+    let mut inputs = HashSet::new();
     if images_at.is_none() && docs_at.is_none() {
-        return Ok(());
+        return Ok(inputs);
     }
     let written = w.all_names(found.pages.iter().map(|p| p.0.as_str()));
     let hit = |at: &Option<String>, n: &str| {
@@ -596,12 +384,15 @@ fn keep_apart(
                     "{n} is an input of this run, and the run would write {own} over it: choose another --out"
                 ));
             }
+            if let Some(at) = at {
+                inputs.insert(pairs::same_file_key(&format!("{at}{n}")));
+            }
         }
     }
     found
         .unpaired
         .retain(|u| store::is_image(u) || hit(&docs_at, u).is_none());
-    Ok(())
+    Ok(inputs)
 }
 
 /// Whether a `summary.json` is one of ours.
@@ -643,13 +434,14 @@ fn notes(found: &Paired) -> Vec<String> {
     out
 }
 
-/// Reads each page's files when the runner pulls the page (a few ahead), so a slow GET never stalls pages in flight. `--force` drops a page's old results first. A page that cannot be read goes to `unread`.
+/// Reads each page's files when the runner pulls the page (`ahead` at once), so a slow GET never stalls pages in flight. `--force` drops a page's old results first. A page that cannot be read goes to `unread`.
 fn read_pages(
     pages: Vec<(String, Option<String>, Option<String>)>,
     images: Option<Operator>,
     docs: Option<Operator>,
     force_out: Option<Arc<Writer>>,
     unread: Failed,
+    ahead: usize,
 ) -> Pages {
     stream::iter(pages)
         .map(move |(id, image, doc)| {
@@ -684,7 +476,7 @@ fn read_pages(
                 }
             }
         })
-        .buffered(4)
+        .buffered(ahead)
         .filter_map(|p| async move { p })
         .boxed_local()
 }
@@ -803,17 +595,9 @@ async fn run_cmd(
             _ => {}
         }
     }
-    let w = Arc::new(Writer {
-        out: out.clone(),
-        outputs: r
-            .outputs
-            .iter()
-            .filter(|o| o.wire.is_some())
-            .cloned()
-            .collect(),
-        truncated: Mutex::default(),
-        wrote: Mutex::default(),
-    });
+    let w = Arc::new(Writer::new(out.clone(), &r.outputs));
+    // held until the run ends
+    let _lock = store::lock(&out)?;
     // the one name every run writes: a file of the user's stays, unless `--force`
     match out.read("summary.json").await {
         _ if force => {}
@@ -828,6 +612,7 @@ async fn run_cmd(
         Some(s) => store::done(&out, &s[0]).await?,
         None => HashSet::new(),
     };
+    let open = w.tidy(&earlier, force).await?;
     // the page that has a folder of files, by the folder's key: one of an earlier run, or the first of this one
     let mut folders: HashMap<String, String> = HashMap::new();
     if w.has_files() {
@@ -837,20 +622,26 @@ async fn run_cmd(
     let done = if force { HashSet::new() } else { earlier };
     let clashes = Failed::default();
     let (c, has_files) = (clashes.clone(), w.has_files());
-    let mut own_folder = move |id: &String| {
-        if !has_files {
+    let mut seen = HashSet::new();
+    // asked once per page, before anything of it is touched
+    let mut is_new = move |id: &String| {
+        let why = if !seen.insert(id.clone()) {
+            "comes twice in this run; only the first is run".to_string()
+        } else if has_files {
+            let first = folders
+                .entry(pairs::same_file_key(&safe_name(id)))
+                .or_insert_with(|| id.clone());
+            if first == id {
+                return true;
+            }
+            format!("has the same folder for its files as page `{first}`, which came first")
+        } else {
             return true;
-        }
-        let first = folders
-            .entry(pairs::same_file_key(&safe_name(id)))
-            .or_insert_with(|| id.clone());
-        if first != id {
-            let e = format!(
-                "page `{id}` has the same folder for its files as page `{first}`, which came first"
-            );
-            c.lock().unwrap().push((id.clone(), e));
-        }
-        first == id
+        };
+        c.lock()
+            .unwrap()
+            .push((id.clone(), format!("page `{id}` {why}")));
+        false
     };
     let force_out = force.then(|| w.clone());
     let n_skipped = Arc::new(AtomicUsize::new(0));
@@ -880,20 +671,32 @@ async fn run_cmd(
             }
             let mut found = find_pages(images, docs, alto).await?;
             let images_at = images.and_then(|i| store::inside(&out, &i.0));
-            keep_apart(&mut found, &w, images_at, docs_at)?;
+            let _ = w
+                .inputs
+                .set(keep_apart(&mut found, &w, images_at, docs_at)?);
             // two files named one by one are a pair because the user says so
             let named = at.1.is_some() && tsdo.as_ref().is_some_and(|t| t.1.is_some());
             for l in notes(&found).into_iter().skip(usize::from(named)) {
                 eprintln!("{l}");
             }
-            if force {
-                let own = w.all_names(found.pages.iter().map(|p| p.0.as_str()));
-                let mut old = store::names(&out).await?;
-                old.retain(|n| n != "summary.json" && own.contains_key(&pairs::same_file_key(n)));
-                if let Some(n) = old.first() {
+            // files with a result's name that nothing proves to be one: of an older version, or somebody's
+            let there: HashSet<String> = store::names(&out).await?.into_iter().collect();
+            let names = found.pages.iter().filter(|p| !done.contains(&p.0));
+            let mut old = names
+                .filter(|p| force || !Writer::is_open(&open, &p.0))
+                .flat_map(|p| w.names(&p.0))
+                .filter(|n| there.contains(n));
+            if let Some(n) = old.next() {
+                let more = old.count();
+                if force {
                     eprintln!(
                         "--force replaces {} files in --out, for example {n}",
-                        old.len()
+                        more + 1
+                    );
+                } else {
+                    eprintln!(
+                        "{} files in --out have the name of a result, but nothing shows that a run of this tool left them, for example {n}. A page that gives other content fails. Remove them to have it done; --force replaces them, and runs every page again",
+                        more + 1
                     );
                 }
             }
@@ -902,7 +705,7 @@ async fn run_cmd(
             let todo = found.pages.into_iter().filter(|(id, ..)| {
                 let hit = done.contains(id);
                 n_skipped.fetch_add(usize::from(hit), SeqCst);
-                !hit && own_folder(id)
+                !hit && is_new(id)
             });
             read_pages(
                 todo.take(limit).collect(),
@@ -910,6 +713,8 @@ async fn run_cmd(
                 docs.map(|(d, _)| d.0.clone()),
                 force_out.clone(),
                 unread.clone(),
+                // the pages of a step that makes many files wait for their memory: more of them ahead would only fill it
+                if w.has_files() { 1 } else { 4 },
             )
         }
         Input::Parquet(p) if doc_input.is_some() => {
@@ -926,7 +731,7 @@ async fn run_cmd(
                 if hit {
                     n.fetch_add(1, SeqCst);
                 }
-                !hit && own_folder(id)
+                !hit && is_new(id)
             });
             stream::iter(rows)
                 .take(limit)
@@ -969,14 +774,10 @@ async fn run_cmd(
                 && pw.min(ph) < MIN_PAGE_SIDE
             {
                 let alto = empty_alto(&id, pw, ph).into();
-                if let Err(e) = w2
-                    .write_new(&id, &format!("{id}.alto.xml"), alto, "--force replaces it")
-                    .await
-                {
+                if let Err(e) = w2.put_alone(&id, &format!("{id}.alto.xml"), alto).await {
                     refused.lock().unwrap().push((id, e.to_string()));
                     return None;
                 }
-                w2.wrote.lock().unwrap().remove(&id);
                 d2.lock().unwrap().push(id);
                 return None;
             }
@@ -1047,7 +848,11 @@ async fn run_cmd(
         // whole-document parses and serialisations in this run
         "stats": {"parses": archaic_recipes_run::tree::PARSES.load(SeqCst), "serialises": archaic_recipes_run::tree::SERIALISES.load(SeqCst)},
     });
-    let mut without = String::new();
+    let (mut without, mut memory) = (String::new(), String::new());
+    let taken_over = w.taken_over.load(SeqCst);
+    if taken_over > 0 {
+        without = format!(", {taken_over} unfinished pages taken over");
+    }
     if !s.items.is_empty() {
         let item = |(n, (d, l, f)): (&String, &(usize, usize, usize))| {
             (
@@ -1069,9 +874,10 @@ async fn run_cmd(
             "waited_ms": s.waited_ms,
             "items_in_flight_peak": s.items_in_flight_peak,
         });
+        memory = memory_line(&budget, process_peak(), s.waited_ms);
         let failed: usize = s.items.values().map(|i| i.2).sum();
         if failed > 0 {
-            without = format!(", {failed} items failed");
+            without += &format!(", {failed} items failed");
         }
     }
     if doc_input.is_some() {
@@ -1099,6 +905,10 @@ async fn run_cmd(
         degenerate.lock().unwrap().len(),
         w.truncated.lock().unwrap().len()
     );
+    if !memory.is_empty() {
+        eprintln!("{memory}");
+    }
+    store::remove_empty(&out, OPEN).await;
     // a run that did nothing is a success only if all there was to do is done
     let ran = s.pages_ok + degenerate.lock().unwrap().len() > 0;
     let lost = !unread.lock().unwrap().is_empty() || !skipped.lock().unwrap().is_empty();
@@ -2324,6 +2134,354 @@ mod tests {
             (23, "and 30 more like this")
         );
         assert!(notes(&pairs::images_only(&["a.jpg".into()])).is_empty());
+    }
+
+    /// Everything in a store but the summary, whose times differ, and the records.
+    async fn state(op: &Operator) -> BTreeMap<String, Vec<u8>> {
+        let mut out = BTreeMap::new();
+        for e in op.list_with("/").recursive(true).await.unwrap() {
+            let n = e.path().to_string();
+            if e.metadata().is_file() && n != "summary.json" {
+                out.insert(n.clone(), op.read(&n).await.unwrap().to_vec());
+            }
+        }
+        out
+    }
+
+    /// Runs `recipe` on the one page `p1`.
+    async fn tiles_run(
+        recipe: &str,
+        page: &[u8],
+        out: &Operator,
+        force: bool,
+    ) -> Result<(bool, serde_json::Value), String> {
+        let input = mem();
+        input.write("p1.png", page.to_vec()).await.unwrap();
+        let r = Recipe::from_yaml(recipe).unwrap();
+        let f =
+            std::env::temp_dir().join(format!("ar-tiles-{}-{:p}.yaml", std::process::id(), &input));
+        std::fs::write(&f, serde_yaml::to_string(&r).unwrap()).unwrap();
+        let ran = run_cmd(
+            Arc::new(tiles::Tiles),
+            &f,
+            Input::Store(input, None),
+            None,
+            out.clone(),
+            force,
+            None,
+            None,
+            None,
+            None,
+            60,
+            &[],
+            None,
+        )
+        .await;
+        std::fs::remove_file(&f).unwrap();
+        let s = out
+            .read("summary.json")
+            .await
+            .map(|b| b.to_vec())
+            .unwrap_or_default();
+        ran.map(|ok| (ok, serde_json::from_slice(&s).unwrap_or_default()))
+    }
+
+    /// A step's wire and the step.
+    const NODES: [(&str, &str); 3] = [
+        (
+            "wire: cut.tiles",
+            "  - {id: cut, name: test.tiles, concurrency: 1, inputs: {image: input.image}, outputs: {tiles: image}}\n",
+        ),
+        (
+            "wire: n.note",
+            "  - {id: n, name: test.note, inputs: {image: input.image}, outputs: {note: text}}\n",
+        ),
+        (
+            "wire: s.size",
+            "  - {id: s, name: test.size, inputs: {image: input.image}, outputs: {size: json}}\n",
+        ),
+    ];
+
+    fn tiles_recipe(outputs: &str) -> String {
+        let used = NODES.iter().filter(|n| outputs.contains(n.0));
+        let nodes: String = used.map(|n| n.1).collect();
+        format!(
+            "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}]\noutputs: [{outputs}]\nnodes:\n{nodes}"
+        )
+    }
+
+    const LINES: &str = "{name: lines, type: files, wire: cut.tiles}";
+    const NOTE: &str = "{name: note, type: text, wire: n.note}";
+    const SIZE: &str = "{name: size, type: json, wire: s.size}";
+
+    /// A run is killed after every single step of a page, then again at every step of the rerun, which has another image: other bytes and fewer files. The
+    /// run after that finishes the page without help, nothing is left over, and the user's files are as they were.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_kill_at_any_point_costs_nothing() {
+        let (a, b, c) = (tiles::png(40, 20), tiles::png(20, 30), tiles::png(30, 10));
+        let mine = [
+            ("p1/own.png", "mine"),
+            ("p1.other.json", "mine"),
+            ("notes.txt", "mine"),
+        ];
+        for outputs in [
+            LINES.to_string(),
+            format!("{LINES}, {NOTE}, {SIZE}"),
+            format!("{SIZE}, {NOTE}"),
+            format!("{SIZE}, {}", SIZE.replace("name: size", "name: again")),
+            SIZE.to_string(),
+            NOTE.to_string(),
+        ] {
+            let recipe = tiles_recipe(&outputs);
+            let marked = outputs.contains("files") || outputs.contains("text");
+            let mut wanted = vec![];
+            for image in [&a, &b, &c] {
+                let out = mem();
+                assert!(tiles_run(&recipe, image, &out, false).await.unwrap().0);
+                let mut s = state(&out).await;
+                s.retain(|n, _| !n.starts_with(OPEN));
+                wanted.push(s);
+            }
+            let mut points = 0;
+            for forced in [false, true] {
+                for first in 0.. {
+                    let mut second = 0;
+                    let whole = loop {
+                        let out = mem();
+                        if forced {
+                            assert!(tiles_run(&recipe, &c, &out, false).await.unwrap().0);
+                        }
+                        for (n, body) in mine {
+                            out.write(n, body).await.unwrap();
+                        }
+                        store::kill::after(&out, Some(first));
+                        let done = tiles_run(&recipe, &a, &out, forced).await.is_ok();
+                        store::kill::after(&out, Some(second));
+                        let again = tiles_run(&recipe, &b, &out, false).await.is_ok();
+                        store::kill::after(&out, None);
+                        let at = format!(
+                            "{outputs}, --force {forced}, killed after {first} and {second}"
+                        );
+                        let (ok, s) = tiles_run(&recipe, &b, &out, false).await.unwrap();
+                        assert!(ok, "{at}: {s}");
+                        let mut got = state(&out).await;
+                        for (n, body) in mine {
+                            assert_eq!(
+                                got.remove(n).as_deref(),
+                                Some(body.as_bytes()),
+                                "{at}: {n}"
+                            );
+                        }
+                        let open = got.keys().filter(|n| n.starts_with(OPEN)).count();
+                        assert_eq!(open, usize::from(!marked), "{at}");
+                        got.retain(|n, _| !n.starts_with(OPEN));
+                        // whole pages only: of the first run, of the rerun, or, before `--force` touched it, the old one
+                        let names =
+                            |s: &BTreeMap<String, Vec<u8>>| s.keys().cloned().collect::<Vec<_>>();
+                        assert!(wanted.contains(&got), "{at}: {:?}", names(&got));
+                        assert!(marked || got == wanted[1], "{at}");
+                        points += 1;
+                        if again {
+                            break done;
+                        }
+                        second += 1;
+                    };
+                    if whole {
+                        break;
+                    }
+                }
+            }
+            assert!(points > 10, "{outputs}: {points}");
+        }
+    }
+
+    /// A shard with these pages, each as (issue, page, image).
+    fn shard(rows: &[(&str, i64, Vec<u8>)]) -> PathBuf {
+        use parquet::data_type::{ByteArrayType, Int64Type};
+        let schema = "message m { required group image { required binary bytes; } required binary issue_uuid (UTF8); required int64 page; }";
+        let schema = Arc::new(parquet::schema::parser::parse_message_type(schema).unwrap());
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let name = format!(
+            "shard{}-{}.parquet",
+            N.fetch_add(1, SeqCst),
+            std::process::id()
+        );
+        let path = std::env::temp_dir().join(name);
+        let file = std::fs::File::create(&path).unwrap();
+        let mut w =
+            parquet::file::writer::SerializedFileWriter::new(file, schema, Default::default())
+                .unwrap();
+        let mut g = w.next_row_group().unwrap();
+        for texts in [
+            rows.iter().map(|r| r.2.clone().into()).collect::<Vec<_>>(),
+            rows.iter().map(|r| r.0.into()).collect(),
+        ] {
+            let mut c = g.next_column().unwrap().unwrap();
+            c.typed::<ByteArrayType>()
+                .write_batch(&texts, None, None)
+                .unwrap();
+            c.close().unwrap();
+        }
+        let mut c = g.next_column().unwrap().unwrap();
+        let pages: Vec<_> = rows.iter().map(|r| r.1).collect();
+        c.typed::<Int64Type>()
+            .write_batch(&pages, None, None)
+            .unwrap();
+        c.close().unwrap();
+        g.close().unwrap();
+        w.close().unwrap();
+        path
+    }
+
+    /// The second row of a page is refused before anything of the first is touched.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_twice_in_a_shard_is_run_once() {
+        let mut rows = vec![("u", 1, tiles::png(30, 20))];
+        rows.extend((2..9).map(|p| ("u", p, tiles::png(10, 20))));
+        rows.push(("u", 1, tiles::png(20, 20)));
+        let path = shard(&rows);
+        for (outputs, file) in [(LINES, "lines.jsonl"), (NOTE, "note.txt")] {
+            let f = std::env::temp_dir().join(format!("ar-twice-{}.yaml", std::process::id()));
+            std::fs::write(&f, tiles_recipe(outputs)).unwrap();
+            let out = mem();
+            for force in [false, true] {
+                let run = run_cmd(
+                    Arc::new(tiles::Tiles),
+                    &f,
+                    Input::Parquet(path.clone()),
+                    None,
+                    out.clone(),
+                    force,
+                    None,
+                    None,
+                    None,
+                    None,
+                    60,
+                    &[],
+                    None,
+                );
+                assert!(!run.await.unwrap());
+                let s: serde_json::Value =
+                    serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+                assert_eq!(
+                    (&s["pages_ok"], s["pages_failed"].as_array().unwrap().len()),
+                    (&json!(8), 1),
+                    "{s}"
+                );
+                assert!(
+                    s["pages_failed"][0]["error"]
+                        .as_str()
+                        .unwrap()
+                        .contains("comes twice"),
+                    "{s}"
+                );
+                let all = state(&out).await;
+                let first = all
+                    .iter()
+                    .find(|(n, _)| n.contains("p0001") && n.ends_with(file))
+                    .unwrap();
+                let body = String::from_utf8(first.1.clone()).unwrap();
+                assert!(
+                    if file == "note.txt" {
+                        body == "30 x 20"
+                    } else {
+                        body.lines().count() == 3
+                    },
+                    "{body}"
+                );
+                assert_eq!(
+                    all.keys().filter(|n| n.contains("p0001/")).count(),
+                    if file == "note.txt" { 0 } else { 3 }
+                );
+            }
+            std::fs::remove_file(&f).unwrap();
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    /// What a record says counts only for this page's own files; a damaged one protects everything.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_record_that_is_not_right_allows_nothing() {
+        let recipe = tiles_recipe(&format!("{LINES}, {SIZE}"));
+        let files = |names: &[&str]| -> serde_json::Value {
+            names
+                .iter()
+                .map(|n| (n.to_string(), json!([])))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        let own = files(&["p1/t1.png", "p1.size.json"]);
+        for (record, page_ok) in [
+            (json!({"run": "1", "page": "p1", "files": own}).to_string(), true),
+            (json!({"run": "1", "page": "p2", "files": own}).to_string(), false),
+            (json!({"page": "p1", "files": own}).to_string(), false),
+            (json!({"run": "1", "page": "p1", "files": own}).to_string()[..40].to_string(), false),
+            (String::new(), false),
+            (json!({"run": "1", "page": "p1", "files": {"p1/t1.png": "x", "p1.size.json": 1}}).to_string(), false),
+            (json!({"run": "1", "page": "p1", "files": files(&["p1/../p1/t1.png", "/p1/t1.png", "p2/t0.png", "x.png", "p2.size.json", "../x.png", "p1.other.json"])}).to_string(), false),
+            // the content it speaks of is not the one that is there
+            (json!({"run": "1", "page": "p1", "files": {"p1/t1.png": [], "p1.size.json": ["4-00"]}}).to_string(), false),
+        ] {
+            let out = mem();
+            let others = ["p2/t0.png", "x.png", "p2.size.json", "p1.other.json"];
+            for n in others.iter().chain(&["p1/t1.png", "p1.size.json"]) {
+                out.write(n, "mine").await.unwrap();
+            }
+            out.write(".archaic-open/p1.open", record.clone()).await.unwrap();
+            let (ok, s) = tiles_run(&recipe, &tiles::png(30, 20), &out, false).await.unwrap();
+            assert_eq!(ok, page_ok, "{record}: {s}");
+            for n in others {
+                assert_eq!(text(&out, n).await, "mine", "{record}: {n}");
+            }
+            if !page_ok {
+                let e = s["pages_failed"][0]["error"].as_str().unwrap();
+                assert!(e.contains("nothing shows that a run of this tool left it"), "{e}");
+                assert_eq!(text(&out, "p1.size.json").await, "mine", "{record}");
+                assert!(!exists(&out, "p1/t0.png").await && !exists(&out, "p1.lines.jsonl").await);
+            }
+        }
+    }
+
+    /// Without a lock, a second run may take a page for a dead run's. The first sees it before it marks the page, and removes nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_that_lost_its_page_marks_and_removes_nothing() {
+        use archaic_recipes_run::OutputWriter;
+        let r = Recipe::from_yaml(&tiles_recipe(LINES)).unwrap();
+        let out = mem();
+        let (first, second) = (
+            Writer::new(out.clone(), &r.outputs),
+            Writer::new(out.clone(), &r.outputs),
+        );
+        let names = ["p1/t0.png".to_string(), "p1/t1.png".to_string()];
+        let rows = |n: &str| {
+            BTreeMap::from([(
+                "cut.tiles".to_string(),
+                Value::Json(Arc::new(json!([{"file": n}]))),
+            )])
+        };
+        first.begin_files("p1", &names).await.unwrap();
+        first
+            .write_file("p1", &names[0], Bytes::from_static(b"1"))
+            .await
+            .unwrap();
+        second.begin_files("p1", &names).await.unwrap();
+        second
+            .write_file("p1", &names[0], Bytes::from_static(b"2"))
+            .await
+            .unwrap();
+        let e = first
+            .write("p1", &rows("p1/t0.png"))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("another run"), "{e}");
+        assert_eq!(text(&out, "p1/t0.png").await, "2");
+        assert!(!exists(&out, "p1.lines.jsonl").await);
+        second.write("p1", &rows("p1/t0.png")).await.unwrap();
+        assert_eq!(
+            state(&out).await.keys().collect::<Vec<_>>(),
+            ["p1.lines.jsonl", "p1/t0.png"]
+        );
     }
 
     /// Files on a store without folders.

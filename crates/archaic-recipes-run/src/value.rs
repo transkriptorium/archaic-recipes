@@ -151,6 +151,18 @@ impl Value {
         }
     }
 
+    /// The bytes of a value that came as a file; 0 for what a step made.
+    pub fn file_len(&self) -> u64 {
+        let n = match self {
+            Value::Image(b) => b.len(),
+            Value::Alto(s) => s.text.len(),
+            Value::Text(s) => s.len(),
+            Value::Tsdo(d) => d.file_len(),
+            _ => 0,
+        };
+        n as u64
+    }
+
     /// The document's tree: a `Doc`'s own, or an ALTO string's, parsed on first use and shared after.
     pub fn as_tree(&self) -> Result<Arc<AltoTree>, String> {
         match self {

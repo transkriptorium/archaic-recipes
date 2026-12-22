@@ -69,7 +69,7 @@ impl TransformSet for Cut {
             .map_err(|e| e.to_string())?;
         let pixels = u64::from(w) * u64::from(h) * 3;
         Ok(Needs {
-            page: f.len() as u64 + pixels,
+            page: pixels,
             // its pixels and its PNG, whose buffer doubles as it grows
             items: vec![3 * pixels / u64::from(TILES); TILES as usize],
         })
