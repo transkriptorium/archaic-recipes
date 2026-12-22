@@ -51,7 +51,21 @@ pub enum CheckError {
         field: &'static str,
         why: &'static str,
     },
+    /// A misused port that carries many; `node` is `output` for a recipe output.
+    Many {
+        node: String,
+        port: String,
+        why: &'static str,
+    },
+    /// A node's `params` break its transform's options at `path` (a JSON pointer).
+    BadParams {
+        node: String,
+        path: String,
+        why: String,
+    },
 }
+
+const ONLY_FILES: &str = "only a `files` output takes many yet";
 
 /// What is wrong with a contract declaration, as (field, why).
 fn contract_problem(
@@ -67,8 +81,16 @@ fn contract_problem(
         Request::Image if images != 1 || k.inputs.len() != 1 => {
             Some(("inputs", "`request: image` takes exactly one image input"))
         }
-        Request::Json if images > 0 || k.inputs.values().any(|t| *t == PortType::Pool) => {
-            Some(("inputs", "`request: json` takes no image or pool input"))
+        Request::Json
+            if images > 0
+                || k.inputs
+                    .values()
+                    .any(|t| matches!(t, PortType::Pool | PortType::Tsdo)) =>
+        {
+            Some((
+                "inputs",
+                "`request: json` takes no image, pool or tsdo input",
+            ))
         }
         _ => None,
     }
@@ -95,6 +117,44 @@ fn resolve<'a>(r: &'a Recipe, wire: &str) -> Option<(PortType, Option<&'a str>)>
     Some((*n.outputs.get(port)?, Some(n.id.as_str())))
 }
 
+/// Whether transform `n` carries many on its port `port`.
+fn is_many(cat: &Catalogue, n: &Node, port: &str) -> bool {
+    matches!(&n.kind, NodeKind::Transform { name } if cat.many.get(name).is_some_and(|p| p.contains(port)))
+}
+
+/// Whether what a wire points at is many values.
+fn carries_many(r: &Recipe, cat: &Catalogue, wire: &str) -> bool {
+    wire.split_once('.')
+        .is_some_and(|(id, port)| r.nodes.iter().any(|n| n.id == id && is_many(cat, n, port)))
+}
+
+/// A node's `params` against its transform's options, if it declares them; nothing is checked while a `${params.}` is not resolved.
+fn params_problem(n: &Node, cat: &Catalogue) -> Option<CheckError> {
+    let NodeKind::Transform { name } = &n.kind else {
+        return None;
+    };
+    let schema = cat.options.get(name)?;
+    let mut params = n.params.clone();
+    if params.is_null() {
+        params = serde_json::json!({});
+    }
+    if params.to_string().contains("${params.") {
+        return None;
+    }
+    // the engine's own param: it takes `priority` out before a model transform reads the rest
+    if cat.model_transforms.contains(name)
+        && let Some(m) = params.as_object_mut()
+    {
+        m.remove("priority");
+    }
+    let (path, why) = crate::params::schema_error(schema, &params)?;
+    Some(CheckError::BadParams {
+        node: n.id.clone(),
+        path,
+        why,
+    })
+}
+
 pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
     let mut errs: Vec<CheckError> = cat
         .contracts
@@ -110,6 +170,13 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         .collect();
     let mut deps: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
 
+    for d in r.inputs.iter().filter(|d| d.ty == PortType::Files) {
+        errs.push(CheckError::UnknownPort {
+            node: "input".into(),
+            port: d.name.clone(),
+        });
+    }
+    let mut one_to_many = false;
     let mut seen = BTreeSet::new();
     for n in &r.nodes {
         if !seen.insert(n.id.as_str()) {
@@ -151,6 +218,10 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         if let Some(sig) = sig {
             for (port, &found) in &n.outputs {
                 match sig.outputs.get(port) {
+                    _ if found == PortType::Files => errs.push(CheckError::UnknownPort {
+                        node: n.id.clone(),
+                        port: port.clone(),
+                    }),
                     None => errs.push(CheckError::UnknownPort {
                         node: n.id.clone(),
                         port: port.clone(),
@@ -169,6 +240,24 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                     node: n.id.clone(),
                     port: port.clone(),
                 });
+            }
+        }
+        errs.extend(params_problem(n, cat));
+        let many = |port: &str, why| CheckError::Many {
+            node: n.id.clone(),
+            port: port.into(),
+            why,
+        };
+        let makes_many = sig
+            .iter()
+            .flat_map(|s| s.outputs.keys())
+            .find(|p| is_many(cat, n, p));
+        if let Some(port) = makes_many {
+            if sig.is_some_and(|s| s.outputs.len() != 1) {
+                errs.push(many(port, "a one-to-many step has exactly one output"));
+            }
+            if std::mem::replace(&mut one_to_many, true) {
+                errs.push(many(port, "a recipe has at most one one-to-many step"));
             }
         }
         let per_unit = |why| CheckError::PerUnit {
@@ -220,6 +309,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 continue;
             };
             d.extend(from);
+            if carries_many(r, cat, &wire.from) || is_many(cat, n, port) {
+                errs.push(many(port, ONLY_FILES));
+            } else if makes_many.is_some() && from.is_some() {
+                // what it needs must be known before the page starts
+                errs.push(many(port, "a one-to-many step reads recipe inputs only"));
+            }
             if let Some(&expected) = sig.and_then(|s| s.inputs.get(port))
                 && expected != found
             {
@@ -256,11 +351,23 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
             });
             continue;
         };
+        let is_many = carries_many(r, cat, &w.from);
+        let many = |why| CheckError::Many {
+            node: "output".into(),
+            port: o.name.clone(),
+            why,
+        };
         match resolve(r, &w.from) {
             None => errs.push(CheckError::DanglingWire {
                 node: "output".into(),
                 wire: w.from.clone(),
             }),
+            Some((found, _)) if o.ty == PortType::Files => {
+                if !is_many || found != PortType::Image {
+                    errs.push(many("a `files` output takes a wire of many `image`"));
+                }
+            }
+            Some(_) if is_many => errs.push(many(ONLY_FILES)),
             Some((found, _)) if found != o.ty => errs.push(CheckError::TypeMismatch {
                 node: "output".into(),
                 port: o.name.clone(),

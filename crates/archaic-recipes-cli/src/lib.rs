@@ -107,10 +107,10 @@ fn load(
         return Err(missing.join("\n"));
     }
     // besides `alto` and `source`, an output must have a JSON form: it is written beside the ALTO (see `Writer`)
-    use archaic_recipes_core::PortType::{Json, Layout, PeroResult};
+    use archaic_recipes_core::PortType::{Files, Json, Layout, PeroResult, Tsdo};
     for o in &r.outputs {
-        if !["alto", "source"].contains(&o.name.as_str())
-            && ![Json, Layout, PeroResult].contains(&o.ty)
+        if ![Json, Layout, PeroResult].contains(&o.ty)
+            && (!["alto", "source"].contains(&o.name.as_str()) || [Tsdo, Files].contains(&o.ty))
         {
             return Err(format!(
                 "recipe output `{}`: besides alto and source, this CLI writes json, layout and pero_result outputs only",
@@ -898,6 +898,19 @@ mod tests {
         std::fs::write(d.join("img.yaml"), img).unwrap();
         let e = load(&set, &d.join("img.yaml"), &d.join("services.yaml"), &[]).unwrap_err();
         assert!(e.contains("`page`"), "{e}");
+        // nor does the name `alto` let a page document through: it would be written nowhere and the page count as done
+        let doc = RECIPE
+            .replace(
+                "type: image}\noutputs:",
+                "type: image}\n  - {name: doc, type: tsdo}\noutputs:",
+            )
+            .replace(
+                "type: alto, wire: merge.alto",
+                "type: tsdo, wire: input.doc",
+            );
+        std::fs::write(d.join("doc.yaml"), doc).unwrap();
+        let e = load(&set, &d.join("doc.yaml"), &d.join("services.yaml"), &[]).unwrap_err();
+        assert!(e.contains("`alto`"), "{e}");
     }
 
     #[test]

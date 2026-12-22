@@ -147,6 +147,20 @@ fn show(v: &Value) -> String {
     v.to_string()
 }
 
+/// The first place where `v` breaks `schema`, as (JSON pointer, why); `(schema)` when the schema itself is not valid JSON Schema.
+pub(crate) fn schema_error(schema: &Value, v: &Value) -> Option<(String, String)> {
+    let validator = match jsonschema::validator_for(schema) {
+        Ok(x) => x,
+        Err(e) => return Some(("(schema)".into(), e.to_string())),
+    };
+    let e = validator.iter_errors(v).next()?;
+    let path = e.instance_path.to_string();
+    Some((
+        if path.is_empty() { "/".into() } else { path },
+        e.to_string(),
+    ))
+}
+
 /// The declaration's schema, compiled; a schema that is not valid JSON Schema is an error.
 fn compile(d: &ParamDecl) -> Result<Option<jsonschema::Validator>, ParamError> {
     d.schema
@@ -189,14 +203,11 @@ fn check_value(d: &ParamDecl, v: &Value) -> Result<Value, ParamError> {
             };
         }
         ParamType::Json => {
-            if let Some(validator) = compile(d)?
-                && let Some(e) = validator.iter_errors(v).next()
-            {
-                let path = e.instance_path.to_string();
+            if let Some((path, why)) = d.schema.as_ref().and_then(|s| schema_error(s, v)) {
                 return Err(ParamError::Schema {
                     name: d.name.clone(),
-                    path: if path.is_empty() { "/".into() } else { path },
-                    why: e.to_string(),
+                    path,
+                    why,
                 });
             }
             return Ok(v.clone());

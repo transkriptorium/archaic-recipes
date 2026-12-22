@@ -530,3 +530,226 @@ fn uses_must_name_a_declared_contract_service() {
     };
     assert_eq!(errs, [bad("layout"), bad("nope")]);
 }
+
+/// Recorded before ports could carry many: hosts identify a recipe by the hash of this text.
+#[test]
+fn printed_recipe_serialises_as_before() {
+    let r = Recipe::from_yaml(include_str!("../../../examples/pero-basic/recipe.yaml")).unwrap();
+    assert_eq!(
+        serde_json::to_string(&r).unwrap(),
+        r#"{"name":"pero-basic","version":1,"standalone":true,"meter":"page","inputs":[{"name":"pages","type":"image","wire":null}],"outputs":[{"name":"alto","type":"alto","wire":"doc.alto"},{"name":"source","type":"pero_result","wire":"pero.pero"}],"nodes":[{"id":"pero","service":"pero","path":"/page","inputs":{"image":"input.pages"},"outputs":{"pero":"pero_result"},"concurrency":2,"retries":2,"timeout_secs":null,"params":null},{"id":"doc","name":"pero.to_doc","inputs":{"pero":"pero.pero"},"outputs":{"alto":"alto"},"concurrency":1,"retries":0,"timeout_secs":null,"params":null}]}"#
+    );
+}
+
+/// `cut` makes many images of a page and its document; `pair` has a second output, `texts` makes many texts, `see` reads one image.
+fn many_cat() -> Catalogue {
+    use PortType::{Image, Text, Tsdo};
+    let mut c = Catalogue::default();
+    for (name, outs) in [
+        ("cut", vec![("tiles", Image)]),
+        ("pair", vec![("tiles", Image), ("note", Text)]),
+        ("texts", vec![("tiles", Text)]),
+        ("see", vec![("o", Image)]),
+    ] {
+        let ins = [("image", Image), ("page", Tsdo)];
+        let own = |p: &[(&str, PortType)]| p.iter().map(|(n, t)| (n.to_string(), *t)).collect();
+        c.transforms.insert(
+            name.into(),
+            ServiceSig {
+                inputs: own(if name == "see" { &ins[..1] } else { &ins }),
+                outputs: own(&outs),
+            },
+        );
+        if name != "see" {
+            c.many.insert(name.into(), ["tiles".to_string()].into());
+        }
+    }
+    // as a derived schema looks: a dialect, a format no validator knows, a closed object
+    c.options.insert(
+        "cut".into(),
+        serde_json::json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+                "flatten": {"type": "boolean", "default": false},
+                "pad": {"type": "integer", "format": "uint32", "minimum": 0}
+            },
+            "additionalProperties": false
+        }),
+    );
+    c
+}
+
+const CUT: &str = "  - {id: a, name: cut, inputs: {image: input.image, page: input.page}, outputs: {tiles: image}}\n";
+const TILES: &str = "{name: tiles, type: files, wire: a.tiles}";
+
+fn many_check(outputs: &str, nodes: &str) -> Result<Plan, Vec<CheckError>> {
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\noutputs: [{outputs}]\nnodes:\n{nodes}"
+    ))
+    .unwrap();
+    check(&r, &many_cat())
+}
+
+fn many_err(node: &str, port: &str, why: &'static str) -> CheckError {
+    CheckError::Many {
+        node: node.into(),
+        port: port.into(),
+        why,
+    }
+}
+
+#[test]
+fn many_images_go_to_a_files_output() {
+    let plan = many_check(TILES, CUT).unwrap();
+    assert_eq!(plan.outputs[0].ty, PortType::Files);
+    assert_eq!(serde_json::to_value(PortType::Files).unwrap(), "files");
+    assert_eq!(serde_json::to_value(PortType::Tsdo).unwrap(), "tsdo");
+    assert_ne!(PortType::Tsdo, PortType::Doc);
+}
+
+#[test]
+fn a_files_output_needs_many_images() {
+    let why = "a `files` output takes a wire of many `image`";
+    // one image
+    assert_eq!(
+        many_check(
+            "{name: tiles, type: files, wire: s.o}",
+            "  - {id: s, name: see, inputs: {image: input.image}, outputs: {o: image}}\n"
+        )
+        .unwrap_err(),
+        [many_err("output", "tiles", why)]
+    );
+    // many texts
+    assert_eq!(
+        many_check(
+            TILES,
+            &CUT.replace("name: cut", "name: texts")
+                .replace("tiles: image", "tiles: text")
+        )
+        .unwrap_err(),
+        [many_err("output", "tiles", why)]
+    );
+}
+
+#[test]
+fn a_many_wire_goes_nowhere_but_a_files_output() {
+    let why = "only a `files` output takes many yet";
+    let see = "  - {id: s, name: see, inputs: {image: a.tiles}, outputs: {o: image}}\n";
+    assert_eq!(
+        many_check(TILES, &format!("{CUT}{see}")).unwrap_err(),
+        [many_err("s", "image", why)]
+    );
+    assert_eq!(
+        many_check("{name: tiles, type: image, wire: a.tiles}", CUT).unwrap_err(),
+        [many_err("output", "tiles", why)]
+    );
+    // a step that gathers many is not built yet, whatever its wire carries
+    let mut c = many_cat();
+    c.many.insert("see".into(), ["image".to_string()].into());
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}]\nnodes:\n{}",
+        see.replace("a.tiles", "input.image")
+    ))
+    .unwrap();
+    assert_eq!(check(&r, &c).unwrap_err(), [many_err("s", "image", why)]);
+}
+
+#[test]
+fn a_one_to_many_step_has_one_output_reads_recipe_inputs_and_is_alone() {
+    let pair = CUT.replace("name: cut", "name: pair");
+    let one = "a one-to-many step has exactly one output";
+    assert_eq!(
+        many_check(TILES, &pair).unwrap_err(),
+        [many_err("a", "tiles", one)]
+    );
+
+    let see = "  - {id: s, name: see, inputs: {image: input.image}, outputs: {o: image}}\n";
+    let behind = CUT.replace("image: input.image", "image: s.o");
+    assert_eq!(
+        many_check(TILES, &format!("{see}{behind}")).unwrap_err(),
+        [many_err(
+            "a",
+            "image",
+            "a one-to-many step reads recipe inputs only"
+        )]
+    );
+
+    let second = CUT.replace("id: a", "id: b");
+    assert_eq!(
+        many_check(TILES, &format!("{CUT}{second}")).unwrap_err(),
+        [many_err(
+            "b",
+            "tiles",
+            "a recipe has at most one one-to-many step"
+        )]
+    );
+}
+
+#[test]
+fn files_is_a_type_of_recipe_outputs_only() {
+    let unknown = |node: &str, port: &str| CheckError::UnknownPort {
+        node: node.into(),
+        port: port.into(),
+    };
+    let e = many_check(TILES, &CUT.replace("tiles: image", "tiles: files")).unwrap_err();
+    assert!(e.contains(&unknown("a", "tiles")), "{e:?}");
+    let r = Recipe::from_yaml(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{name: old, type: files}]\nnodes: []\n",
+    )
+    .unwrap();
+    assert_eq!(
+        check(&r, &many_cat()).unwrap_err(),
+        [unknown("input", "old")]
+    );
+}
+
+#[test]
+fn params_are_checked_against_the_transforms_options() {
+    let with = |params: &str| {
+        many_check(
+            TILES,
+            &CUT.replace("id: a,", &format!("id: a, params: {params},")),
+        )
+    };
+    let bad = |params: &str| match with(params).unwrap_err().as_slice() {
+        [CheckError::BadParams { node, path, why }] => {
+            assert_eq!(node, "a");
+            (path.clone(), why.clone())
+        }
+        e => panic!("{e:?}"),
+    };
+    let (path, why) = bad("{flaten: true}");
+    assert!(path == "/" && why.contains("flaten"), "{path} {why}");
+    assert_eq!(bad("{pad: -1}").0, "/pad");
+    assert_eq!(bad("[]").0, "/");
+    assert!(with("{flatten: true, pad: 3}").is_ok());
+    // not resolved yet: the values are not known
+    assert!(with("{flaten: \"${params.x}\"}").is_ok());
+
+    // no params is no options, not a null
+    let mut c = many_cat();
+    c.options.get_mut("cut").unwrap()["required"] = serde_json::json!(["pad"]);
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\nnodes:\n{CUT}"
+    ))
+    .unwrap();
+    let e = check(&r, &c).unwrap_err();
+    assert!(
+        matches!(&e[..], [CheckError::BadParams { why, .. }] if why.contains("pad")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn the_engines_own_priority_is_not_an_option_of_a_model_transform() {
+    let mut c = many_cat();
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\nmodels: {{vllm: {{model: org/m}}}}\ninputs: [{{name: image, type: image}}, {{name: page, type: tsdo}}]\nnodes:\n{}",
+        CUT.replace("id: a,", "id: a, params: {priority: 2},")
+    ))
+    .unwrap();
+    assert!(check(&r, &c).is_err());
+    c.model_transforms.insert("cut".into());
+    assert!(check(&r, &c).is_ok());
+}

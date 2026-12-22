@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,6 +15,10 @@ pub enum PortType {
     Text,
     /// A page as a pool of lines, between per-unit nodes; never a recipe output.
     Pool,
+    /// A page document of the host's own type, which the engine only carries.
+    Tsdo,
+    /// The files a step makes of one page and their list; recipe outputs only.
+    Files,
 }
 
 impl PortType {
@@ -72,7 +76,11 @@ pub struct Catalogue {
     pub services: BTreeMap<String, ServiceSig>,
     pub transforms: BTreeMap<String, TransformSig>,
     /// The transforms that call the `vllm` service; a recipe using one must declare `models: vllm`.
-    pub model_transforms: std::collections::BTreeSet<String>,
+    pub model_transforms: BTreeSet<String>,
     /// The services declared as contracts (their signatures are in `services` too).
     pub contracts: BTreeMap<String, Contract>,
+    /// The ports that carry many values, by transform; a transform with an output here is a one-to-many step.
+    pub many: BTreeMap<String, BTreeSet<String>>,
+    /// The JSON Schema of a transform's params, for the transforms that declare one.
+    pub options: BTreeMap<String, serde_json::Value>,
 }

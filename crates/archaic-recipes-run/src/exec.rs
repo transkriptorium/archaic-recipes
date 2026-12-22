@@ -56,6 +56,10 @@ impl DirWriter {
                 Value::Layout(_) | Value::Json(_) | Value::PeroResult(_) => {
                     ("json", serde_json::to_vec(&v.to_json())?.into())
                 }
+                Value::Tsdo(d) => (
+                    "tsdo.json",
+                    d.to_json().map_err(std::io::Error::other)?.into(),
+                ),
                 // the checker refuses a pool output; this guards a hand-built plan
                 Value::Pool(_) => {
                     return Err(std::io::Error::other(
@@ -1015,5 +1019,23 @@ mod tests {
             s.pages_failed
         );
         assert_eq!(*w.0.lock().unwrap(), ["p1", "p3"]);
+    }
+
+    #[tokio::test]
+    async fn dir_writer_writes_a_tsdo_as_its_json() {
+        let dir = std::env::temp_dir().join(format!("ar-dir-tsdo-{}", std::process::id()));
+        let doc = |name: &str| {
+            let d = crate::value::TsdoDoc::from_file(name.into(), Bytes::from_static(b"{}"));
+            BTreeMap::from([("a.page".to_string(), Value::Tsdo(Arc::new(d)))])
+        };
+        let w = DirWriter(dir.clone());
+        w.write("p1", &doc("p1.json")).await.unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("p1.a.page.tsdo.json")).unwrap(),
+            b"{}"
+        );
+        assert!(w.write("p2", &doc("p2.cbor")).await.is_err());
+        assert!(!dir.join("p2.a.page.tsdo.json").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

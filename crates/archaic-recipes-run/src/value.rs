@@ -2,6 +2,7 @@ use crate::tree::{self, AltoTree};
 use archaic_recipes_core::LayoutRegion;
 use bytes::Bytes;
 use serde_json::Value as Json;
+use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
 /// The declaration lxml writes and every ALTO transform puts before its root.
@@ -26,6 +27,79 @@ pub enum Value {
     Text(Arc<String>),
     /// A page as a pool of lines; it has no JSON or ALTO form.
     Pool(Arc<dyn crate::pool::AnyPool>),
+    /// A page document of the host's own type; it has no ALTO form.
+    Tsdo(Arc<TsdoDoc>),
+}
+
+/// A host's page document; its transforms take it back with `as_any`.
+pub trait AnyTsdo: Any + Send + Sync {
+    fn to_json(&self) -> Result<Vec<u8>, String>;
+    fn as_any(&self) -> &dyn Any;
+}
+
+/// A page document as a file, a parsed page, or both. The engine cannot parse it: the host's reader comes with the first use.
+pub struct TsdoDoc {
+    name: String,
+    file: Bytes,
+    page: OnceLock<Arc<dyn AnyTsdo>>,
+}
+
+impl std::fmt::Debug for TsdoDoc {
+    // a page is long; its name and size are what a reader wants
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TsdoDoc")
+            .field("name", &self.name)
+            .field("file_len", &self.file.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl TsdoDoc {
+    /// `name` is the file's name; its suffix tells the reader the format.
+    pub fn from_file(name: String, bytes: Bytes) -> Self {
+        TsdoDoc {
+            name,
+            file: bytes,
+            page: OnceLock::new(),
+        }
+    }
+
+    pub fn from_page(page: Arc<dyn AnyTsdo>) -> Self {
+        TsdoDoc {
+            name: String::new(),
+            file: Bytes::new(),
+            page: page.into(),
+        }
+    }
+
+    /// The page, parsed by `read` (file name, bytes) on first use and shared after, as `AltoText` does.
+    pub fn page(
+        &self,
+        read: impl FnOnce(&str, &[u8]) -> Result<Arc<dyn AnyTsdo>, String>,
+    ) -> Result<Arc<dyn AnyTsdo>, String> {
+        if let Some(p) = self.page.get() {
+            return Ok(p.clone());
+        }
+        let p = read(&self.name, &self.file)?;
+        // a racing consumer may have set it first; both get the stored page
+        Ok(self.page.get_or_init(|| p).clone())
+    }
+
+    /// The file's size in bytes; 0 for a page that came from no file.
+    pub fn file_len(&self) -> usize {
+        self.file.len()
+    }
+
+    /// The JSON a writer stores: a JSON file as it came, else the page's own. An error for another format nothing has read yet.
+    pub fn to_json(&self) -> Result<Vec<u8>, String> {
+        if self.name.ends_with(".json") {
+            return Ok(self.file.to_vec());
+        }
+        match self.page.get() {
+            Some(p) => p.to_json(),
+            None => Err(format!("{}: no JSON form, nothing has read it", self.name)),
+        }
+    }
 }
 
 /// An ALTO string and its tree, parsed on first use, so the consumers of one wire share one parse.
@@ -131,5 +205,50 @@ mod tests {
             Some("<?xml version='1.0' encoding='UTF-8'?>\n<alto/>")
         );
         assert!(v.to_json().is_none());
+    }
+
+    struct Page(&'static str);
+    impl AnyTsdo for Page {
+        fn to_json(&self) -> Result<Vec<u8>, String> {
+            Ok(self.0.into())
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    #[test]
+    fn a_tsdo_file_is_read_once_and_shared() {
+        let doc = TsdoDoc::from_file("p1.cbor".into(), Bytes::from_static(b"abc"));
+        assert_eq!(doc.file_len(), 3);
+        // a failed read is not kept
+        assert_eq!(
+            doc.page(|_, _| Err("broken".into())).err().unwrap(),
+            "broken"
+        );
+        assert!(doc.to_json().unwrap_err().contains("p1.cbor"));
+        let a = doc
+            .page(|name, bytes| {
+                assert_eq!((name, bytes), ("p1.cbor", &b"abc"[..]));
+                Ok(Arc::new(Page("{}")))
+            })
+            .unwrap();
+        let b = doc.page(|_, _| panic!("read twice")).unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        assert!(a.as_any().is::<Page>());
+        assert_eq!(doc.to_json().unwrap(), b"{}");
+    }
+
+    #[test]
+    fn a_tsdo_page_needs_no_file_and_a_json_file_is_its_own_json() {
+        let made = TsdoDoc::from_page(Arc::new(Page("{\"p\":1}")));
+        assert_eq!(made.file_len(), 0);
+        assert!(made.page(|_, _| panic!("there is no file")).is_ok());
+        assert_eq!(made.to_json().unwrap(), b"{\"p\":1}");
+        let file = TsdoDoc::from_file("p1.tsdo.json".into(), Bytes::from_static(b"{ }"));
+        assert_eq!(file.to_json().unwrap(), b"{ }");
+        // it has no JSON value and no ALTO, so a writer that knows neither refuses it
+        let v = Value::Tsdo(Arc::new(file));
+        assert!(v.to_json().is_none() && v.alto_xml().is_none() && v.as_tree().is_err());
     }
 }

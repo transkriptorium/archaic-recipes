@@ -40,6 +40,15 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
         .filter(|n| set.is_model(n))
         .cloned()
         .collect();
+    for n in c.transforms.keys() {
+        let many = set.many(n);
+        if !many.is_empty() {
+            c.many.insert(n.clone(), many);
+        }
+        if let Some(schema) = set.options(n) {
+            c.options.insert(n.clone(), schema);
+        }
+    }
     c.transforms.insert(
         "pero.to_doc".into(),
         sig(&[("pero", PeroResult)], &[("alto", Doc)]),
@@ -63,6 +72,61 @@ mod tests {
         assert!(c.services.contains_key("layout") && c.services.contains_key("pero"));
         assert_eq!(c.transforms.len(), 3);
         assert!(c.transforms["pero.to_doc"].outputs.contains_key("alto"));
+    }
+
+    #[test]
+    fn many_ports_and_options_come_from_the_set() {
+        use crate::transform::{Applied, Deps, Ports, TransformSet};
+        use archaic_recipes_core::PortType::{Image, Text};
+        struct Tiles;
+        impl TransformSet for Tiles {
+            fn signatures(
+                &self,
+            ) -> std::collections::BTreeMap<String, archaic_recipes_core::TransformSig>
+            {
+                [
+                    (
+                        "tiles".into(),
+                        super::sig(&[("image", Image)], &[("tiles", Image)]),
+                    ),
+                    (
+                        "plain".into(),
+                        super::sig(&[("text", Text)], &[("text", Text)]),
+                    ),
+                ]
+                .into()
+            }
+            fn many(&self, name: &str) -> std::collections::BTreeSet<String> {
+                (name == "tiles")
+                    .then(|| "tiles".to_string())
+                    .into_iter()
+                    .collect()
+            }
+            fn options(&self, name: &str) -> Option<serde_json::Value> {
+                (name == "tiles").then(|| serde_json::json!({"type": "object"}))
+            }
+            fn apply(
+                &self,
+                _: &str,
+                _: &Ports,
+                _: &serde_json::Value,
+                _: &Deps,
+                _: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+            ) -> Result<Applied, String> {
+                unreachable!()
+            }
+        }
+        let c = super::catalogue(&Tiles);
+        assert_eq!(
+            c.many,
+            [("tiles".to_string(), ["tiles".to_string()].into())].into()
+        );
+        assert_eq!(c.options.keys().collect::<Vec<_>>(), ["tiles"]);
+        // a set that says nothing of them has neither, and refuses to make items
+        let c = super::catalogue(&crate::transform::NoTransforms);
+        assert!(c.many.is_empty() && c.options.is_empty());
+        let e = Tiles.needs("plain", &Ports::new(), &serde_json::Value::Null);
+        assert!(e.unwrap_err().contains("`plain`"));
     }
 
     #[test]
