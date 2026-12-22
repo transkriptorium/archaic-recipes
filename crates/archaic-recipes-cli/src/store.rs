@@ -161,7 +161,7 @@ pub fn open(spec: &str, create: bool) -> Result<Operator, String> {
 pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<()> {
     let r = if op.info().scheme() == "sftp" {
         let tmp = format!("{name}.part");
-        async {
+        let r = async {
             op.write(&tmp, bytes).await?;
             if op.rename(&tmp, name).await.is_err() {
                 op.delete(name).await?;
@@ -169,11 +169,22 @@ pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<(
             }
             Ok(())
         }
-        .await
+        .await;
+        if r.is_err() {
+            let _ = op.delete(&tmp).await;
+        }
+        r
     } else {
         op.write(name, bytes).await.map(drop)
     };
     r.map_err(|e| std::io::Error::other(err(e)))
+}
+
+/// Removes a folder if nothing is in it. An object store has no folders, and the delete of a full one fails.
+pub async fn remove_empty(op: &Operator, folder: &str) {
+    if ["fs", "sftp"].contains(&op.info().scheme()) {
+        let _ = op.delete(&format!("{folder}/")).await;
+    }
 }
 
 /// File names directly under the root.
@@ -220,7 +231,7 @@ fn stems(names: &[String], suffix: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Page ids that already have an ALTO.
-pub async fn done(op: &Operator) -> Result<HashSet<String>, String> {
-    Ok(stems(&names(op).await?, ".alto.xml").into_iter().collect())
+/// Page ids that already have the file that marks a page as done: `<page><suffix>`.
+pub async fn done(op: &Operator, suffix: &str) -> Result<HashSet<String>, String> {
+    Ok(stems(&names(op).await?, suffix).into_iter().collect())
 }

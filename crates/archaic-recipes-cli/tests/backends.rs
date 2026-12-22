@@ -1,6 +1,7 @@
 //! SFTP and mixed backends against real servers: an SFTP round trip with a pinned host key, a wrong host key refused, SFTP to S3 and S3 to a local folder with a different account on each side.
 //! Set SFTP_TEST_ENDPOINT (host:port), SFTP_TEST_USER, SFTP_TEST_ROOT (a writable folder on the server), SFTP_TEST_KEY, SFTP_TEST_KNOWN_HOSTS (pins the server) and SFTP_TEST_KNOWN_HOSTS_WRONG (pins another key for it). The mixed test also needs S3_TEST_ENDPOINT, S3_TEST_BUCKET and the MinIO keys in MINIO_TEST_KEY / MINIO_TEST_SECRET.
 //! Without them a test prints SKIPPED, and fails under CI.
+mod common;
 use axum::{Router, response::IntoResponse};
 use opendal::{Operator, services};
 use serde_json::{Value, json};
@@ -245,4 +246,38 @@ async fn mixed_backends_use_a_different_account_on_each_side() {
     );
     assert!(!o.status.success());
     s3.delete_with("/").recursive(true).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_go_to_sftp_and_back() {
+    let Some(s) = sftp_env() else { return };
+    let base = format!("files-{}", rand_id());
+    let op = sftp_op(&s, &base);
+    let at = |p: &str| format!("sftp://{}@{}{}/{base}/{p}", s.user, s.endpoint, s.root);
+    let envs = [
+        ("SFTP_KEY", s.key.as_str()),
+        ("SFTP_KNOWN_HOSTS", s.known.as_str()),
+    ];
+    common::files_on_a_store(&op, &at("in"), &at("out"), &envs).await;
+    // the folder goes with the last of its files
+    op.delete("out/p1/t2.png").await.unwrap();
+    op.write("out/p1.lines.jsonl/x", "in the way")
+        .await
+        .unwrap();
+    let r = std::env::temp_dir().join(format!("ar-sftp-{base}.yaml"));
+    std::fs::write(&r, common::recipe("{}", "", "")).unwrap();
+    let o = common::cli(
+        &[
+            "run",
+            r.to_str().unwrap(),
+            "--input",
+            &at("in"),
+            "--out",
+            &at("out"),
+        ],
+        &envs,
+    );
+    assert_eq!(o.status.code(), Some(1));
+    assert!(!op.exists("out/p1/").await.unwrap());
+    std::fs::remove_file(&r).unwrap();
 }

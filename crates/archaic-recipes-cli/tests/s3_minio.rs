@@ -1,5 +1,6 @@
 //! s3 input prefix to s3 output prefix against a real MinIO, then a rerun that must skip every page.
 //! Set S3_TEST_ENDPOINT (e.g. http://127.0.0.1:9000), S3_TEST_BUCKET (it must exist), AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. Without them the test prints SKIPPED, and fails under CI.
+mod common;
 use axum::{Router, response::IntoResponse};
 use opendal::{Operator, services::S3};
 use serde_json::{Value, json};
@@ -126,4 +127,32 @@ async fn s3_to_s3_run_then_resume() {
     assert!(op.exists("one/p1.alto.xml").await.unwrap());
     assert!(!op.exists("one/p2.alto.xml").await.unwrap());
     op.delete_with("/").recursive(true).await.unwrap(); // leave the bucket as found
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_go_to_s3_and_back() {
+    let (Ok(endpoint), Ok(bucket)) = (
+        std::env::var("S3_TEST_ENDPOINT"),
+        std::env::var("S3_TEST_BUCKET"),
+    ) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no S3_TEST_ENDPOINT but CI is set"
+        );
+        eprintln!("SKIPPED s3 files: S3_TEST_ENDPOINT and S3_TEST_BUCKET are not set");
+        return;
+    };
+    let base = format!("files-{}", std::process::id());
+    let s3 = S3::default().bucket(&bucket).root(&format!("/{base}"));
+    // a kept connection may have died while the CLI ran
+    let op = Operator::new(s3.endpoint(&endpoint).region("us-east-1"))
+        .unwrap()
+        .layer(opendal::layers::RetryLayer::new());
+    let at = |p: &str| format!("s3://{bucket}/{base}/{p}");
+    let envs = [
+        ("AWS_ENDPOINT_URL", endpoint.as_str()),
+        ("AWS_REGION", "us-east-1"),
+    ];
+    common::files_on_a_store(&op, &at("in"), &at("out"), &envs).await;
+    op.delete_with("/").recursive(true).await.unwrap();
 }

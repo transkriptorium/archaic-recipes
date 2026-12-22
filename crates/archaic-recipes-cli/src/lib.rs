@@ -1,7 +1,7 @@
 use archaic_recipes_core::{CheckError, NodeKind, PortDecl, PortType, Recipe, RunParams, check};
 use archaic_recipes_run::{
-    JsonlSink, OutputWriter, PageInput, ServiceMap, StatsSink, TsdoDoc, UsageEvent, UsageSink,
-    Value, run_with_timeout,
+    Budget, JsonlSink, OutputWriter, PageInput, RunOptions, ServiceMap, StatsSink, TsdoDoc,
+    UsageEvent, UsageSink, Value, run_with, safe_name,
 };
 use bytes::Bytes;
 use clap::{Parser, Subcommand};
@@ -17,6 +17,9 @@ use std::sync::{Arc, Mutex};
 
 mod pairs;
 mod store;
+#[cfg(test)]
+#[path = "../tests/common/tiles.rs"]
+mod tiles;
 use archaic_recipes_run::TransformSet;
 use pairs::Paired;
 use store::put;
@@ -42,10 +45,11 @@ enum Cmd {
         /// looked for beside the images. Here plain `<page>.json` and `<page>.cbor` count too.
         #[arg(long)]
         tsdo: Option<String>,
-        /// A directory or `s3://bucket/prefix`. Pages that already have an ALTO here are skipped.
+        /// A directory or `s3://bucket/prefix`. Pages that are already done here are skipped: those with an ALTO, or, for a recipe without the output `alto`,
+        /// with its last `files`, `text` or `tsdo` output.
         #[arg(long)]
         out: String,
-        /// Reprocess pages that already have an ALTO.
+        /// Reprocess pages that are already done. Their old outputs are replaced, and of their folders only the files their old lists name.
         #[arg(long)]
         force: bool,
         /// Needed only by a recipe that calls services.
@@ -57,6 +61,10 @@ enum Cmd {
         /// Append one JSON line per page per transform with that transform's stats (guard and fallback counters, ...), keyed by page_id and node.
         #[arg(long)]
         stats: Option<PathBuf>,
+        /// Memory the pages of a step that makes many files may need together: bytes, or a number with K, M or G. Without it, half of the machine's memory or
+        /// of the container's limit.
+        #[arg(long, value_parser = size)]
+        memory_budget: Option<u64>,
         /// Process only the first N pages.
         #[arg(long)]
         only: Option<usize>,
@@ -125,13 +133,13 @@ fn load(
         return Err(missing.join("\n"));
     }
     // besides `alto` and `source`, an output must have a JSON form: it is written beside the ALTO (see `Writer`)
-    use archaic_recipes_core::PortType::{Files, Json, Layout, PeroResult, Tsdo};
+    use archaic_recipes_core::PortType::{Files, Json, Layout, PeroResult, Text, Tsdo};
     for o in &r.outputs {
-        if ![Json, Layout, PeroResult].contains(&o.ty)
-            && (!["alto", "source"].contains(&o.name.as_str()) || [Tsdo, Files].contains(&o.ty))
-        {
+        let reserved = ["alto", "source"].contains(&o.name.as_str());
+        let new = [Files, Text, Tsdo].contains(&o.ty);
+        if (reserved && new) || !(reserved || new || [Json, Layout, PeroResult].contains(&o.ty)) {
             return Err(format!(
-                "recipe output `{}`: this CLI writes json, layout and pero_result outputs only, besides an ALTO named `alto` and a `source`",
+                "recipe output `{}`: this CLI writes files, text, tsdo, json, layout and pero_result outputs, and an ALTO only as `alto`; the names `alto` and `source` are for an ALTO and its source",
                 o.name
             ));
         }
@@ -149,16 +157,31 @@ impl UsageSink for Both {
     }
 }
 
-/// Writes `<pid>.alto.xml` (the whole page) and remembers truncated pages. Every other output but `source` goes beside it as
-/// `<pid>.<output>.jsonl` (one element per line) when its JSON value is a list, else as `<pid>.<output>.json`; they are written first, since
-/// the ALTO marks the page done.
+/// Writes a page's outputs, each as `<pid>.<output>.<extension>`: `alto.xml` (the output `alto`, without its name), `txt`, `tsdo.json`, `jsonl` for the list
+/// of a `files` output and for any JSON value that is a list (one element per line), else `json`. The output `source` is not written. The files of a `files`
+/// output go into the page's folder as they are made. What marks a page as done is written last (see `marker`).
+///
+/// Nothing of the user's is overwritten or deleted: everything is only written where nothing is, or where the same bytes are (a killed run's), and a failed page takes back only what this run wrote.
 struct Writer {
     out: Operator,
-    /// output name -> wire
-    wires: BTreeMap<String, String>,
+    /// The recipe's outputs that have a wire.
+    outputs: Vec<PortDecl>,
     truncated: Mutex<Vec<String>>,
     /// What this run wrote for the pages in flight, in order: all that a failed page takes back.
     wrote: Mutex<HashMap<String, Vec<String>>>,
+}
+
+/// What follows the page id in the names an output may get.
+fn suffixes(o: &PortDecl) -> Vec<String> {
+    let n = &o.name;
+    match (n.as_str(), o.ty) {
+        ("alto", _) => vec![".alto.xml".into()],
+        ("source", _) => vec![],
+        (_, PortType::Files) => vec![format!(".{n}.jsonl")],
+        (_, PortType::Text) => vec![format!(".{n}.txt")],
+        (_, PortType::Tsdo) => vec![format!(".{n}.tsdo.json")],
+        _ => vec![format!(".{n}.json"), format!(".{n}.jsonl")],
+    }
 }
 
 impl OutputWriter for Writer {
@@ -177,42 +200,95 @@ impl OutputWriter for Writer {
             r
         })
     }
+
+    fn write_file<'a>(
+        &'a self,
+        pid: &'a str,
+        name: &'a str,
+        body: Bytes,
+    ) -> BoxFuture<'a, std::io::Result<()>> {
+        Box::pin(self.write_new(pid, name, body.into(), "remove it or choose another --out"))
+    }
+
+    /// By what was written, not by the planned names: one of those may be the user's own file, the reason why the page failed.
+    fn discard<'a>(&'a self, pid: &'a str, _names: &'a [String]) -> BoxFuture<'a, ()> {
+        Box::pin(self.take_back(pid))
+    }
 }
 
 impl Writer {
-    /// Every file `write` may leave for `pid`: each extra output in either form, and the ALTO last.
-    fn names(&self, pid: &str) -> Vec<String> {
-        let extras = self
-            .wires
-            .keys()
-            .filter(|n| !["alto", "source"].contains(&n.as_str()))
-            .flat_map(|n| [format!("{pid}.{n}.json"), format!("{pid}.{n}.jsonl")]);
-        let alto = self.wires.contains_key("alto");
-        extras
-            .chain(alto.then(|| format!("{pid}.alto.xml")))
-            .collect()
+    fn has(&self, output: &str) -> bool {
+        self.outputs.iter().any(|o| o.name == output)
     }
 
-    /// Every name a run with these pages writes or may delete, by its key (`pairs::same_file_key`).
+    fn has_files(&self) -> bool {
+        self.outputs.iter().any(|o| o.ty == PortType::Files)
+    }
+
+    /// The output that marks a page as done: `alto`, else the last `files`, `text` or `tsdo` output; without either no page is ever done.
+    fn marker(&self) -> Option<&PortDecl> {
+        let alto = self.outputs.iter().find(|o| o.name == "alto");
+        let marks = [PortType::Files, PortType::Text, PortType::Tsdo];
+        alto.or(self.outputs.iter().rfind(|o| marks.contains(&o.ty)))
+    }
+
+    /// The outputs in the order they are written, the marker last.
+    fn in_order(&self) -> impl Iterator<Item = &PortDecl> {
+        let marker = self.marker();
+        let others = self.outputs.iter().filter(move |o| Some(*o) != marker);
+        others.chain(marker)
+    }
+
+    /// Every file `write` may leave for `pid`, in the order they are written.
+    fn names(&self, pid: &str) -> Vec<String> {
+        let all = self.in_order().flat_map(suffixes);
+        all.map(|s| format!("{pid}{s}")).collect()
+    }
+
+    /// Every name a run with these pages writes or may delete, by its key (`pairs::same_file_key`): the outputs, the summary, and the folder of each page
+    /// that has files.
     fn all_names<'a>(&self, pages: impl Iterator<Item = &'a str>) -> HashMap<String, String> {
+        let of = |pid| {
+            let folder = self.has_files().then(|| safe_name(pid));
+            self.names(pid).into_iter().chain(folder)
+        };
         pages
-            .flat_map(|pid| self.names(pid))
+            .flat_map(of)
             .chain(["summary.json".to_string()])
             .map(|n| (pairs::same_file_key(&n), n))
             .collect()
     }
 
-    /// Writes one of the page's outputs where nothing is. The same bytes are left as they are; anything else may be the user's, stays, and is an error.
-    async fn output(&self, pid: &str, name: &str, body: Vec<u8>) -> std::io::Result<()> {
-        match self.out.read(name).await {
-            Ok(old) if old.to_vec() == body => return Ok(()),
-            Ok(_) => {
-                return Err(std::io::Error::other(format!(
-                    "{name} is already there with other content and may not be a result: --force replaces it"
-                )));
-            }
+    /// Writes `name` where nothing is. The same bytes are left as they are; anything else stays too, and is an error that ends in `advice`.
+    async fn write_new(
+        &self,
+        pid: &str,
+        name: &str,
+        body: Vec<u8>,
+        advice: &str,
+    ) -> std::io::Result<()> {
+        let other = |e: String| std::io::Error::other(e);
+        match self.out.stat(name).await {
             Err(e) if e.kind() == opendal::ErrorKind::NotFound => {}
-            Err(e) => return Err(std::io::Error::other(format!("{name}: {}", store::err(e)))),
+            Err(e) => return Err(other(store::err(e))),
+            Ok(m) => {
+                let same = m.is_file()
+                    && m.content_length() == body.len() as u64
+                    && self
+                        .out
+                        .read(name)
+                        .await
+                        .map_err(|e| other(store::err(e)))?
+                        .to_vec()
+                        == body;
+                return if same {
+                    Ok(())
+                } else {
+                    Err(other(format!(
+                        "{name} is already there with other content and may not be a result: {advice}"
+                    )))
+                };
+            }
         }
         // before the write: one that reports an error may have landed
         let note = |mut all: std::sync::MutexGuard<HashMap<String, Vec<String>>>| {
@@ -222,7 +298,7 @@ impl Writer {
         put(&self.out, name, body).await
     }
 
-    /// Deletes what this run wrote for a page, the last first.
+    /// Deletes what this run wrote for a page, the last first: the list goes before the files it names.
     async fn take_back(&self, pid: &str) {
         let wrote = self.wrote.lock().unwrap().remove(pid).unwrap_or_default();
         for n in wrote.iter().rev() {
@@ -230,49 +306,106 @@ impl Writer {
                 eprintln!("{pid}: {n} could not be removed: {}", store::err(e));
             }
         }
+        if wrote.iter().any(|n| n.contains('/')) {
+            store::remove_empty(&self.out, &safe_name(pid)).await;
+        }
     }
 
-    /// Drops a page's old outputs before `--force` reprocesses it, so that a page that now fails leaves nothing stale.
+    /// Before `--force` reprocesses a page: drops its old outputs, and of its folder the files its old list names. The list goes first: a run killed in between
+    /// then leaves files without a list, not a page that counts as done without its files.
     async fn clear(&self, pid: &str) -> Result<(), String> {
-        for n in self.names(pid) {
-            self.out.delete(&n).await.map_err(store::err)?;
+        let folder = safe_name(pid);
+        let mut files = vec![];
+        for o in self.outputs.iter().filter(|o| o.ty == PortType::Files) {
+            for s in suffixes(o) {
+                let list = match self.out.read(&format!("{pid}{s}")).await {
+                    Ok(b) => b.to_vec(),
+                    Err(e) if e.kind() == opendal::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(store::err(e)),
+                };
+                let list = String::from_utf8_lossy(&list);
+                files.extend(list.lines().filter_map(|l| own_file(l, &folder)));
+            }
+        }
+        for n in self.names(pid).iter().chain(&files) {
+            self.out.delete(n).await.map_err(store::err)?;
+        }
+        if !files.is_empty() {
+            store::remove_empty(&self.out, &folder).await;
         }
         Ok(())
     }
 
     async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> std::io::Result<()> {
-        {
-            let get = |name: &str| self.wires.get(name).and_then(|w| outputs.get(w));
-            for name in self
-                .wires
-                .keys()
-                .filter(|n| !["alto", "source"].contains(&n.as_str()))
-            {
-                let Some(j) = get(name).and_then(Value::to_json) else {
-                    continue;
-                };
-                let (ext, body) = match &j {
-                    serde_json::Value::Array(rows) => (
-                        "jsonl",
-                        rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
-                    ),
-                    j => ("json", j.to_string()),
-                };
-                self.output(pid, &format!("{pid}.{name}.{ext}"), body.into_bytes())
-                    .await?;
-            }
-            if let Some(a) = get("alto").and_then(Value::alto_xml) {
-                self.output(pid, &format!("{pid}.alto.xml"), a.into_bytes())
-                    .await?;
-            }
-            if let Some(Value::PeroResult(p)) = get("source")
-                && archaic_recipes_run::pero::PeroPage::from_value(p).is_ok_and(|p| p.truncated())
-            {
-                self.truncated.lock().unwrap().push(pid.to_string());
-            }
-            Ok(())
+        for o in self.in_order() {
+            let Some(v) = o.wire.as_ref().and_then(|w| outputs.get(&w.from)) else {
+                continue;
+            };
+            // a JSON value has two names: the second is a list's
+            let mut list = false;
+            let body = match (o.name.as_str(), v) {
+                ("source", _) => None,
+                ("alto", v) => v.alto_xml().map(String::into_bytes),
+                (_, Value::Text(t)) => Some(t.as_bytes().to_vec()),
+                (_, Value::Tsdo(d)) => Some(d.to_json().map_err(std::io::Error::other)?),
+                (_, v) => v.to_json().map(|j| match &j {
+                    serde_json::Value::Array(rows) => {
+                        list = true;
+                        let lines = rows.iter().map(|r| format!("{r}\n"));
+                        lines.collect::<String>().into_bytes()
+                    }
+                    j => j.to_string().into_bytes(),
+                }),
+            };
+            let all = suffixes(o);
+            let (Some(body), Some(s)) = (body, if list { all.last() } else { all.first() }) else {
+                continue;
+            };
+            let name = format!("{pid}{s}");
+            self.write_new(pid, &name, body, "--force replaces it")
+                .await?;
         }
+        let source = self.outputs.iter().find(|o| o.name == "source");
+        if let Some(Value::PeroResult(p)) = source
+            .and_then(|o| o.wire.as_ref())
+            .and_then(|w| outputs.get(&w.from))
+            && archaic_recipes_run::pero::PeroPage::from_value(p).is_ok_and(|p| p.truncated())
+        {
+            self.truncated.lock().unwrap().push(pid.to_string());
+        }
+        Ok(())
     }
+}
+
+/// The file a line of a page's list names, if it lies in the page's folder itself.
+fn own_file(line: &str, folder: &str) -> Option<String> {
+    let row: serde_json::Value = serde_json::from_str(line).ok()?;
+    let file = row["file"].as_str()?;
+    let name = file.strip_prefix(folder)?.strip_prefix('/')?;
+    // every name we give is its own safe name, so a path or `..` never is
+    let stem = name.strip_suffix(".png")?;
+    (!stem.is_empty() && !stem.starts_with('.') && !name.contains(['/', '\\'])).then(|| file.into())
+}
+
+/// The most memory this process has used, where the system tells.
+fn process_peak() -> Option<u64> {
+    let s = std::fs::read_to_string("/proc/self/status").ok()?;
+    let l = s.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+    Some(l.split_whitespace().next()?.parse::<u64>().ok()? * 1024)
+}
+
+/// A size as a person writes it: bytes, or with K, M or G for powers of 1024.
+fn size(s: &str) -> Result<u64, String> {
+    let bad = || format!("`{s}` is not a size: give bytes, or a number with K, M or G");
+    let end = s.chars().last().ok_or_else(bad)?;
+    let (n, unit) = match end.to_ascii_uppercase() {
+        'K' => (&s[..s.len() - 1], 1 << 10),
+        'M' => (&s[..s.len() - 1], 1 << 20),
+        'G' => (&s[..s.len() - 1], 1 << 30),
+        _ => (s, 1),
+    };
+    let n: u64 = n.parse().map_err(|_| bad())?;
+    n.checked_mul(unit).ok_or_else(bad)
 }
 
 fn empty_alto(pid: &str, w: u32, h: u32) -> String {
@@ -452,7 +585,8 @@ fn keep_apart(
     let written = w.all_names(found.pages.iter().map(|p| p.0.as_str()));
     let hit = |at: &Option<String>, n: &str| {
         let key = pairs::same_file_key(&format!("{}{n}", at.as_ref()?));
-        written.get(&key)
+        // a file in a page's folder counts as the folder
+        written.get(key.split_once('/').map_or(key.as_str(), |(f, _)| f))
     };
     for (_, image, doc) in &found.pages {
         for (at, n) in [(&images_at, image), (&docs_at, doc)] {
@@ -644,6 +778,7 @@ async fn run_cmd(
     only: Option<usize>,
     timeout_secs: u64,
     params: &[String],
+    memory_budget: Option<u64>,
 ) -> Result<bool, String> {
     let (r, plan, map) = load(&*set, recipe, services, params)?;
     let (image_input, doc_input) = inputs_of(&r)?;
@@ -670,10 +805,11 @@ async fn run_cmd(
     }
     let w = Arc::new(Writer {
         out: out.clone(),
-        wires: r
+        outputs: r
             .outputs
             .iter()
-            .filter_map(|o| Some((o.name.clone(), o.wire.as_ref()?.from.clone())))
+            .filter(|o| o.wire.is_some())
+            .cloned()
             .collect(),
         truncated: Mutex::default(),
         wrote: Mutex::default(),
@@ -688,11 +824,33 @@ async fn run_cmd(
         _ => {}
     }
     let skipped = Skipped::default();
-    // without an output `alto`, an ALTO in `--out` is not this recipe's result
-    let done = if force || !w.wires.contains_key("alto") {
-        HashSet::new()
-    } else {
-        store::done(&out).await?
+    let earlier = match w.marker().map(suffixes) {
+        Some(s) => store::done(&out, &s[0]).await?,
+        None => HashSet::new(),
+    };
+    // the page that has a folder of files, by the folder's key: one of an earlier run, or the first of this one
+    let mut folders: HashMap<String, String> = HashMap::new();
+    if w.has_files() {
+        let key = |id: &String| (pairs::same_file_key(&safe_name(id)), id.clone());
+        folders.extend(earlier.iter().map(key));
+    }
+    let done = if force { HashSet::new() } else { earlier };
+    let clashes = Failed::default();
+    let (c, has_files) = (clashes.clone(), w.has_files());
+    let mut own_folder = move |id: &String| {
+        if !has_files {
+            return true;
+        }
+        let first = folders
+            .entry(pairs::same_file_key(&safe_name(id)))
+            .or_insert_with(|| id.clone());
+        if first != id {
+            let e = format!(
+                "page `{id}` has the same folder for its files as page `{first}`, which came first"
+            );
+            c.lock().unwrap().push((id.clone(), e));
+        }
+        first == id
     };
     let force_out = force.then(|| w.clone());
     let n_skipped = Arc::new(AtomicUsize::new(0));
@@ -740,11 +898,11 @@ async fn run_cmd(
                 }
             }
             unpaired = found.unpaired;
-            // pages with an ALTO already are not read
+            // pages already done are not read
             let todo = found.pages.into_iter().filter(|(id, ..)| {
                 let hit = done.contains(id);
                 n_skipped.fetch_add(usize::from(hit), SeqCst);
-                !hit
+                !hit && own_folder(id)
             });
             read_pages(
                 todo.take(limit).collect(),
@@ -768,7 +926,7 @@ async fn run_cmd(
                 if hit {
                     n.fetch_add(1, SeqCst);
                 }
-                !hit
+                !hit && own_folder(id)
             });
             stream::iter(rows)
                 .take(limit)
@@ -795,7 +953,7 @@ async fn run_cmd(
     let reads_images = image_input.is_some();
     let (image_name, doc_name) = (image_input, doc_input.as_ref().map(|d| d.name.clone()));
     let (writes_alto, reads_tsdo) = (
-        w.wires.contains_key("alto"),
+        w.has("alto"),
         doc_input.as_ref().is_some_and(|d| d.ty == PortType::Tsdo),
     );
     let failed = unread.clone();
@@ -811,7 +969,10 @@ async fn run_cmd(
                 && pw.min(ph) < MIN_PAGE_SIDE
             {
                 let alto = empty_alto(&id, pw, ph).into();
-                if let Err(e) = w2.output(&id, &format!("{id}.alto.xml"), alto).await {
+                if let Err(e) = w2
+                    .write_new(&id, &format!("{id}.alto.xml"), alto, "--force replaces it")
+                    .await
+                {
                     refused.lock().unwrap().push((id, e.to_string()));
                     return None;
                 }
@@ -852,23 +1013,29 @@ async fn run_cmd(
         ));
     }
     let sink: Arc<dyn UsageSink> = Arc::new(Both(sinks));
-    let mut s = run_with_timeout(
+    let budget = memory_budget.map_or_else(Budget::process, Budget::new);
+    let mut s = run_with(
         set,
         &plan,
         feed,
         &map,
         sink,
         &*w,
-        std::time::Duration::from_secs(timeout_secs),
+        RunOptions {
+            timeout: std::time::Duration::from_secs(timeout_secs),
+            budget: budget.clone(),
+            ..Default::default()
+        },
     )
     .await;
     s.pages_failed.append(&mut refused.lock().unwrap());
+    s.pages_failed.append(&mut clashes.lock().unwrap());
     // an image that cannot be read alone is skipped, as ever; half a pair is a failed page
     if doc_input.is_some() {
         s.pages_failed.append(&mut unread.lock().unwrap());
     }
     let mut summary = serde_json::json!({
-        // this run only: pages_ok, degenerate_pages and pages_failed; skipped are the pages that already had an ALTO; pages_done is every page that has one now
+        // this run only: pages_ok, degenerate_pages and pages_failed; skipped are the pages that were done before; pages_done is every page that is done now
         "pages_ok": s.pages_ok,
         "skipped": n_skipped.load(SeqCst),
         "pages_done": s.pages_ok + n_skipped.load(SeqCst) + degenerate.lock().unwrap().len(),
@@ -881,11 +1048,37 @@ async fn run_cmd(
         "stats": {"parses": archaic_recipes_run::tree::PARSES.load(SeqCst), "serialises": archaic_recipes_run::tree::SERIALISES.load(SeqCst)},
     });
     let mut without = String::new();
+    if !s.items.is_empty() {
+        let item = |(n, (d, l, f)): (&String, &(usize, usize, usize))| {
+            (
+                n.clone(),
+                serde_json::json!({"done": d, "left_out": l, "failed": f}),
+            )
+        };
+        summary["items"] = s
+            .items
+            .iter()
+            .map(item)
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+        // what the steps said they need, and what the whole process used: that also holds the files of the few pages read ahead
+        summary["memory"] = serde_json::json!({
+            "budget_bytes": budget.total(),
+            "reserved_peak_bytes": budget.peak(),
+            "process_peak_bytes": process_peak(),
+            "waited_ms": s.waited_ms,
+            "items_in_flight_peak": s.items_in_flight_peak,
+        });
+        let failed: usize = s.items.values().map(|i| i.2).sum();
+        if failed > 0 {
+            without = format!(", {failed} items failed");
+        }
+    }
     if doc_input.is_some() {
         summary["unpaired"] = serde_json::json!(unpaired);
         let images = unpaired.iter().filter(|n| store::is_image(n)).count();
         if reads_images {
-            without = format!(", {images} without their page document");
+            without += &format!(", {images} without their page document");
         }
         if unpaired.len() > images {
             without += &format!(", {} without their image", unpaired.len() - images);
@@ -918,7 +1111,15 @@ async fn run_cmd(
 
 /// The CLI of a host: the engine's runner over the transforms of `set`.
 pub fn main_with(set: Arc<dyn TransformSet>) -> ExitCode {
-    let cli = Cli::parse();
+    main_from(set, std::env::args_os())
+}
+
+/// `main_with` on the given arguments, the program's name first. A usage error ends the process.
+pub fn main_from(
+    set: Arc<dyn TransformSet>,
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> ExitCode {
+    let cli = Cli::parse_from(args);
     // before the runtime (and so before any thread): the SFTP host-key setup changes HOME
     if let Cmd::Run {
         input, tsdo, out, ..
@@ -972,6 +1173,7 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             only,
             timeout_secs,
             params,
+            memory_budget,
         } => {
             let docs = tsdo.as_deref().map(open_docs).transpose();
             let (input, docs, out) = match (open_input(&input), docs, store::open(&out, true)) {
@@ -995,6 +1197,7 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
                 only,
                 timeout_secs,
                 &params,
+                memory_budget,
             )
             .await
         }
@@ -1079,6 +1282,7 @@ mod tests {
             None,
             60,
             &[],
+            None,
         )
         .await
         .unwrap();
@@ -1190,6 +1394,7 @@ mod tests {
                     None,
                     60,
                     &[],
+                    None,
                 )
             };
             assert!(go(false).await.unwrap());
@@ -1479,6 +1684,7 @@ mod tests {
             only,
             60,
             &[],
+            None,
         )
         .await?;
         std::fs::remove_file(&f).unwrap();
@@ -2050,6 +2256,7 @@ mod tests {
             None,
             60,
             &[],
+            None,
         )
         .await;
         assert!(e.unwrap_err().contains("parquet"));
@@ -2117,6 +2324,41 @@ mod tests {
             (23, "and 30 more like this")
         );
         assert!(notes(&pairs::images_only(&["a.jpg".into()])).is_empty());
+    }
+
+    /// Files on a store without folders.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn files_on_a_memory_store() {
+        let (input, out) = (mem(), mem());
+        input.write("p1.png", tiles::png(30, 20)).await.unwrap();
+        let f = std::env::temp_dir().join(format!("ar-memfiles-{}.yaml", std::process::id()));
+        std::fs::write(&f, "name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\noutputs: [{name: lines, type: files, wire: cut.tiles}]\nnodes:\n  - {id: cut, name: test.tiles, inputs: {image: input.image}, outputs: {tiles: image}}\n").unwrap();
+        for (force, ok) in [(false, 1), (false, 0), (true, 1)] {
+            let input = Input::Store(input.clone(), None);
+            let ran = run_cmd(
+                Arc::new(tiles::Tiles),
+                &f,
+                input,
+                None,
+                out.clone(),
+                force,
+                None,
+                None,
+                None,
+                None,
+                60,
+                &[],
+                None,
+            )
+            .await;
+            assert!(ran.unwrap());
+            let s: serde_json::Value =
+                serde_json::from_slice(&out.read("summary.json").await.unwrap().to_vec()).unwrap();
+            assert_eq!(s["pages_ok"], ok);
+            assert_eq!(text(&out, "p1.lines.jsonl").await.lines().count(), 3);
+            assert!(exists(&out, "p1/t2.png").await);
+        }
+        std::fs::remove_file(&f).unwrap();
     }
 
     #[test]
@@ -2212,7 +2454,7 @@ mod tests {
             ["a.jpeg", "a.png", "b.PNG"]
         );
         assert_eq!(
-            store::done(&op)
+            store::done(&op, ".alto.xml")
                 .await
                 .unwrap()
                 .into_iter()
@@ -2251,7 +2493,7 @@ mod tests {
         );
         let left = std::fs::read_dir(dir.join(".archaic-tmp")).map_or(0, Iterator::count);
         assert_eq!(left, 0, "temp files left behind");
-        assert_eq!(store::done(&op).await.unwrap().len(), 1);
+        assert_eq!(store::done(&op, ".alto.xml").await.unwrap().len(), 1);
         // an input folder is only read: no staging directory appears in it
         let input = store::open(dir.to_str().unwrap(), false).unwrap();
         store::images(&input).await.unwrap();
