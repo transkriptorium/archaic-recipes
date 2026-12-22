@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New: `Pool::watch`, an optional `CallWatch` that is told when each call to a service or a model starts and ends, for a host that counts them. Without one nothing changes.
+
 ## 0.11.1
 
 - The memory budget also covers the reading of a page's document. A step that has to read one in `needs` says beforehand what that takes, with `TransformSet::reading`; it is reserved before `needs` is asked and then changed to what the page needs. A document that is too large for the budget is refused before it is read.

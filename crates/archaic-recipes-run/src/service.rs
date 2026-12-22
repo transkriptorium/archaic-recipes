@@ -6,6 +6,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Is told of every call to a service as it starts, failed ones and further tries included; what it returns is dropped when the call ends.
+pub trait CallWatch: Send + Sync + std::fmt::Debug {
+    fn started(&self) -> Box<dyn Send + Sync>;
+}
+
 /// The base URLs of one service and how many calls are in flight on each. Cheap to clone (the counters are shared).
 #[derive(Debug, Clone)]
 pub struct Pool {
@@ -14,6 +19,8 @@ pub struct Pool {
     next: Arc<AtomicUsize>,
     /// The name the server serves its model under, when not the one the recipe declares.
     pub served_as: Option<String>,
+    /// For a caller that counts the calls.
+    pub watch: Option<Arc<dyn CallWatch>>,
 }
 
 /// One URL picked from a pool; the call counts as in flight until it is dropped.
@@ -21,6 +28,7 @@ pub struct Lease {
     pub index: usize,
     pub url: Url,
     inflight: Arc<Vec<AtomicUsize>>,
+    _seen: Option<Box<dyn Send + Sync>>,
 }
 
 impl Drop for Lease {
@@ -37,6 +45,7 @@ impl Pool {
             inflight,
             next: Arc::default(),
             served_as: None,
+            watch: None,
         }
     }
 
@@ -72,6 +81,7 @@ impl Pool {
             index,
             url: self.urls[index].clone(),
             inflight: self.inflight.clone(),
+            _seen: self.watch.as_ref().map(|w| w.started()),
         })
     }
 }
@@ -411,6 +421,42 @@ impl ServiceClient {
 mod tests {
     use super::*;
     use bytes::Bytes;
+
+    #[derive(Debug, Default)]
+    struct Count(Arc<(AtomicUsize, AtomicUsize)>);
+
+    struct Ends(Arc<(AtomicUsize, AtomicUsize)>);
+
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0.1.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    impl CallWatch for Count {
+        fn started(&self) -> Box<dyn Send + Sync> {
+            self.0.0.fetch_add(1, Ordering::SeqCst);
+            Box::new(Ends(self.0.clone()))
+        }
+    }
+
+    #[test]
+    fn a_watch_is_told_when_each_call_starts_and_ends() {
+        let seen = Arc::<(AtomicUsize, AtomicUsize)>::default();
+        let now = || (seen.0.load(Ordering::SeqCst), seen.1.load(Ordering::SeqCst));
+        let mut pool = Pool::single("http://127.0.0.1:1/").unwrap();
+        pool.watch = Some(Arc::new(Count(seen.clone())));
+        // a client holds a clone
+        let pool = pool.clone();
+        let (a, b) = (pool.pick(&[]), pool.pick(&[]));
+        assert_eq!(now(), (2, 0));
+        drop(a);
+        assert_eq!(now(), (2, 1));
+        // no server left to try is no call
+        assert!(pool.pick(&[0]).is_none());
+        drop(b);
+        assert_eq!(now(), (2, 2));
+    }
 
     #[test]
     fn multipart_body_has_every_part_and_a_closing_boundary() {
