@@ -13,6 +13,7 @@ path = "src/main.rs"
 bytes = "1.12.2"
 clap.workspace = true
 futures = "0.3.34"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 image = { workspace = true, features = ["jpeg", "png"] }
 parquet = { version = "60.2.0", default-features = false, features = ["snap", "zstd", "flate2-rust_backend", "lz4"] }
 archaic-recipes-core = { version = "0.9.1", path = "../archaic-recipes-core" }

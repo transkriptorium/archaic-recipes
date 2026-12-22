@@ -9,7 +9,7 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::{self, LocalBoxStream};
 use opendal::Operator;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -157,6 +157,8 @@ struct Writer {
     /// output name -> wire
     wires: BTreeMap<String, String>,
     truncated: Mutex<Vec<String>>,
+    /// Keys of files that were there before and may be the user's: not overwritten, and not removed when a page fails.
+    keep: std::sync::OnceLock<HashSet<String>>,
 }
 
 impl OutputWriter for Writer {
@@ -192,10 +194,40 @@ impl Writer {
             .collect()
     }
 
+    /// Every name a run with these pages writes or may delete, by its key (`pairs::same_file_key`).
+    fn all_names<'a>(&self, pages: impl Iterator<Item = &'a str>) -> HashMap<String, String> {
+        pages
+            .flat_map(|pid| self.names(pid))
+            .chain(["summary.json".to_string()])
+            .map(|n| (pairs::same_file_key(&n), n))
+            .collect()
+    }
+
+    fn keeps(&self, name: &str) -> bool {
+        self.keep
+            .get()
+            .is_some_and(|k| k.contains(&pairs::same_file_key(name)))
+    }
+
+    /// Writes one of the page's outputs.
+    async fn output(&self, name: &str, body: Vec<u8>) -> std::io::Result<()> {
+        if self.keeps(name) {
+            let old = self.out.read(name).await.map(|b| b.to_vec());
+            return if old.is_ok_and(|b| b == body) {
+                Ok(())
+            } else {
+                Err(std::io::Error::other(format!(
+                    "{name} is already there with other content and may not be a result: --force replaces it"
+                )))
+            };
+        }
+        put(&self.out, name, body).await
+    }
+
     /// Drops those files, so a page that fails leaves nothing
     /// stale: before `--force` reprocesses it, and after a failed write.
     async fn clear(&self, pid: &str) -> Result<(), String> {
-        for n in self.names(pid) {
+        for n in self.names(pid).into_iter().filter(|n| !self.keeps(n)) {
             self.out.delete(&n).await.map_err(store::err)?;
         }
         Ok(())
@@ -219,10 +251,12 @@ impl Writer {
                     ),
                     j => ("json", j.to_string()),
                 };
-                put(&self.out, &format!("{pid}.{name}.{ext}"), body.into_bytes()).await?;
+                self.output(&format!("{pid}.{name}.{ext}"), body.into_bytes())
+                    .await?;
             }
             if let Some(a) = get("alto").and_then(Value::alto_xml) {
-                put(&self.out, &format!("{pid}.alto.xml"), a.into_bytes()).await?;
+                self.output(&format!("{pid}.alto.xml"), a.into_bytes())
+                    .await?;
             }
             if let Some(Value::PeroResult(p)) = get("source")
                 && archaic_recipes_run::pero::PeroPage::from_value(p).is_ok_and(|p| p.truncated())
@@ -318,28 +352,29 @@ async fn listed(at: &Place) -> Result<Vec<String>, String> {
     }
 }
 
-/// The run's pages. `images` is where the recipe's image comes from, `docs` where its page document does (`plain` when the user named that place for them),
-/// None for an input the recipe lacks. `own` tells whether this run writes a file of that name into the documents' place.
+/// The run's pages, and every document that was considered. `images` is where the recipe's image comes from, `docs` where its page document does (`plain`
+/// when the user named that place for them), None for an input the recipe lacks.
 async fn find_pages(
     images: Option<&Place>,
     docs: Option<(&Place, bool)>,
     alto: bool,
-    own: impl Fn(&str, &str) -> bool,
-) -> Result<Paired, String> {
-    let mut imgs = match images {
+) -> Result<(Paired, Vec<String>), String> {
+    let mut all = match images {
         None => vec![],
-        Some((op, None)) => store::images(op).await?,
         Some((_, Some(n))) if !store::is_image(n) => {
             return Err(format!("{n}: not a page image (jpg, jpeg or png)"));
         }
+        Some((op, None)) if docs.is_none() => store::images(op).await?,
         Some(at) => listed(at).await?,
     };
+    all.sort();
+    let mut imgs: Vec<_> = all.iter().filter(|n| store::is_image(n)).cloned().collect();
     let Some((at, plain)) = docs else {
-        return Ok(pairs::images_only(&imgs));
+        return Ok((pairs::images_only(&imgs), vec![]));
     };
     let stem = |n: &str| n.rsplit_once('.').map_or(n, |(s, _)| s).to_string();
-    let mut names = listed(at).await?;
     if let Some(n) = &at.1 {
+        listed(at).await?;
         if store::is_image(n) {
             return Err(format!("{n}: an image, not a page document"));
         }
@@ -350,31 +385,35 @@ async fn find_pages(
             None => Some(pairs::document(n, true).map_or(stem(n), |(id, _)| id.into())),
         };
         if let Some(id) = id {
-            if own(&id, n) {
-                return Err(format!(
-                    "{n}: this run would overwrite it, choose another --out"
-                ));
-            }
-            return Ok(Paired {
-                pages: vec![(id, imgs.pop(), Some(n.clone()))],
+            let page = (id, imgs.pop(), Some(n.clone()));
+            let paired = Paired {
+                pages: vec![page],
                 ..Default::default()
-            });
+            };
+            return Ok((paired, vec![]));
         }
     }
-    // what a run writes is never its input
+    // one listing serves a folder with both
+    let shared = images.is_some_and(|i| {
+        i.1.is_none() && at.1.is_none() && store::inside(&i.0, &at.0).as_deref() == Some("")
+    });
+    let mut names = if shared { all } else { listed(at).await? };
     names.retain(|n| {
-        let doc = pairs::document(n, plain || images.is_none());
-        doc.is_some_and(|(id, _)| !own(id, n)) && (!alto || n.ends_with(".alto.xml"))
+        pairs::document(n, plain || images.is_none())
+            .is_some_and(|(_, rank)| !alto || rank == pairs::ALTO)
     });
     if images.is_none() {
-        return Ok(pairs::documents_only(&names));
+        return Ok((pairs::documents_only(&names), names));
     }
-    if let Some((_, Some(image))) = images {
+    let p = match images {
         // the folder's other documents have nothing to do with this page
-        let id = stem(image);
-        names.retain(|n| pairs::document(n, plain).is_some_and(|(i, _)| i == id));
-    }
-    let p = pairs::pair(&imgs, &names, plain);
+        Some((_, Some(_))) => {
+            let mut p = pairs::pair(&imgs, &names, plain)?;
+            p.unpaired.retain(|n| store::is_image(n));
+            p
+        }
+        _ => pairs::pair(&imgs, &names, plain)?,
+    };
     if p.pages.is_empty() {
         let suffixes = if alto {
             ".alto.xml".into()
@@ -390,7 +429,81 @@ async fn find_pages(
             "{what}: looked for <image name without its extension> and one of {suffixes}{more}; --tsdo names another file or folder"
         ));
     }
-    Ok(p)
+    Ok((p, names))
+}
+
+/// Keeps the run's results and its input apart. An image or document of the run whose name is among those the run writes or deletes, for any page, is an
+/// error, before anything is written. Another document with such a name is most likely an earlier run's result: it is no input, and its key is returned, for
+/// the writer not to overwrite it unasked. `at` is where the documents or images lie, as seen from `--out` (see `store::inside`).
+fn keep_apart(
+    found: &mut Paired,
+    docs: &[String],
+    w: &Writer,
+    images_at: Option<String>,
+    docs_at: Option<String>,
+) -> Result<HashSet<String>, String> {
+    if images_at.is_none() && docs_at.is_none() {
+        return Ok(HashSet::new());
+    }
+    let written = w.all_names(found.pages.iter().map(|p| p.0.as_str()));
+    let hit = |at: &Option<String>, n: &str| {
+        let key = pairs::same_file_key(&format!("{}{n}", at.as_ref()?));
+        Some((written.get(&key)?, key))
+    };
+    let mut used = HashSet::new();
+    for (_, image, doc) in &found.pages {
+        for (at, n) in [(&images_at, image), (&docs_at, doc)] {
+            let Some(n) = n else { continue };
+            if let Some((own, _)) = hit(at, n) {
+                return Err(format!(
+                    "{n} is an input of this run, and the run would write {own} over it: choose another --out"
+                ));
+            }
+            used.insert(n.as_str());
+        }
+    }
+    let mut results = HashSet::new();
+    for n in docs.iter().filter(|n| !used.contains(n.as_str())) {
+        if let Some((_, key)) = hit(&docs_at, n) {
+            found.unpaired.retain(|u| u != n);
+            results.insert(key);
+        }
+    }
+    Ok(results)
+}
+
+/// What a person should see before the pages run: one pair as an example, for the names are all that was compared, then what is ignored or not run. Of
+/// each kind the first 20; `summary.json` has every unpaired name.
+fn notes(found: &Paired) -> Vec<String> {
+    let mut out = vec![];
+    if let Some((_, Some(image), Some(doc))) = found.pages.first() {
+        let n = found.pages.len();
+        out.push(format!(
+            "{n} pages paired by name, for example {image} with {doc}"
+        ));
+    }
+    let warnings = found
+        .warnings
+        .iter()
+        .map(|m| format!("warning: {m}"))
+        .collect();
+    let unpaired = found.unpaired.iter().map(|n| {
+        let lacks = if store::is_image(n) {
+            "page document"
+        } else {
+            "image"
+        };
+        format!("{n}: has no {lacks}, not run")
+    });
+    for mut lines in [warnings, unpaired.collect::<Vec<_>>()] {
+        let more = lines.len().saturating_sub(20);
+        lines.truncate(20);
+        out.append(&mut lines);
+        if more > 0 {
+            out.push(format!("and {more} more like this"));
+        }
+    }
+    out
 }
 
 /// Reads each page's files when the runner pulls the page (a few ahead), so a slow GET never stalls pages in flight. `--force` drops a page's old results first. A page that cannot be read goes to `unread`.
@@ -427,7 +540,7 @@ fn read_pages(
                         partner,
                     }),
                     Err(e) => {
-                        eprintln!("skipping {e}");
+                        eprintln!("failed to read {e}");
                         unread.lock().unwrap().push((id, e));
                         None
                     }
@@ -560,9 +673,11 @@ async fn run_cmd(
             .filter_map(|o| Some((o.name.clone(), o.wire.as_ref()?.from.clone())))
             .collect(),
         truncated: Mutex::default(),
+        keep: Default::default(),
     });
     let skipped = Skipped::default();
-    let done = if force {
+    // without an output `alto`, an ALTO in `--out` is not this recipe's result
+    let done = if force || !w.wires.contains_key("alto") {
         HashSet::new()
     } else {
         store::done(&out).await?
@@ -582,19 +697,25 @@ async fn run_cmd(
                 .as_ref()
                 .map(|_| (tsdo.as_ref().unwrap_or(&beside), tsdo.is_some()));
             let alto = doc_input.as_ref().is_some_and(|d| d.ty == PortType::Alto);
-            let same = docs.is_some_and(|(d, _)| store::same_place(&d.0, &out));
-            let own = |id: &str, n: &str| same && w.names(id).iter().any(|x| x == n);
-            let found = find_pages(images, docs, alto, own).await?;
-            for m in &found.warnings {
-                eprintln!("warning: {m}");
+            let docs_at = docs.and_then(|(d, _)| store::inside(&out, &d.0));
+            // documents alone, from the output folder: a result would be a page of the next run
+            if images.is_none() && beside.1.is_none() && docs_at.as_deref() == Some("") {
+                let page =
+                    |n: &String| pairs::document(n, true).is_some_and(|(id, _)| id != "<page>");
+                if let Some(n) = w.names("<page>").into_iter().find(page) {
+                    return Err(format!(
+                        "--out is the folder of the page documents, where the next run would take {n} for one of them: choose another --out"
+                    ));
+                }
             }
-            for n in &found.unpaired {
-                let lacks = if store::is_image(n) {
-                    "page document"
-                } else {
-                    "image"
-                };
-                eprintln!("{n}: has no {lacks}, not run");
+            let (mut found, seen) = find_pages(images, docs, alto).await?;
+            let images_at = images.and_then(|i| store::inside(&out, &i.0));
+            let results = keep_apart(&mut found, &seen, &w, images_at, docs_at)?;
+            if !force {
+                let _ = w.keep.set(results);
+            }
+            for l in notes(&found) {
+                eprintln!("{l}");
             }
             unpaired = found.unpaired;
             // pages with an ALTO already are not read
@@ -649,6 +770,7 @@ async fn run_cmd(
     };
     let degenerate = Arc::new(Mutex::new(Vec::<String>::new()));
     let (w2, d2) = (w.clone(), degenerate.clone());
+    let reads_images = image_input.is_some();
     let (image_name, doc_name) = (image_input, doc_input.as_ref().map(|d| d.name.clone()));
     let (writes_alto, reads_tsdo) = (
         w.wires.contains_key("alto"),
@@ -739,7 +861,9 @@ async fn run_cmd(
     if doc_input.is_some() {
         summary["unpaired"] = serde_json::json!(unpaired);
         let images = unpaired.iter().filter(|n| store::is_image(n)).count();
-        without = format!(", {images} without their TSDO");
+        if reads_images {
+            without = format!(", {images} without their page document");
+        }
         if unpaired.len() > images {
             without += &format!(", {} without their image", unpaired.len() - images);
         }
@@ -752,13 +876,20 @@ async fn run_cmd(
     .await
     .map_err(|e| e.to_string())?;
     eprintln!(
-        "{} pages ok, {} skipped, {} failed, {} degenerate, {} truncated{without}",
+        "{} pages ok, {} already done, {} failed, {} degenerate, {} truncated{without}",
         s.pages_ok,
         n_skipped.load(SeqCst),
         s.pages_failed.len(),
         degenerate.lock().unwrap().len(),
         w.truncated.lock().unwrap().len()
     );
+    // a run that did nothing is a success only if all there was to do is done
+    let ran = s.pages_ok + degenerate.lock().unwrap().len() > 0;
+    let lost = !unread.lock().unwrap().is_empty() || !skipped.lock().unwrap().is_empty();
+    if s.pages_failed.is_empty() && !ran && (lost || n_skipped.load(SeqCst) == 0) {
+        eprintln!("no page was run");
+        return Ok(false);
+    }
     Ok(s.pages_failed.is_empty())
 }
 
@@ -1215,18 +1346,28 @@ mod tests {
                 inputs: ins.iter().map(|(n, t)| (n.to_string(), *t)).collect(),
                 outputs: [("alto".to_string(), PortType::Alto)].into(),
             };
+            let json = |ins: &[(&str, PortType)]| archaic_recipes_core::TransformSig {
+                outputs: [("raw".to_string(), PortType::Json)].into(),
+                ..sig(ins)
+            };
             let (image, page) = (("image", PortType::Image), ("page", PortType::Tsdo));
             [
                 ("test.join".into(), sig(&[image, page])),
                 ("test.doc".into(), sig(&[page])),
                 ("test.alto".into(), sig(&[image, ("page", PortType::Alto)])),
                 ("test.image".into(), sig(&[image])),
+                ("test.raw".into(), json(&[image, page])),
+                ("test.rawdoc".into(), json(&[page])),
+                (
+                    "test.rawalto".into(),
+                    json(&[image, ("page", PortType::Alto)]),
+                ),
             ]
             .into()
         }
         fn apply(
             &self,
-            _: &str,
+            name: &str,
             ins: &archaic_recipes_run::transform::Ports,
             _: &serde_json::Value,
             _: &archaic_recipes_run::transform::Deps,
@@ -1245,6 +1386,10 @@ mod tests {
                 Some(v) => v.alto_xml().unwrap(),
                 None => "alone".into(),
             };
+            if name.starts_with("test.raw") {
+                let raw = Value::Json(Arc::new(json!(text)));
+                return Ok(([("raw".to_string(), raw)].into(), None, None));
+            }
             let alto = Value::Alto(Arc::new(text.into()));
             Ok(([("alto".to_string(), alto)].into(), None, None))
         }
@@ -1315,6 +1460,15 @@ mod tests {
         std::fs::remove_file(&f).unwrap();
         let s = out.read("summary.json").await.unwrap().to_vec();
         Ok((ok, serde_json::from_slice(&s).unwrap()))
+    }
+
+    trait IntoPlace {
+        fn into_place(self) -> Place;
+    }
+    impl IntoPlace for Operator {
+        fn into_place(self) -> Place {
+            (self, None)
+        }
     }
 
     async fn text(op: &Operator, n: &str) -> String {
@@ -1451,7 +1605,6 @@ mod tests {
             ("a.jpg", jpeg()),
             ("a.tsdo.json", b"doc".to_vec()),
             ("b.jpg", jpeg()),
-            ("b.alto.xml", b"mine".to_vec()),
         ] {
             std::fs::write(dir.join(n), b).unwrap();
         }
@@ -1469,8 +1622,12 @@ mod tests {
                 .unwrap();
             assert!(ok && s["unpaired"] == json!(["b.jpg"]), "{s}");
             assert_eq!(text(&out, "a.alto.xml").await, "a.tsdo.json doc");
-            assert_eq!(text(&out, "b.alto.xml").await, "mine");
         }
+        // the only document of a page has the name of what the run writes for it
+        out.write("b.alto.xml", "mine").await.unwrap();
+        let e = join(&both(), input(), None, &out, None, true).await;
+        assert!(e.unwrap_err().contains("b.alto.xml"));
+        assert_eq!(text(&out, "b.alto.xml").await, "mine");
         let one = |n: &str| (input().0, Some(n.to_string()));
         let e = join(
             &both(),
@@ -1482,9 +1639,230 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(e.contains("overwrite"), "{e}");
+        assert!(e.contains("--out"), "{e}");
         assert_eq!(text(&out, "b.alto.xml").await, "mine");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A folder of its own on disk, as the place of input and output.
+    fn shared(tag: &str, files: &[&str]) -> (PathBuf, impl Fn(Option<&str>) -> Place, Operator) {
+        let dir = std::env::temp_dir().join(format!("ar-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in files {
+            let body = if store::is_image(n) {
+                jpeg()
+            } else {
+                format!("mine {n}").into_bytes()
+            };
+            std::fs::write(dir.join(n), body).unwrap();
+        }
+        let d = dir.to_str().unwrap().to_string();
+        let out = store::open(&d, true).unwrap();
+        let place =
+            move |one: Option<&str>| (store::open(&d, false).unwrap(), one.map(String::from));
+        (dir, place, out)
+    }
+
+    /// `both`, with a JSON output `raw` and no ALTO.
+    fn raw() -> String {
+        both()
+            .replace("name: test.join", "name: test.raw")
+            .replace(
+                "name: alto, type: alto, wire: j.alto",
+                "name: raw, type: json, wire: j.raw",
+            )
+            .replace("outputs: {alto: alto}", "outputs: {raw: json}")
+    }
+
+    /// Page `a` writes `a.raw.json`, which is the document of page `a.raw`: the run stops before it writes or deletes anything.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_stops_if_any_page_would_overwrite_an_input() {
+        for doc in ["a.raw.json", "A.Raw.JSON"] {
+            let image = doc.replace(".json", ".jpg").replace(".JSON", ".jpg");
+            let files = ["a.jpg", "a.json", &image, doc];
+            let (dir, at, out) = shared("loss", &files);
+            for (images, docs) in [
+                (at(None), Some(at(None))),
+                (
+                    folder(&["a.jpg", &image]).await.into_place(),
+                    Some(at(None)),
+                ),
+            ] {
+                for force in [false, true] {
+                    let e = join(&raw(), images.clone(), docs.clone(), &out, None, force)
+                        .await
+                        .unwrap_err();
+                    assert!(
+                        e.contains(doc) && e.contains("a.raw.json") && e.contains("--out"),
+                        "{e}"
+                    );
+                }
+            }
+            let mut there: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .filter(|n| n != ".archaic-tmp")
+                .collect();
+            there.sort();
+            let mut files = files.to_vec();
+            files.sort();
+            assert_eq!(there, files);
+            assert_eq!(text(&out, doc).await, format!("mine {doc}"));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        // the summary is one of the names
+        let (dir, at, out) = shared("loss2", &["a.jpg", "summary.json"]);
+        let e = join(
+            &raw(),
+            at(Some("a.jpg")),
+            Some(at(Some("summary.json"))),
+            &out,
+            None,
+            false,
+        )
+        .await;
+        assert!(e.unwrap_err().contains("summary.json"));
+        assert_eq!(text(&out, "summary.json").await, "mine summary.json");
+        std::fs::remove_dir_all(&dir).unwrap();
+        // the output folder may hold the input folder
+        let (dir, at, out) = shared("loss3", &["a.jpg", "a.json", "a.raw.jpg", "a.raw.json"]);
+        let up = store::open(dir.parent().unwrap().to_str().unwrap(), true).unwrap();
+        assert_eq!(
+            store::inside(&up, &at(None).0).unwrap(),
+            format!("{}/", dir.file_name().unwrap().display())
+        );
+        assert_eq!(store::inside(&out, &at(None).0).as_deref(), Some(""));
+        assert_eq!(store::inside(&at(None).0, &up), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Reruns where input and output are one folder: the pages stay the same, and a file that may be the user's is not overwritten without `--force`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rerun_does_not_read_its_own_results() {
+        let (dir, at, out) = shared("again", &["a.jpg", "a.json", "z.raw.json"]);
+        for force in [false, false, true, false] {
+            let (ok, s) = join(&raw(), at(None), Some(at(None)), &out, None, force)
+                .await
+                .unwrap();
+            assert!(ok, "{s}");
+            assert_eq!(
+                (&s["pages_ok"], &s["unpaired"]),
+                (&json!(1), &json!(["z.raw.json"]))
+            );
+        }
+        std::fs::write(dir.join("a.raw.json"), "\"other\"").unwrap();
+        let (ok, s) = join(&raw(), at(None), Some(at(None)), &out, None, false)
+            .await
+            .unwrap();
+        let e = s["pages_failed"][0]["error"].as_str().unwrap();
+        assert!(
+            !ok && e.contains("a.raw.json") && e.contains("--force"),
+            "{e}"
+        );
+        assert_eq!(text(&out, "a.raw.json").await, "\"other\"");
+        assert!(
+            join(&raw(), at(None), Some(at(None)), &out, None, true)
+                .await
+                .unwrap()
+                .0
+        );
+        assert_ne!(text(&out, "a.raw.json").await, "\"other\"");
+        std::fs::remove_dir_all(&dir).unwrap();
+        // documents alone: what the run writes could not be told from a page the next time
+        let recipe = raw()
+            .replace(IMAGE, "")
+            .replace("[, ", "[")
+            .replace("image: input.scan, ", "")
+            .replace("test.raw", "test.rawdoc");
+        let (dir, at, out) = shared("again2", &["a.json"]);
+        let e = join(&recipe, at(None), None, &out, None, false)
+            .await
+            .unwrap_err();
+        assert!(e.contains(".raw.json") && e.contains("--out"), "{e}");
+        assert!(
+            join(&recipe, at(None), None, &mem(), None, false)
+                .await
+                .unwrap()
+                .0
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_that_did_nothing_is_no_success() {
+        // the ALTO is the input, not a result
+        let alto = "{name: doc, type: alto}";
+        let recipe = raw().replace(DOC, alto).replace("test.raw", "test.rawalto");
+        let (dir, at, out) = shared("noalto", &["a.jpg", "a.alto.xml"]);
+        for _ in 0..2 {
+            let (ok, s) = join(&recipe, at(None), None, &out, None, false)
+                .await
+                .unwrap();
+            assert!(ok);
+            assert_eq!((&s["pages_ok"], &s["skipped"]), (&json!(1), &json!(0)));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        // no page at all, or none that can be read
+        let recipe = join_recipe("test.image", &[IMAGE], "image: input.scan");
+        assert!(
+            !join(
+                &recipe,
+                folder(&["a.txt"]).await.into_place(),
+                None,
+                &mem(),
+                None,
+                false
+            )
+            .await
+            .unwrap()
+            .0
+        );
+        // all done is a success
+        let (input, out) = (folder(&["a.jpg"]).await.into_place(), mem());
+        assert!(
+            join(&recipe, input.clone(), None, &out, None, false)
+                .await
+                .unwrap()
+                .0
+        );
+        let (ok, s) = join(&recipe, input, None, &out, None, false).await.unwrap();
+        assert!(ok && s["skipped"] == 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn accents_pair_however_they_are_stored() {
+        // one letter, or a letter and its accent, as a Mac stores it
+        let (one, two) = ("p\u{e1}gina", "pa\u{301}gina");
+        for (image, doc) in [(one, two), (two, one)] {
+            let input = folder(&[&format!("{image}.jpg"), &format!("{doc}.TSDO.JSON")]).await;
+            let out = mem();
+            let (ok, s) = join(&both(), input.into_place(), None, &out, None, false)
+                .await
+                .unwrap();
+            assert!(
+                ok && s["pages_ok"] == 1 && s["unpaired"] == json!([]),
+                "{s}"
+            );
+            // the page keeps its image's own name
+            assert_eq!(
+                text(&out, &format!("{image}.alto.xml")).await,
+                format!("{doc}.TSDO.JSON doc")
+            );
+        }
+        let input = folder(&[
+            &format!("{one}.jpg"),
+            &format!("{two}.jpg"),
+            &format!("{one}.tsdo.json"),
+        ])
+        .await;
+        let e = join(&both(), input.into_place(), None, &mem(), None, false)
+            .await
+            .unwrap_err();
+        assert!(
+            e.contains(&format!("{one}.jpg")) && e.contains(&format!("{two}.jpg")),
+            "{e}"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1574,6 +1952,33 @@ mod tests {
         let e = load(&archaic_recipes_run::NoTransforms, &f, None, &[]).unwrap_err();
         assert!(e.contains("is not in the services file"), "{e}");
         std::fs::remove_file(&f).unwrap();
+    }
+
+    #[test]
+    fn a_run_first_shows_a_pair_and_no_endless_list() {
+        let page = |i: usize| {
+            (
+                format!("p{i}"),
+                Some(format!("p{i}.jpg")),
+                Some(format!("p{i}.json")),
+            )
+        };
+        let found = Paired {
+            pages: (1..4).map(page).collect(),
+            unpaired: (0..50).map(|i| format!("x{i}.jpg")).collect(),
+            warnings: vec!["w".into()],
+        };
+        let lines = notes(&found);
+        assert_eq!(
+            lines[0],
+            "3 pages paired by name, for example p1.jpg with p1.json"
+        );
+        assert_eq!(lines[1], "warning: w");
+        assert_eq!(
+            (lines.len(), lines[22].as_str()),
+            (23, "and 30 more like this")
+        );
+        assert!(notes(&pairs::images_only(&["a.jpg".into()])).is_empty());
     }
 
     #[test]
@@ -1678,7 +2083,7 @@ mod tests {
         );
         let pages = async |only: Option<&str>| {
             let at = (op.clone(), only.map(String::from));
-            find_pages(Some(&at), None, false, |_, _| false).await
+            find_pages(Some(&at), None, false).await.map(|f| f.0)
         };
         let found = pages(None).await.unwrap();
         let ids: Vec<_> = found.pages.iter().map(|p| p.0.as_str()).collect();

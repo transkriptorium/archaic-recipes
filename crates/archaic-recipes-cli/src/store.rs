@@ -199,10 +199,18 @@ pub async fn images(op: &Operator) -> Result<Vec<String>, String> {
     Ok(v)
 }
 
-/// Whether both are one folder or prefix; the store resolves links and `..` in a local root.
-pub fn same_place(a: &Operator, b: &Operator) -> bool {
-    let (a, b) = (a.info(), b.info());
-    (a.scheme(), a.name(), a.root()) == (b.scheme(), b.name(), b.root())
+/// The path of `place` as seen from `out`: empty when they are one folder or prefix, `sub/` when it lies in it, None when it lies elsewhere. The store
+/// resolves links and `..` in a local root.
+pub fn inside(out: &Operator, place: &Operator) -> Option<String> {
+    let (out, place) = (out.info(), place.info());
+    let root = |r: String| format!("{}/", r.trim_end_matches('/'));
+    ((out.scheme(), out.name()) == (place.scheme(), place.name()))
+        .then(|| {
+            root(place.root())
+                .strip_prefix(&root(out.root()))
+                .map(String::from)
+        })
+        .flatten()
 }
 
 fn stems(names: &[String], suffix: &str) -> BTreeSet<String> {
