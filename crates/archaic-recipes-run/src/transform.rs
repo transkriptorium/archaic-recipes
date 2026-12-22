@@ -87,6 +87,7 @@ pub trait TransformSet: Send + Sync {
     /// The most memory `needs` takes for this page, in bytes, if it has to read a document to know what the page needs. It is reserved before `needs` is asked,
     /// with the page's input files, which the engine counts by itself. Tell it from names, lengths and headers (`TsdoDoc::name`, `TsdoDoc::bytes`), and
     /// read nothing here: nothing is reserved yet. An error refuses the page unread. 0, the default, is for a step whose `needs` reads headers only.
+    /// While the document is read, other pages may wait: the run's time limit for a call holds for it too. A set that wraps another passes this on.
     fn reading(
         &self,
         _name: &str,
@@ -97,7 +98,7 @@ pub trait TransformSet: Send + Sync {
     }
     /// What a one-to-many step needs for this page, asked before the page starts, without the page's input files. It may take as much memory as `reading`
     /// said; with 0 it reads headers and sizes and decodes nothing. What it keeps for `start`, such as a parsed document, belongs to `Needs::page`.
-    /// Images are never decoded here.
+    /// Images are never decoded here. It must not wait for another run on the same budget, which could be waiting for this page.
     fn needs(
         &self,
         name: &str,

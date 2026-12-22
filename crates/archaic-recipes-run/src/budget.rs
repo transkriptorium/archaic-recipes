@@ -69,7 +69,8 @@ impl Budget {
 
     /// A page's turn to reserve, in the order they came; it keeps it until it has all it needs. A page may reserve in two parts and holds the first while it
     /// waits for the second. If another page could wait for memory at the same time, the two could wait for each other for ever. So everybody who is
-    /// waiting is behind the one whose turn it is, and that one waits only for pages that already have all they need and will give it back.
+    /// waiting is behind the one whose turn it is, and that one waits only for pages that already have all they need and will give it back. Who needs no
+    /// waiting (`try_reserve`) needs no turn.
     pub(crate) async fn turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.turn.lock().await
     }
@@ -79,12 +80,23 @@ impl Budget {
         let kib = bytes.div_ceil(KIB);
         debug_assert!(kib * KIB <= self.total);
         let permit = self.free.clone().acquire_many_owned(kib as u32).await;
+        self.taken(kib, permit.expect("the semaphore is never closed"))
+    }
+
+    /// `bytes`, at most `total`, if they are free now. It takes nothing from the one who waits: what comes back goes to that one first.
+    pub(crate) fn try_reserve(self: &Arc<Self>, bytes: u64) -> Option<Reservation> {
+        let kib = bytes.div_ceil(KIB);
+        let permit = self.free.clone().try_acquire_many_owned(kib as u32).ok()?;
+        Some(self.taken(kib, permit))
+    }
+
+    fn taken(self: &Arc<Self>, kib: u64, permit: OwnedSemaphorePermit) -> Reservation {
         let now = self.reserved.fetch_add(kib * KIB, SeqCst) + kib * KIB;
         self.peak.fetch_max(now, SeqCst);
         Reservation {
             budget: self.clone(),
             bytes: kib * KIB,
-            permit: permit.expect("the semaphore is never closed"),
+            permit,
         }
     }
 }
@@ -203,6 +215,7 @@ mod tests {
         assert!(tokio::time::timeout(wait, &mut large).await.is_err());
         // it came later, so it waits behind the large one though it would fit
         assert!(tokio::time::timeout(wait, b.reserve(1)).await.is_err());
+        assert!(b.try_reserve(1).is_none());
         drop(large);
         let next = tokio::time::timeout(wait, b.reserve(9 * KIB)).await;
         assert_eq!((b.reserved(), b.peak()), (10 * KIB, 10 * KIB));

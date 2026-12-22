@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.11.0.
+Status: v0.11.1.
 
 ## Install
 
@@ -160,7 +160,9 @@ For page `p1` this gives `p1/<id>.png` for each item and the list `p1.lines.json
 A step that makes many files keeps a page in memory while it works on it. So that many large pages do not fill the machine, each page says what it needs before it is decoded, and waits until that much of the **memory budget** is free. The budget is one for the whole process: half of the machine's memory, or of the container's limit if that is smaller, unless you say `--memory-budget 8G`.
 
 - If a page does not fit with all its items at once (the step's `concurrency`), fewer are made at a time.
-- A step may have to read a page's document, not only its size, to know what the page needs. Then the memory for the reading is reserved first, and changed to what the page needs afterwards. Only one page at a time does this, over all runs of the process, so that two pages never wait for each other's memory. A document that the budget cannot hold while it is read is refused unread.
+- A step may have to read a page's document, not only its size, to know what the page needs. Then the memory for the reading is reserved first, and changed to what the page needs afterwards. A document that the budget cannot hold while it is read is refused unread.
+- Only one page at a time does this, over all runs of the process, so that two pages never wait for each other's memory. Until it has all it needs, every other page that reads a document first, or that does not fit at once, waits too. A page that reads none and fits starts right away.
+- Reading a document may take as long as one service call (600 s unless you say `--timeout-secs`, or `timeout_secs` on the node). After that its page fails and the next has its turn. The reading itself cannot be stopped, so its memory stays reserved until it ends. If many clients share a process, choose a much shorter time.
 - An item that would not fit even alone fails by itself. A page that would not fit is refused. Both messages give the need and the budget.
 
 **What the budget does not cover.** It adds up the sizes of the input files, which the program knows, and what the steps say they need on top. It does not measure, and it cannot stop a step that says too little. Outside it are:
@@ -178,6 +180,12 @@ memory: 39.0 MiB reserved at most of 40.0 MiB, the whole process used 131.0 MiB 
 This is a measured run: eight pages of 13 MiB of pixels, each file as large as that, cut into 300 files each. With a budget of 40 MiB the process used 119 to 131 MiB, so 80 to 90 MiB were outside it. With 120 MiB it used 157, so about 40. A budget of a few GiB leaves such a difference small. If the process used more than the budget, a warning says so. If the difference is much larger than here, a step needs more than it says: lower the budget, or correct the step's `needs`. The same figures are in `summary.json` under `memory`.
 
 Recipes without such a step do not use the budget.
+
+For a program that brings its own steps (`TransformSet`):
+
+- A step that reads a document in `needs` says in `reading` what that takes. The default is 0, which means that `needs` reads only headers.
+- A `TransformSet` that wraps another must pass `reading` on, like every other method. If it does not, documents are read outside the budget.
+- `needs` must not start a run on the same budget and wait for it: that run could wait for the turn that `needs` holds. The time limit ends it, not before.
 
 ### One transform without a recipe
 

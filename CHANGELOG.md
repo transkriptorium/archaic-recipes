@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+## 0.11.1
+
 - The memory budget also covers the reading of a page's document. A step that has to read one in `needs` says beforehand what that takes, with `TransformSet::reading`; it is reserved before `needs` is asked and then changed to what the page needs. A document that is too large for the budget is refused before it is read.
-- New: `TransformSet::reading`, with a default of 0 that leaves a host as it was, and `TsdoDoc::name` and `TsdoDoc::bytes`.
+- One page at a time reads its document, for at most the time of a service call (`timeout_secs`, `--timeout-secs`); then its page fails. Pages that read none and fit do not wait for it.
+- New: `TransformSet::reading`, with a default of 0 that leaves a host as it was, and `TsdoDoc::name` and `TsdoDoc::bytes`. A `TransformSet` that wraps another must pass `reading` on.
 
 ## 0.11.0
 
