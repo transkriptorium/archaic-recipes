@@ -2407,6 +2407,38 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
     }
 
+    /// A corrected copy of a page's list is the user's: `--force`, or the rerun of an unfinished page, fails and names it, and touches nothing of the page.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_corrected_copy_of_a_list_is_never_touched() {
+        let recipe = tiles_recipe(LINES);
+        for force in [true, false] {
+            let out = mem();
+            assert!(
+                tiles_run(&recipe, &tiles::png(30, 20), &out, false)
+                    .await
+                    .unwrap()
+                    .0
+            );
+            let list = text(&out, "p1.lines.jsonl").await;
+            let corrected = list.replace("\"tile\"", "\"text\":\"mine\",\"tile\"");
+            out.write("p1.corrected.jsonl", corrected).await.unwrap();
+            if !force {
+                out.delete("p1.lines.jsonl").await.unwrap();
+            }
+            let before = state(&out).await;
+            let (ok, s) = tiles_run(&recipe, &tiles::png(20, 30), &out, force)
+                .await
+                .unwrap();
+            assert_eq!(state(&out).await, before, "force {force}");
+            assert!(!ok);
+            let e = s["pages_failed"][0]["error"].as_str().unwrap();
+            assert!(
+                e.contains("p1.corrected.jsonl") && e.contains("--out"),
+                "{e}"
+            );
+        }
+    }
+
     /// Sessions of runs on one `--out`, killed at any point, with changing outputs, images and `--force`: whatever a run calls done is whole and of one image.
     /// `KILL_SESSIONS` sets their number.
     #[tokio::test(flavor = "multi_thread")]
@@ -2431,12 +2463,7 @@ mod tests {
             format!("{SIZE}, {NOTE}, {LINES}"),
             LINES.replace("name: lines", "name: cuts"),
         ];
-        let mine = [
-            ("p1/t3.png.txt", "mine"),
-            ("p1/own.png", "mine"),
-            ("p1.other.json", "mine"),
-        ];
-        let (mut done, mut killed) = (0, 0);
+        let (mut done, mut killed, mut corrected) = (0, 0, 0);
         for session in 0..sessions {
             let mut seed = session as u64 * 7919 + 1;
             let mut random = |n: u64| {
@@ -2446,8 +2473,16 @@ mod tests {
                 (seed >> 33) % n
             };
             let out = mem();
-            for (n, body) in mine {
-                out.write(n, body).await.unwrap();
+            // the user's files: notes, an extra PNG, and later a corrected copy of the list
+            let names = [
+                "p1/t3.png.txt",
+                "p1/own.png",
+                "p1.other.json",
+                "p1.notes.txt",
+            ];
+            let mut mine = BTreeMap::from(names.map(|n| (n.to_string(), b"mine".to_vec())));
+            for (n, body) in &mine {
+                out.write(n, body.clone()).await.unwrap();
             }
             let mut log = vec![];
             for _ in 0..8 {
@@ -2468,12 +2503,8 @@ mod tests {
                 store::kill::after(&out, None);
                 let at = format!("session {session}: {log:#?}");
                 let now = state(&out).await;
-                for (n, body) in mine {
-                    assert_eq!(
-                        now.get(n).map(Vec::as_slice),
-                        Some(body.as_bytes()),
-                        "{n}, {at}"
-                    );
+                for (n, body) in &mine {
+                    assert_eq!(now.get(n), Some(body), "{n}, {at}");
                 }
                 // what this recipe takes for done
                 let before = now.clone();
@@ -2494,6 +2525,15 @@ mod tests {
                         "p1.lines.jsonl"
                     };
                     let rows = before.get(list).unwrap_or_else(|| panic!("no list, {at}"));
+                    if random(5) == 0 && !mine.contains_key("p1.corrected.jsonl") {
+                        let copy = String::from_utf8(rows.clone())
+                            .unwrap()
+                            .replace("done", "read");
+                        out.write("p1.corrected.jsonl", copy.clone()).await.unwrap();
+                        mine.insert("p1.corrected.jsonl".into(), copy.into_bytes());
+                        log.push("the user corrects a copy of the list".into());
+                        corrected += 1;
+                    }
                     let mut page = before.clone();
                     page.retain(|n, _| n.starts_with("p1/t") && n.ends_with(".png"));
                     page.insert("p1.lines.jsonl".into(), rows.clone());
@@ -2516,8 +2556,8 @@ mod tests {
             }
         }
         assert!(
-            done > sessions && killed > sessions,
-            "{done} done, {killed} killed"
+            done > sessions && killed > sessions / 2 && corrected > sessions / 8,
+            "{done} done, {killed} killed, {corrected} corrected"
         );
     }
 

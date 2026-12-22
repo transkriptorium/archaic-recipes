@@ -347,7 +347,9 @@ impl Writer {
         Ok(r)
     }
 
-    /// The files of a page that a run made, as its record and its lists prove; and the record, without them.
+    /// The files of a page that a run made, as its record and its own lists prove; and the record, without them. Another list that names files in the page's
+    /// folder would be wrong once they are replaced. If the record names it, a recipe with another list left it, and it goes with them. Otherwise it may be
+    /// somebody's own, a corrected copy for example, and that is an error.
     async fn proven(&self, pid: &str) -> IoResult<(Files, Option<Record>)> {
         let mut record = self.record(pid).await?;
         let mut files = record
@@ -357,7 +359,6 @@ impl Writer {
         let folder = safe_name(pid);
         let mut lists = self.lists_of(pid);
         if let (true, Some(all)) = (self.has_files(), self.lists.get()) {
-            // a recipe with another name for its list has the same folder for its files
             let start = format!("{pid}.");
             let theirs = all
                 .range(start.clone()..)
@@ -381,6 +382,12 @@ impl Writer {
                 .filter(|f| in_folder(f, &folder))
                 .collect();
             if !own.is_empty() {
+                let recorded = |r: &mut Record| r.others.remove(&name).is_some();
+                if !self.names(pid).contains(&name) && !record.as_mut().is_some_and(recorded) {
+                    return Err(Error::other(format!(
+                        "{name} lists files in this page's folder, and nothing shows that a run of this tool left it. Move it away or choose another --out"
+                    )));
+                }
                 files.insert(name, vec![]);
                 files.extend(own.into_iter().map(|f| (f, vec![])));
             }
