@@ -240,10 +240,8 @@ async fn several_servers_share_the_requests() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dead_server_is_replaced_by_the_next_one() {
-    let dead = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", l.local_addr().unwrap())
-    };
+    // not a port that was just free: another test's server may get it
+    let dead = "http://127.0.0.1:1".to_string();
     let (app, hits) = counting_server();
     let c = pooled(&[dead, serve(app).await]);
     let reqs: Vec<_> = (0..6).map(|_| req()).collect();
