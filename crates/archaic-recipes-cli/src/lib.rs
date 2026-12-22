@@ -1,4 +1,7 @@
-use archaic_recipes_core::{CheckError, NodeKind, PortDecl, PortType, Recipe, RunParams, check};
+use archaic_recipes_core::{
+    Catalogue, CheckError, MeterUnit, NodeKind, PortDecl, PortType, Recipe, RunParams,
+    TransformSig, Wire, check,
+};
 use archaic_recipes_run::{
     Budget, JsonlSink, PageInput, RunOptions, ServiceMap, StatsSink, TsdoDoc, UsageEvent,
     UsageSink, Value, run_with, safe_name,
@@ -27,6 +30,9 @@ use writer::{OPEN, Writer};
 
 /// A page whose shorter side is below this is degenerate: no services, an empty ALTO page.
 const MIN_PAGE_SIDE: u32 = 32;
+
+/// What one service call may take, in seconds, if nothing else is said.
+const TIMEOUT_SECS: u64 = 600;
 
 #[derive(Parser)]
 #[command(name = "archaic-recipes", version)]
@@ -70,11 +76,40 @@ enum Cmd {
         #[arg(long)]
         only: Option<usize>,
         /// Total seconds one service call may take before it counts as a retryable failure.
-        #[arg(long, default_value_t = 600)]
+        #[arg(long, default_value_t = TIMEOUT_SECS)]
         timeout_secs: u64,
         /// A recipe parameter, `name=value` (see the recipe's `params:`); repeatable. Unknown names, wrong types and out-of-range values stop the run before any page.
         #[arg(long = "param")]
         params: Vec<String>,
+    },
+    /// Run one transform by its name, as a recipe with this one step would: `block <name> --input .. --out ..`. Without them, print its ports and its options as
+    /// JSON.
+    Block {
+        name: String,
+        /// The page images, or the page documents of a transform that reads no image; as in `run`.
+        #[arg(long, requires = "out")]
+        input: Option<String>,
+        /// Where the page documents are, as in `run`.
+        #[arg(long, requires = "input")]
+        tsdo: Option<String>,
+        /// As in `run`.
+        #[arg(long, requires = "input")]
+        out: Option<String>,
+        /// The transform's options, as a JSON object or `@file.json`.
+        #[arg(long, requires = "input")]
+        params: Option<String>,
+        /// As in `run`.
+        #[arg(long, requires = "input")]
+        force: bool,
+        /// As in `run`.
+        #[arg(long, requires = "input")]
+        only: Option<usize>,
+        /// As in `run`.
+        #[arg(long, value_parser = size, requires = "input")]
+        memory_budget: Option<u64>,
+        /// Pages, or files of a step that makes many, worked on at once.
+        #[arg(long, default_value_t = 8, value_parser = clap::value_parser!(u32).range(1..))]
+        concurrency: u32,
     },
     /// Print the models a recipe declares (`models:`) as JSON, for a deployer to provision or verify.
     Requirements { recipe: PathBuf },
@@ -101,17 +136,141 @@ fn say(e: &CheckError) -> String {
     }
 }
 
+fn read(p: &Path) -> Result<String, String> {
+    std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+fn read_recipe(p: &Path) -> Result<Recipe, String> {
+    Recipe::from_yaml(&read(p)?).map_err(|e| e.to_string())
+}
+
+/// The transform's signature in the catalogue; an unknown name lists those there are.
+fn signature<'a>(cat: &'a Catalogue, name: &str) -> Result<&'a TransformSig, String> {
+    cat.transforms.get(name).ok_or_else(|| {
+        let known: Vec<_> = cat.transforms.keys().map(String::as_str).collect();
+        format!("no transform `{name}`; there are: {}", known.join(", "))
+    })
+}
+
+/// A transform's ports and the JSON Schema of its options, for `block <name>`.
+fn describe(set: &dyn TransformSet, name: &str) -> Result<serde_json::Value, String> {
+    let cat = archaic_recipes_run::catalogue(set);
+    let sig = signature(&cat, name)?;
+    let ports = |ports: &BTreeMap<String, PortType>| {
+        let one = |(p, ty): (&String, &PortType)| {
+            let many = cat.many.get(name).is_some_and(|m| m.contains(p));
+            (p.clone(), serde_json::json!({"type": ty, "many": many}))
+        };
+        ports.iter().map(one).collect::<serde_json::Map<_, _>>()
+    };
+    Ok(serde_json::json!({
+        "name": name,
+        "inputs": ports(&sig.inputs),
+        "outputs": ports(&sig.outputs),
+        "options": cat.options.get(name),
+    }))
+}
+
+/// The recipe with this transform as its one step: its ports are the recipe's inputs and outputs, a port with many images a `files` output, an ALTO the output
+/// `alto`. `params` is JSON or `@file.json`.
+fn block_recipe(
+    set: &dyn TransformSet,
+    name: &str,
+    params: Option<&str>,
+    concurrency: u32,
+) -> Result<Recipe, String> {
+    let cat = archaic_recipes_run::catalogue(set);
+    let sig = signature(&cat, name)?;
+    if set.is_model(name) {
+        return Err(format!(
+            "`{name}` calls a model server: run it in a recipe, which declares the model (`models:`)"
+        ));
+    }
+    let params = match params {
+        None => serde_json::Value::Null,
+        Some(p) => {
+            let text = match p.strip_prefix('@') {
+                Some(f) => read(Path::new(f))?,
+                None => p.into(),
+            };
+            serde_json::from_str(&text).map_err(|e| format!("--params: {e}"))?
+        }
+    };
+    // a wire is `<node>.<port>`, so the node's own name has no dot
+    let node = name.replace('.', "_");
+    let mut outputs: Vec<PortDecl> = vec![];
+    for (port, &ty) in &sig.outputs {
+        let many = cat.many.get(name).is_some_and(|m| m.contains(port));
+        let (name, ty) = match ty {
+            PortType::Image if many => (port.as_str(), PortType::Files),
+            PortType::Alto | PortType::Doc => ("alto", ty),
+            _ if ["alto", "source"].contains(&port.as_str()) => {
+                return Err(format!(
+                    "output `{port}`: this CLI keeps that name for an ALTO and its source, so run the transform in a recipe that gives it another"
+                ));
+            }
+            ty => (port.as_str(), ty),
+        };
+        if outputs.iter().any(|o| o.name == name) {
+            return Err(format!("output `{port}`: a page has one file `{name}`"));
+        }
+        outputs.push(PortDecl {
+            name: name.into(),
+            ty,
+            wire: Some(Wire {
+                from: format!("{node}.{port}"),
+            }),
+        });
+    }
+    let input = |(port, &ty): (&String, &PortType)| PortDecl {
+        name: port.clone(),
+        ty,
+        wire: None,
+    };
+    let wire = |port: &String| {
+        let from = format!("input.{port}");
+        (port.clone(), Wire { from })
+    };
+    let step = serde_json::json!({
+        "id": node, "name": name, "concurrency": concurrency, "params": params, "outputs": sig.outputs,
+        "inputs": sig.inputs.keys().map(wire).collect::<BTreeMap<_, _>>(),
+    });
+    let r = Recipe {
+        name: name.into(),
+        version: 1,
+        standalone: true,
+        meter: MeterUnit::Page,
+        inputs: sig.inputs.iter().map(input).collect(),
+        outputs,
+        nodes: vec![serde_json::from_value(step).map_err(|e| e.to_string())?],
+        params: vec![],
+        models: BTreeMap::new(),
+    };
+    // every reason to refuse comes before the output folder is made
+    inputs_of(&r)?;
+    load(set, &r, None, &[])?;
+    Ok(r)
+}
+
+/// `run` and `block` open the same places.
+fn open_places(
+    input: &str,
+    tsdo: Option<&str>,
+    out: &str,
+) -> Result<(Input, Option<Place>, Operator), String> {
+    let docs = tsdo.map(open_docs).transpose()?;
+    Ok((open_input(input)?, docs, store::open(out, true)?))
+}
+
 fn load(
     set: &dyn TransformSet,
-    recipe: &Path,
+    r: &Recipe,
     services: Option<&Path>,
     params: &[String],
 ) -> Result<(Recipe, archaic_recipes_core::Plan, ServiceMap), String> {
-    let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
-    let r = Recipe::from_yaml(&read(recipe)?).map_err(|e| e.to_string())?;
     // the declared parameters, checked before any page runs
     let r = r
-        .resolve(&RunParams::from_pairs(&r, params).map_err(|e| e.to_string())?)
+        .resolve(&RunParams::from_pairs(r, params).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     let plan = check(&r, &archaic_recipes_run::catalogue(set))
         .map_err(|errs| errs.iter().map(say).collect::<Vec<_>>().join("\n"))?;
@@ -140,7 +299,7 @@ fn load(
         let new = [Files, Text, Tsdo].contains(&o.ty);
         if (reserved && new) || !(reserved || new || [Json, Layout, PeroResult].contains(&o.ty)) {
             return Err(format!(
-                "recipe output `{}`: this CLI writes files, text, tsdo, json, layout and pero_result outputs, and an ALTO only as `alto`; the names `alto` and `source` are for an ALTO and its source",
+                "output `{}`: this CLI writes files, text, tsdo, json, layout and pero_result outputs, and an ALTO only as `alto`; the names `alto` and `source` are for an ALTO and its source",
                 o.name
             ));
         }
@@ -551,7 +710,7 @@ fn inputs_of(r: &Recipe) -> Result<(Option<String>, Option<PortDecl>), String> {
         };
         if taken {
             return Err(format!(
-                "recipe input `{}`: this CLI gives a recipe one `image`, one page document (`tsdo` or `alto`), or one of each",
+                "input `{}`: this CLI gives a recipe one `image`, one page document (`tsdo` or `alto`), or one of each",
                 d.name
             ));
         }
@@ -565,7 +724,7 @@ fn inputs_of(r: &Recipe) -> Result<(Option<String>, Option<PortDecl>), String> {
 #[allow(clippy::too_many_arguments)]
 async fn run_cmd(
     set: Arc<dyn TransformSet>,
-    recipe: &Path,
+    recipe: &Recipe,
     input: Input,
     tsdo: Option<Place>,
     out: Operator,
@@ -939,15 +1098,17 @@ pub fn main_from(
 ) -> ExitCode {
     let cli = Cli::parse_from(args);
     // before the runtime (and so before any thread): the SFTP host-key setup changes HOME
-    if let Cmd::Run {
-        input, tsdo, out, ..
-    } = &cli.cmd
-        && let Err(e) = store::prepare_ssh_home(&[
-            (input, false),
-            (tsdo.as_deref().unwrap_or(""), false),
-            (out, true),
-        ])
-    {
+    let places = match &cli.cmd {
+        Cmd::Run {
+            input, tsdo, out, ..
+        } => [Some(input), tsdo.as_ref(), Some(out)],
+        Cmd::Block {
+            input, tsdo, out, ..
+        } => [input.as_ref(), tsdo.as_ref(), out.as_ref()],
+        _ => [None; 3],
+    };
+    let [input, tsdo, out] = places.map(|p| p.map_or("", String::as_str));
+    if let Err(e) = store::prepare_ssh_home(&[(input, false), (tsdo, false), (out, true)]) {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
@@ -958,10 +1119,7 @@ pub fn main_from(
 
 async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
     let res = match cli.cmd {
-        Cmd::Requirements { recipe } => std::fs::read_to_string(&recipe)
-            .map_err(|e| format!("{}: {e}", recipe.display()))
-            .and_then(|s| Recipe::from_yaml(&s).map_err(|e| e.to_string()))
-            .map(|r| {
+        Cmd::Requirements { recipe } => read_recipe(&recipe).map(|r| {
                 println!("{}", serde_json::json!({"recipe": r.name, "models": r.model_requirements(), "services": r.service_requirements()}));
                 true
             }),
@@ -969,7 +1127,9 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             recipe,
             services,
             params,
-        } => load(&*set, &recipe, services.as_deref(), &params).map(|(r, plan, map)| {
+        } => read_recipe(&recipe)
+            .and_then(|r| load(&*set, &r, services.as_deref(), &params))
+            .map(|(r, plan, map)| {
             println!(
                 "ok: {} v{}, {} nodes, {} services",
                 r.name,
@@ -993,30 +1153,62 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             params,
             memory_budget,
         } => {
-            let docs = tsdo.as_deref().map(open_docs).transpose();
-            let (input, docs, out) = match (open_input(&input), docs, store::open(&out, true)) {
-                (Ok(i), Ok(d), Ok(o)) => (i, d, o),
-                (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => {
-                    store::cleanup();
-                    eprintln!("error: {e}");
-                    return ExitCode::from(2);
-                }
-            };
-            run_cmd(
-                set,
-                &recipe,
-                input,
-                docs,
-                out,
-                force,
-                services.as_deref(),
-                usage.as_deref(),
-                stats.as_deref(),
-                only,
-                timeout_secs,
-                &params,
-                memory_budget,
-            )
+            async {
+                let (input, docs, out) = open_places(&input, tsdo.as_deref(), &out)?;
+                run_cmd(
+                    set,
+                    &read_recipe(&recipe)?,
+                    input,
+                    docs,
+                    out,
+                    force,
+                    services.as_deref(),
+                    usage.as_deref(),
+                    stats.as_deref(),
+                    only,
+                    timeout_secs,
+                    &params,
+                    memory_budget,
+                )
+                .await
+            }
+            .await
+        }
+        Cmd::Block {
+            name,
+            input,
+            tsdo,
+            out,
+            params,
+            force,
+            only,
+            memory_budget,
+            concurrency,
+        } => {
+            async {
+                let Some((input, out)) = input.zip(out) else {
+                    println!("{:#}", describe(&*set, &name)?);
+                    return Ok(true);
+                };
+                let recipe = block_recipe(&*set, &name, params.as_deref(), concurrency)?;
+                let (input, docs, out) = open_places(&input, tsdo.as_deref(), &out)?;
+                run_cmd(
+                    set,
+                    &recipe,
+                    input,
+                    docs,
+                    out,
+                    force,
+                    None,
+                    None,
+                    None,
+                    only,
+                    TIMEOUT_SECS,
+                    &[],
+                    memory_budget,
+                )
+                .await
+            }
             .await
         }
     };
@@ -1089,7 +1281,7 @@ mod tests {
     ) -> (bool, serde_json::Value) {
         let ok = run_cmd(
             std::sync::Arc::new(archaic_recipes_run::NoTransforms),
-            &d.join("recipe.yaml"),
+            &read_recipe(&d.join("recipe.yaml")).unwrap(),
             Input::Store(input.clone(), only.clone()),
             None,
             out.clone(),
@@ -1197,7 +1389,8 @@ mod tests {
             }
             let out = store::open(pages.join(sub).to_str().unwrap(), true).unwrap();
             let input = || Input::Store(store::open(pages.to_str().unwrap(), false).unwrap(), None);
-            let (recipe, services) = (dir.join("recipe.yaml"), dir.join("services.yaml"));
+            let recipe = read_recipe(&dir.join("recipe.yaml")).unwrap();
+            let services = dir.join("services.yaml");
             let go = |force| {
                 run_cmd(
                     std::sync::Arc::new(archaic_recipes_run::NoTransforms),
@@ -1299,7 +1492,7 @@ mod tests {
         let set = archaic_recipes_run::NoTransforms;
         load(
             &set,
-            &d.join("recipe.yaml"),
+            &read_recipe(&d.join("recipe.yaml")).unwrap(),
             Some(&d.join("services.yaml")),
             &[],
         )
@@ -1328,7 +1521,7 @@ mod tests {
         std::fs::write(d.join("img.yaml"), img).unwrap();
         let e = load(
             &set,
-            &d.join("img.yaml"),
+            &read_recipe(&d.join("img.yaml")).unwrap(),
             Some(&d.join("services.yaml")),
             &[],
         )
@@ -1347,7 +1540,7 @@ mod tests {
         std::fs::write(d.join("doc.yaml"), doc).unwrap();
         let e = load(
             &set,
-            &d.join("doc.yaml"),
+            &read_recipe(&d.join("doc.yaml")).unwrap(),
             Some(&d.join("services.yaml")),
             &[],
         )
@@ -1491,7 +1684,7 @@ mod tests {
         let out = out.clone();
         let ok = run_cmd(
             Arc::new(Join),
-            &f,
+            &read_recipe(&f).unwrap(),
             input,
             tsdo,
             out.clone(),
@@ -2063,7 +2256,7 @@ mod tests {
         let shard = Input::Parquet("s.parquet".into());
         let e = run_cmd(
             Arc::new(Join),
-            &f,
+            &read_recipe(&f).unwrap(),
             shard,
             None,
             mem(),
@@ -2112,7 +2305,13 @@ mod tests {
         // a service still has to be in a services file
         let f = std::env::temp_dir().join(format!("ar-nosvc-{}.yaml", std::process::id()));
         std::fs::write(&f, RECIPE).unwrap();
-        let e = load(&archaic_recipes_run::NoTransforms, &f, None, &[]).unwrap_err();
+        let e = load(
+            &archaic_recipes_run::NoTransforms,
+            &read_recipe(&f).unwrap(),
+            None,
+            &[],
+        )
+        .unwrap_err();
         assert!(e.contains("is not in the services file"), "{e}");
         std::fs::remove_file(&f).unwrap();
     }
@@ -2171,7 +2370,7 @@ mod tests {
         std::fs::write(&f, serde_yaml::to_string(&r).unwrap()).unwrap();
         let ran = run_cmd(
             Arc::new(tiles::Tiles),
-            &f,
+            &read_recipe(&f).unwrap(),
             Input::Store(input, None),
             None,
             out.clone(),
@@ -2351,11 +2550,12 @@ mod tests {
         for (outputs, file) in [(LINES, "lines.jsonl"), (NOTE, "note.txt")] {
             let f = std::env::temp_dir().join(format!("ar-twice-{}.yaml", std::process::id()));
             std::fs::write(&f, tiles_recipe(outputs)).unwrap();
+            let recipe = read_recipe(&f).unwrap();
             let out = mem();
             for force in [false, true] {
                 let run = run_cmd(
                     Arc::new(tiles::Tiles),
-                    &f,
+                    &recipe,
                     Input::Parquet(path.clone()),
                     None,
                     out.clone(),
@@ -2657,7 +2857,7 @@ mod tests {
             let input = Input::Store(input.clone(), None);
             let ran = run_cmd(
                 Arc::new(tiles::Tiles),
-                &f,
+                &read_recipe(&f).unwrap(),
                 input,
                 None,
                 out.clone(),

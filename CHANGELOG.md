@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 0.10.0
+
+One page to many files, page images with their documents, and one transform without a recipe. The README describes each.
+
+- A transform can make many images of a page. They go to an output of type `files`: `<page>/<name>.png` each, and a list `<page>.<output>.jsonl` with a row per item in page order. One failed item does not fail its page.
+- A memory budget, one per process: a page of such a step waits until what it says it needs is free. By default half of the machine's memory or of the container's limit; `--memory-budget` sets it. The engine counts the input files itself. `summary.json` gets `items` and `memory` for these recipes, and the last lines of a run compare the budget with what the process used.
+- A run that was killed is finished by the next one, whatever has changed in between: a small record per unfinished page in `--out/.archaic-open/` says which files are a run's own. This holds for all recipes.
+- A recipe may take a page document (`tsdo` or `alto`) beside the page image. Documents are found by name beside the images or where `--tsdo` says. Names are all that is compared, so two books with the same page names pair without a word; a run therefore starts with one pair as an example. Pages without a partner are named and not run.
+- `archaic-recipes block <name>` runs one transform by its name, or prints its ports and options.
+- Outputs of type `text` and `tsdo` are written too. A recipe without the output `alto` resumes by its last `files`, `text` or `tsdo` output.
+- `check` holds a step's `params` against the options its transform declares.
+- A run stops before it writes anything if a name it would write or delete is one of its input files.
+- `--services` is only needed by a recipe that calls services.
+
+Changed for existing recipes:
+
+- A run in which no page was run ends with exit code 1, unless all pages were already done. An empty input folder is such a case; it ended with 0.
+- Only one run at a time may write to a local `--out`; a second one stops at once with exit code 2. For S3 and SFTP the README says what to watch.
+- A file in `--out` that has the name of a result and other content, and that no record or list shows to be a run's, is not overwritten without `--force`: its page fails and names it. Older versions wrote over it.
+- A page that comes twice in a parquet shard is run once, and the second row counts as a failed page.
+- The last line says `N already done` where it said `N skipped`. `summary.json` still has `skipped`.
+- In a recipe without the output `alto`: a page with a side under 32 pixels is run like any other, instead of getting an empty ALTO; `--force` leaves a `<page>.alto.xml` alone; and an ALTO in `--out` no longer marks a page as done.
+
+API changes:
+
+- New variants: `PortType::{Tsdo, Files}`, `Value::Tsdo`, `CheckError::{Many, BadParams}`. A `match` that lists all variants needs them. `CheckError::BadContract` can name the field `outputs`.
+- `Catalogue` has the fields `many` and `options`, `RunSummary` the fields `items`, `waited_ms` and `items_in_flight_peak`.
+- `TransformSet` has the methods `many`, `options`, `needs` and `start`, and `OutputWriter` the methods `begin_files`, `write_file` and `discard`, all with defaults. A transform that declares options or a many port gets `{}` instead of null when its node has no params.
+- `run_with` takes `RunOptions` (timeout, budget, most items per page); `run_with_timeout` is as before, on `Budget::process()`.
+- New: `Budget`, `Item`, `Items`, `Needs`, `End`, `Ledger`, `AnyTsdo`, `TsdoDoc`, `safe_name`, `file_names`, and `main_from` in the CLI crate.
+
 ## 0.9.3
 
 `jpeg::decode` and `jpeg::decode_gray` decode a JPEG to the pixels Pillow 13.0.0 gives (`Image.open(..).convert("RGB")` and `.convert("L")`): libjpeg defaults (ISLOW IDCT, fancy upsampling), through the `mozjpeg` crate (MozJPEG 4, a libjpeg-turbo 3.x fork; Pillow's wheel bundles libjpeg-turbo 3.2.0), built statically from C with no cmake or nasm. Bit-identical to Pillow on the synthetic fixtures (4:2:0, 4:2:2, 4:4:4, progressive, grey, odd sizes; `tests/data/jpeg`) and on real pages. The `image` crate's decoder (zune-jpeg) differs by up to 4 levels on a few percent of pixels; use `jpeg::decode` wherever pixels feed a threshold.
