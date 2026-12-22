@@ -14,6 +14,7 @@ use futures::stream;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 const MIB: u64 = 1 << 20;
 /// What a document of `document()` takes when it is parsed, in lengths of its file; measured. Many small objects make it so much: a bad case, not a usual one.
@@ -32,6 +33,8 @@ impl AnyTsdo for Doc {
 /// Counts the lines of a document; `tells` says beforehand what reading it takes.
 struct Lines {
     tells: bool,
+    /// The documents read so far, over all runs.
+    read: Arc<AtomicUsize>,
 }
 
 fn doc(ins: &Ports) -> &TsdoDoc {
@@ -72,6 +75,14 @@ impl TransformSet for Lines {
             let page = serde_json::from_slice(b).map_err(|e| e.to_string())?;
             Ok(Arc::new(Doc(page)))
         })?;
+        self.read.fetch_add(1, SeqCst);
+        // Nothing keeps the four apart, so they may all be in memory at once. Here they are, however busy the machine is.
+        for _ in 0..60_000 {
+            if self.tells || self.read.load(SeqCst) == 4 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         Ok(Needs {
             page: d.bytes().len() as u64 * PARSED,
             items: vec![],
@@ -140,7 +151,11 @@ fn status(key: &str) -> u64 {
 async fn measure(tells: bool, file: &[u8], budget: u64) -> (u64, u64) {
     let budget = Budget::new(budget);
     let r = Recipe::from_yaml("name: t\nversion: 1\nmeter: page\ninputs: [{name: page, type: tsdo}]\noutputs: [{name: lines, type: files, wire: cut.lines}]\nnodes:\n  - {id: cut, name: test.lines, inputs: {page: input.page}, outputs: {lines: image}}\n").unwrap();
-    let plan = check(&r, &catalogue(&Lines { tells })).unwrap();
+    let set = Arc::new(Lines {
+        tells,
+        read: Arc::default(),
+    });
+    let plan = check(&r, &catalogue(&*set)).unwrap();
     let pages: Vec<_> = (0..4)
         .map(|_| {
             let d = TsdoDoc::from_file("p.tsdo.json".into(), Bytes::copy_from_slice(file));
@@ -158,9 +173,8 @@ async fn measure(tells: bool, file: &[u8], budget: u64) -> (u64, u64) {
             budget: budget.clone(),
             ..Default::default()
         };
-        let set = Arc::new(Lines { tells });
         run_with(
-            set,
+            set.clone(),
             &plan,
             stream::iter([p]),
             &map,
@@ -198,7 +212,8 @@ async fn documents_are_read_inside_the_budget() {
         );
         took.push(process);
     }
-    // the allocator keeps some of what each run gave back, so not the exact sum, but one document and not four
+    // One document and not four. Not the exact sum: the allocator keeps some of what each run gave back, more or less by which threads it ran on
+    // (`MALLOC_ARENA_MAX=1` keeps least).
     let [with, without] = [took[0] / MIB, took[1] / MIB];
-    assert!(with * 2 < without, "{with} MiB with, {without} without");
+    assert!(with * 8 < without * 5, "{with} MiB with, {without} without");
 }

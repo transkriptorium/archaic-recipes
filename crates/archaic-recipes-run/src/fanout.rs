@@ -224,7 +224,10 @@ impl<'a> Fan<'a> {
                 *hold = Some(held.clone());
                 // the thread holds the memory too while it reads: nothing stops it when the time is up or the run is dropped
                 let read = blocking("the needs", page_id, move || {
-                    let needs = needs();
+                    // what it captured has the document, which goes before its memory
+                    let read = needs;
+                    let needs = read();
+                    drop(read);
                     drop(held);
                     needs
                 });

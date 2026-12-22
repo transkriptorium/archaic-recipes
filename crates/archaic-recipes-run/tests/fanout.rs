@@ -10,7 +10,7 @@ use futures::future::BoxFuture;
 use futures::{Stream, StreamExt, stream};
 use serde_json::{Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,9 +32,21 @@ struct Seen {
     reading_peak: AtomicUsize,
     /// What was reserved when a read document was dropped.
     left_with: Mutex<Vec<u64>>,
+    /// While it is set, whatever waits at the `gate` stays there.
+    shut: AtomicBool,
 }
 
 impl Seen {
+    /// With an end, so that a failed test does not hang.
+    fn gate(&self) {
+        for _ in 0..30_000 {
+            if !self.shut.load(SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn take(&self, bytes: u64) {
         let now = self.in_use.fetch_add(bytes, SeqCst) + bytes;
         self.in_use_peak.fetch_max(now, SeqCst);
@@ -63,7 +75,7 @@ impl Seen {
 }
 
 /// `test.tiles` makes `n` tiny PNGs of a page. The page is a JSON text that says how it behaves: `page` and `item` bytes needed (`needs` for single
-/// items), what `reading` it takes and for how many `read_ms`, tiles that `fail`, `panic` or are `left_out`, `ms` a tile takes, and what is `broken`. `test.note` fails when the page says so.
+/// items), what `reading` it takes and for how many `read_ms`, tiles that `fail`, `panic` or are `left_out`, `ms` a tile takes, whether its tiles and its reading wait at the `gate`, and what is `broken`. `test.note` fails when the page says so.
 struct Tiles(Arc<Seen>);
 
 fn spec(ins: &Ports) -> Json {
@@ -126,6 +138,9 @@ impl Items for Page {
         if let Some(ms) = self.s["ms"].as_u64() {
             // uneven, so items end in another order than they start
             std::thread::sleep(Duration::from_millis(ms * (1 + (place as u64 * 7) % 5) / 3));
+        }
+        if self.s["gate"] == true {
+            self.seen.gate();
         }
         assert!(!has(&self.s, "panic", place), "boom");
         if has(&self.s, "fail", place) {
@@ -192,6 +207,9 @@ impl TransformSet for Tiles {
             self.0.reading_peak.fetch_max(now, SeqCst);
         }
         std::thread::sleep(Duration::from_millis(s["read_ms"].as_u64().unwrap_or(0)));
+        if reading > 0 && s["gate"] == true {
+            self.0.gate();
+        }
         assert!(s["broken"] != "needs", "boom");
         let n = s["n"].as_u64().unwrap() as usize;
         Ok(Needs {
@@ -250,6 +268,8 @@ struct Rec {
     lists: Mutex<Vec<(String, Json)>>,
     discarded: Mutex<Vec<(String, Vec<String>)>>,
     fails_on: Option<&'static str>,
+    /// Its gate opens when a file fails.
+    opens: Option<Arc<Seen>>,
     /// The planned names of each page, and how many files were written before they came.
     planned: Mutex<Vec<(String, usize, usize)>>,
     slow: Duration,
@@ -289,6 +309,9 @@ impl OutputWriter for Rec {
             tokio::time::sleep(self.slow).await;
             self.writing.fetch_sub(1, SeqCst);
             if self.fails_on == Some(name) {
+                if let Some(seen) = &self.opens {
+                    seen.shut.store(false, SeqCst);
+                }
                 return Err(std::io::Error::other("disk full"));
             }
             self.files.lock().unwrap().insert(name.into(), body);
@@ -615,16 +638,18 @@ async fn a_failed_page_starts_no_waiting_item() {
     let (seen, budget) = (Arc::<Seen>::default(), Budget::new(1000 * KIB));
     let out = Rec {
         fails_on: Some("p1/t0.png"),
+        opens: Some(seen.clone()),
         ..Default::default()
     };
-    // p0 holds one of the two permits for 300 ms; p1 comes once it does, and its second item has to wait
+    seen.shut.store(true, SeqCst);
+    // p0 holds one of the two permits until p1 has failed; p1 comes once it does, and its second item has to wait
     let pages = stream::iter(0..2).then(|i| {
         let seen = seen.clone();
         async move {
             while i == 1 && seen.items.load(SeqCst) == 0 {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
-            let s = [json!({"n": 1, "ms": 900}), json!({"n": 3})];
+            let s = [json!({"n": 1, "gate": true}), json!({"n": 3})];
             page(format!("p{i}"), s[i].clone())
         }
     });
@@ -1049,6 +1074,7 @@ impl TransformSet for Reader {
         let (seen, budget) = (self.seen.clone(), self.budget.clone());
         d.page(|_, _| Ok(Arc::new(Doc(seen, budget))))?;
         self.seen.asked.lock().unwrap().push("p1".into());
+        self.seen.gate();
         assert!(!self.panics, "boom");
         Ok(Needs {
             page: self.page,
@@ -1068,7 +1094,13 @@ impl TransformSet for Reader {
 }
 
 /// One page document through a run of `Reader`.
-async fn read(seen: &Arc<Seen>, budget: &Arc<Budget>, page: u64, panics: bool) -> RunSummary {
+async fn read(
+    seen: &Arc<Seen>,
+    budget: &Arc<Budget>,
+    page: u64,
+    panics: bool,
+    timeout: Duration,
+) -> RunSummary {
     let doc = TsdoDoc::from_file("p1.tsdo.json".into(), Bytes::from_static(b"{}"));
     let input = PageInput {
         id: "p1".into(),
@@ -1076,6 +1108,7 @@ async fn read(seen: &Arc<Seen>, budget: &Arc<Budget>, page: u64, panics: bool) -
     };
     let options = RunOptions {
         budget: budget.clone(),
+        timeout,
         ..Default::default()
     };
     let set = Arc::new(Reader {
@@ -1097,7 +1130,7 @@ async fn a_read_document_goes_before_its_memory() {
         (KIB, true, "panicked: boom"),
     ] {
         let (seen, budget) = (Arc::<Seen>::default(), Budget::new(100 * KIB));
-        let sum = read(&seen, &budget, page, panics).await;
+        let sum = read(&seen, &budget, page, panics, LONG).await;
         assert!(sum.pages_failed[0].1.contains(says), "{sum:?}");
         assert_eq!(*seen.left_with.lock().unwrap(), [31 * KIB], "{says}");
         assert_eq!(budget.reserved(), 0);
@@ -1113,7 +1146,7 @@ async fn a_read_document_goes_before_its_memory() {
     let dropped = async {
         until(|| seen.items.load(SeqCst) == 1).await;
         tokio::select! {
-            sum = read(&seen, &budget, 80 * KIB, false) => panic!("not dropped: {sum:?}"),
+            sum = read(&seen, &budget, 80 * KIB, false, LONG) => panic!("not dropped: {sum:?}"),
             () = until(|| seen.asked.lock().unwrap().len() == 2) => {}
         }
     };
@@ -1122,6 +1155,33 @@ async fn a_read_document_goes_before_its_memory() {
     assert_eq!(*seen.left_with.lock().unwrap(), [92 * KIB]);
     seen.whole(&budget);
 }
+
+/// The same for a thread that is still reading when its page has run out of time or its run was dropped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_reader_frees_its_document_before_its_memory() {
+    for dropped in [false, true] {
+        let (seen, budget) = (Arc::<Seen>::default(), Budget::new(100 * KIB));
+        seen.shut.store(true, SeqCst);
+        let read_it = || !seen.asked.lock().unwrap().is_empty();
+        if dropped {
+            tokio::select! {
+                sum = read(&seen, &budget, KIB, false, LONG) => panic!("not dropped: {sum:?}"),
+                () = until(read_it) => {}
+            }
+        } else {
+            let sum = read(&seen, &budget, KIB, false, Duration::from_millis(50)).await;
+            assert!(sum.pages_failed[0].1.contains("longer than"), "{sum:?}");
+            until(read_it).await;
+        }
+        assert_eq!(budget.reserved(), 31 * KIB);
+        seen.shut.store(false, SeqCst);
+        until(|| budget.reserved() == 0 && !seen.left_with.lock().unwrap().is_empty()).await;
+        assert_eq!(*seen.left_with.lock().unwrap(), [31 * KIB], "{dropped}");
+    }
+}
+
+/// More than any step of a test takes, also on a busy machine.
+const LONG: Duration = Duration::from_secs(20);
 
 async fn until(so: impl Fn() -> bool) {
     while !so() {
@@ -1138,15 +1198,15 @@ async fn a_slow_document_does_not_hold_up_a_page_that_fits() {
         Budget::new(100 * KIB),
     );
     let (plan, out) = (plan(2, false), Rec::default());
-    let doc = stream::iter([page(
-        0,
-        json!({"n": 1, "reading": 50 * KIB, "read_ms": 1500}),
-    )]);
+    slow.shut.store(true, SeqCst);
+    let doc = stream::iter([page(0, json!({"n": 1, "reading": 50 * KIB, "gate": true}))]);
     let other = async {
         until(|| slow.reading.load(SeqCst) == 1).await;
         let small = stream::iter([page(1, json!({"n": 1, "page": KIB}))]);
         let sum = go(&seen, &plan, small, &out, &budget).await;
-        (sum, slow.reading.load(SeqCst))
+        let reading = slow.reading.load(SeqCst);
+        slow.shut.store(false, SeqCst);
+        (sum, reading)
     };
     let (first, (sum, reading)) = tokio::join!(go(&slow, &plan, doc, &out, &budget), other);
     assert_eq!((first.pages_ok, sum.pages_ok, reading), (1, 1, 1));
@@ -1162,15 +1222,17 @@ async fn a_document_is_read_for_so_long_and_no_longer() {
         Rec::default(),
     );
     let mut plan = plan(2, false);
-    plan.nodes[0].timeout_secs = Some(1);
-    let doc = |id, ms| page(id, json!({"n": 1, "reading": 40 * KIB, "read_ms": ms}));
-    let pages = stream::iter([doc(0, 3000), doc(1, 1)]);
+    plan.nodes[0].timeout_secs = Some(2);
+    seen.shut.store(true, SeqCst);
+    let doc = |id, gate| page(id, json!({"n": 1, "reading": 40 * KIB, "gate": gate}));
+    let pages = stream::iter([doc(0, true), doc(1, false)]);
     let sum = go(&seen, &plan, pages, &out, &budget).await;
     assert_eq!(sum.pages_ok, 1, "{sum:?}");
     let e = &sum.pages_failed[0].1;
-    assert!(e.contains("reading") && e.contains("longer than 1s"), "{e}");
+    assert!(e.contains("reading") && e.contains("longer than 2s"), "{e}");
     assert_eq!(seen.reading.load(SeqCst), 1);
     assert_eq!(budget.reserved(), 41 * KIB);
+    seen.shut.store(false, SeqCst);
     seen.whole_soon(&budget).await;
 }
 
@@ -1179,24 +1241,26 @@ async fn a_document_is_read_for_so_long_and_no_longer() {
 async fn a_run_nobody_polls_holds_up_only_those_that_need_a_turn() {
     let (seen, budget) = (Arc::<Seen>::default(), Budget::new(100 * KIB));
     let (plan, out) = (plan(2, false), Rec::default());
-    let doc = |ms| stream::iter([page(0, json!({"n": 1, "reading": 50 * KIB, "read_ms": ms}))]);
-    let mut left = Box::pin(go(&seen, &plan, doc(1), &out, &budget));
+    let doc = || stream::iter([page(0, json!({"n": 1, "reading": 50 * KIB, "gate": true}))]);
+    seen.shut.store(true, SeqCst);
+    let mut left = Box::pin(go(&seen, &plan, doc(), &out, &budget));
     let first = async {
         until(|| seen.reading.load(SeqCst) == 1).await;
-        // in the queue behind the first, and then never polled again
-        let short = Duration::from_millis(100);
+        // in the queue behind the first, which reads until the gate opens, and then never polled again
+        let short = Duration::from_millis(500);
         assert!(tokio::time::timeout(short, &mut left).await.is_err());
+        seen.shut.store(false, SeqCst);
     };
-    tokio::join!(go(&seen, &plan, doc(500), &out, &budget), first);
+    tokio::join!(go(&seen, &plan, doc(), &out, &budget), first);
     let small = stream::iter([page(1, json!({"n": 1, "page": KIB}))]);
     let small = go(&seen, &plan, small, &out, &budget);
-    let small = tokio::time::timeout(Duration::from_secs(2), small).await;
+    let small = tokio::time::timeout(LONG, small).await;
     assert_eq!(small.expect("it needs no turn").pages_ok, 1);
-    let mut next = Box::pin(go(&seen, &plan, doc(1), &out, &budget));
+    let mut next = Box::pin(go(&seen, &plan, doc(), &out, &budget));
     let short = Duration::from_millis(100);
     assert!(tokio::time::timeout(short, &mut next).await.is_err());
     drop(left);
-    let next = tokio::time::timeout(Duration::from_secs(2), next).await;
+    let next = tokio::time::timeout(LONG, next).await;
     assert_eq!(next.expect("the turn is free").pages_ok, 1);
     seen.whole(&budget);
 }
