@@ -136,12 +136,56 @@ fn without_input_it_describes_the_transform() {
         v["options"]["properties"]["fail"]["description"],
         "Tiles that fail"
     );
-    // one that cannot be run alone, and one of the engine's own
-    for (name, options) in [("test.pool", Value::Null), ("pero.to_doc", Value::Null)] {
+    // how to call it and what comes out, or why it needs a recipe
+    let described = |name: &str| -> Value {
         let (code, out, _) = block(&[name]);
-        let v: Value = serde_json::from_str(&out[out.find('{').unwrap()..]).unwrap();
-        assert_eq!((code, &v["options"]), (0, &options));
+        assert_eq!(code, 0);
+        serde_json::from_str(&out[out.find('{').unwrap()..]).unwrap()
+    };
+    let run = |v: &Value| v["run"].as_str().unwrap_or_default().to_string();
+    assert!(
+        run(&v).ends_with(" block test.tiles --input <images> --out <folder>"),
+        "{v}"
+    );
+    assert_eq!(
+        v["files"],
+        json!(["<page>/<name>.png", "<page>.tiles.jsonl"])
+    );
+    let v = described("test.doc");
+    assert!(
+        run(&v).ends_with(" --input <images> --tsdo <documents> --out <folder>"),
+        "{v}"
+    );
+    assert_eq!(v["files"], json!(["<page>.page.tsdo.json"]));
+    assert_eq!(described("test.alto")["files"], json!(["<page>.alto.xml"]));
+    assert_eq!(
+        described("test.size")["files"],
+        json!(["<page>.size.json or, for a list, <page>.size.jsonl"])
+    );
+    for (name, why) in [
+        ("test.pool", "`lines`"),
+        ("test.model", "models:"),
+        ("test.crop", "`crop`"),
+        ("pero.to_doc", "`pero`"),
+    ] {
+        let v = described(name);
+        assert!(v["run"].is_null() && v["files"].is_null(), "{v}");
+        assert!(v["only_in_a_recipe"].as_str().unwrap().contains(why), "{v}");
     }
+}
+
+#[test]
+fn without_a_name_it_lists_the_transforms() {
+    let (code, out, err) = block(&[]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("test.tiles: image -> tiles (many)\n"), "{out}");
+    assert!(
+        out.contains("test.doc: image, page -> page\n")
+            && out.contains("pero.to_doc: pero -> alto\n"),
+        "{out}"
+    );
+    let (code, _, err) = block(&["--input", "a", "--out", "b"]);
+    assert!(code == 2 && err.contains("NAME"), "{err}");
 }
 
 /// What it cannot do it says before it makes the output folder.

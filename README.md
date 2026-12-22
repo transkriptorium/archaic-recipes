@@ -108,7 +108,9 @@ A run interrupted with Ctrl-C keeps the pages already written but writes no `sum
 
 ### Page images with their documents
 
-A recipe may take one page image, one page document (an input of type `tsdo` or `alto`), or one of each:
+A page document says what is on a page: its regions and lines, where they are, and their text. The type `alto` is an ALTO file. The type `tsdo` is a document in the host's own format, JSON or CBOR, which the host's transforms read and the engine only passes on.
+
+A recipe may take one page image, one page document, or one of each:
 
 ```yaml
 inputs:
@@ -116,7 +118,14 @@ inputs:
   - {name: page, type: tsdo}
 ```
 
-The document is looked for beside the image, under the image's name with `.tsdo.json`, `.tsdo.cbor`, `.alto.xml` or `.page.xml`. If there are several, the first in this order is used and a warning names the rest. An input of type `alto` takes `.alto.xml` only. `--tsdo <file or folder>` names another place, local or remote, read with the credentials of the input side. There, plain `<page>.json` and `<page>.cbor` count too. One image with one `--tsdo` file is a pair whatever the two are called. A recipe that takes documents only reads them from `--input`.
+A folder of images with their documents in another folder, and one page alone:
+
+```
+archaic-recipes run recipe.yaml --input pages --tsdo documents --out out
+archaic-recipes run recipe.yaml --input p0001.jpg --tsdo p0001.json --out out
+```
+
+Without `--tsdo`, the document is looked for beside the image, under the image's name with `.tsdo.json`, `.tsdo.cbor`, `.alto.xml` or `.page.xml`. If there are several, the first in this order is used and a warning names the rest. An input of type `alto` takes `.alto.xml` only. `--tsdo <file or folder>` names another place, local or remote, read with the credentials of the input side. There, plain `<page>.json` and `<page>.cbor` count too. One image with one `--tsdo` file is a pair whatever the two are called. A recipe that takes documents only reads them from `--input`.
 
 **Names are all that is compared.** If two books both have a page `p0001` and you give the images of one with the documents of the other, every page pairs and nothing complains. That is why a run starts with one pair as an example. Look at it:
 
@@ -130,7 +139,7 @@ An image without a document, or a document without an image, is not run. Standar
 
 ### One page, many files
 
-A transform can make many images of one page, for example one of each line. In the recipe, that output goes to an output of type `files`:
+A transform can make many images of one page, for example one of each line. In the recipe, that output goes to an output of type `files`. (`my.cut_lines` here and below is an example name. Such transforms come with a host's own set; the public binary has only the few that `archaic-recipes block` lists.)
 
 ```yaml
 outputs:
@@ -172,11 +181,12 @@ Recipes without such a step do not use the budget.
 ### One transform without a recipe
 
 ```
+archaic-recipes block
 archaic-recipes block my.cut_lines
 archaic-recipes block my.cut_lines --input pages --tsdo documents --out lines --params '{"pad": 4}'
 ```
 
-The first prints the transform's inputs, outputs and options as JSON. The second runs it as a recipe with this one step would, and writes the same files. `--params` takes a JSON object or `@file.json`; `--concurrency` (8), `--force`, `--only` and `--memory-budget` work as in `run`. An ALTO is written as `<page>.alto.xml` whatever the port is called. A transform with a port that has no file form, such as a pool of lines, is refused by the name of the port, and one that calls a model server needs a recipe.
+The first lists the transforms. The second prints one transform's inputs, outputs and options as JSON, the command that runs it, and the files it writes for a page; or, if it cannot be run this way, why it needs a recipe. The third runs it as a recipe with this one step would, and writes the same files. `--params` takes a JSON object or `@file.json`; `--concurrency` (8), `--force`, `--only` and `--memory-budget` work as in `run`. An ALTO is written as `<page>.alto.xml` whatever the port is called. A transform with a port that has no file form, such as a pool of lines, is refused by the name of the port, and one that calls a model server needs a recipe.
 
 ### Model requirements
 
@@ -252,17 +262,19 @@ A page that was done with other parameters stays as it is and is skipped, so a f
 
 #### After a killed run
 
-Run the same command again. Pages that were finished are skipped, and the unfinished ones are done anew, also if you changed parameters or if a step gives another answer each time. Nothing has to be deleted. The last line says how many unfinished pages were taken over.
+Run the same command again. Pages that were finished are skipped, and the unfinished ones are done anew, also if you changed parameters or the recipe's outputs, or if a step gives another answer each time. Nothing has to be deleted. The last line says how many unfinished pages were taken over.
 
-It works because a run writes down, before the first file of a page, which files the page will get. These records are in `--out/.archaic-open/`, one small file per unfinished page, and go when the page is complete. (A recipe with JSON outputs only keeps them: they show the next run which files are its own.) The next run replaces exactly what such a record or a finished list names.
+It works because a run writes down, before the first file of a page, which files the page will get. These records are in `--out/.archaic-open/`, one small file per unfinished page, and go when the page is complete. (A recipe with JSON outputs only keeps them: they show the next run which files are its own.) The next run replaces exactly what such a record or a finished list names. A page that a run with other outputs left unfinished does not count as done, even if its last file is there.
 
 Any other file is somebody else's and is not overwritten: if a result has its name and other content, the page fails and names the file. Remove the file, or use `--force`, which replaces the outputs and runs every page again. Not even `--force` touches a file in a page's folder that no list or record names, or an input of the run. Versions before 0.10.0 left no records. If one of them was killed, some pages may have a JSON file and no ALTO; the run names one and gives the number before it starts. Remove those files to have the pages done.
+
+`summary.json` is written over by every run. If there is one in `--out` that is not from a run, the run stops before it starts (exit code 2): choose another `--out`, or `--force` replaces it.
 
 #### One run at a time in one `--out`
 
 On a local folder the second run stops at once and says so. The lock is the operating system's and is gone when the process ends, even by a kill.
 
-S3 and SFTP have no such lock, so **see to it yourself that only one run writes to one `--out`**. A second run would take the pages the first is working on for those of a dead one. Before a run marks a page as done, it looks whether the page's record is still its own, and fails the page if not. That catches most cases. It cannot catch another run that takes the page in the moment between this look and the mark.
+S3 and SFTP have no such lock, so **see to it yourself that only one run writes to one `--out`**. Two runs at once can mix their files there. The second takes the pages the first is working on for those of a dead run. The first notices only when it is about to mark the page as done; then it fails the page, but until then it has gone on writing files into the page's folder. So a page that counts as done can hold files of both runs.
 
 Fixture images: Imágenes procedentes de los fondos de la Biblioteca Nacional de España, CC BY 4.0.
 

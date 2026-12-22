@@ -26,7 +26,7 @@ mod writer;
 use archaic_recipes_run::TransformSet;
 use pairs::Paired;
 use store::put;
-use writer::{OPEN, Writer};
+use writer::{OPEN, Writer, suffixes};
 
 /// A page whose shorter side is below this is degenerate: no services, an empty ALTO page.
 const MIN_PAGE_SIDE: u32 = 32;
@@ -82,29 +82,32 @@ enum Cmd {
         #[arg(long = "param")]
         params: Vec<String>,
     },
-    /// Run one transform by its name, as a recipe with this one step would: `block <name> --input .. --out ..`. Without them, print its ports and its options as
-    /// JSON.
+    /// Run one transform by its name, as a recipe with this one step would: `block <name> --input .. --out ..`. Without them, print its ports and
+    /// options as JSON, how to run it, and the files it writes. Without a name, list the transforms.
     Block {
-        name: String,
-        /// The page images, or the page documents of a transform that reads no image; as in `run`.
-        #[arg(long, requires = "out")]
+        /// The transform. Without it, all of them are listed.
+        name: Option<String>,
+        /// The page images, or the page documents of a transform that reads no image: a folder, one file, `s3://bucket/prefix` or `sftp://user@host/path`.
+        #[arg(long, requires_all = ["name", "out"])]
         input: Option<String>,
-        /// Where the page documents are, as in `run`.
+        /// Where the page documents are, for a transform that reads an image and its document: a file or a folder. Without it they are looked for beside the
+        /// images.
         #[arg(long, requires = "input")]
         tsdo: Option<String>,
-        /// As in `run`.
+        /// The folder for the results. Pages that are already done here are skipped.
         #[arg(long, requires = "input")]
         out: Option<String>,
         /// The transform's options, as a JSON object or `@file.json`.
         #[arg(long, requires = "input")]
         params: Option<String>,
-        /// As in `run`.
+        /// Run pages that are already done again, and replace their results.
         #[arg(long, requires = "input")]
         force: bool,
-        /// As in `run`.
+        /// Process only the first N pages.
         #[arg(long, requires = "input")]
         only: Option<usize>,
-        /// As in `run`.
+        /// Memory for the pages of a transform that makes many files: bytes, or a number with K, M or G. Without it, half of the machine's memory or of the
+        /// container's limit.
         #[arg(long, value_parser = size, requires = "input")]
         memory_budget: Option<u64>,
         /// Pages, or files of a step that makes many, worked on at once.
@@ -152,7 +155,25 @@ fn signature<'a>(cat: &'a Catalogue, name: &str) -> Result<&'a TransformSig, Str
     })
 }
 
-/// A transform's ports and the JSON Schema of its options, for `block <name>`.
+/// The transforms, one per line with their inputs and outputs.
+fn list(set: &dyn TransformSet) -> String {
+    let cat = archaic_recipes_run::catalogue(set);
+    let line = |(name, sig): (&String, &TransformSig)| {
+        let many = |p: &String| cat.many.get(name).is_some_and(|m| m.contains(p));
+        let ports = |ports: &BTreeMap<String, PortType>| {
+            let one = |p: &String| format!("{p}{}", if many(p) { " (many)" } else { "" });
+            ports.keys().map(one).collect::<Vec<_>>().join(", ")
+        };
+        format!(
+            "{name}: {} -> {}\n",
+            ports(&sig.inputs),
+            ports(&sig.outputs)
+        )
+    };
+    cat.transforms.iter().map(line).collect()
+}
+
+/// A transform's ports, the JSON Schema of its options, and how to run it by itself with the files that gives, or why it needs a recipe; for `block <name>`.
 fn describe(set: &dyn TransformSet, name: &str) -> Result<serde_json::Value, String> {
     let cat = archaic_recipes_run::catalogue(set);
     let sig = signature(&cat, name)?;
@@ -163,12 +184,45 @@ fn describe(set: &dyn TransformSet, name: &str) -> Result<serde_json::Value, Str
         };
         ports.iter().map(one).collect::<serde_json::Map<_, _>>()
     };
-    Ok(serde_json::json!({
+    let options = cat.options.get(name);
+    let mut out = serde_json::json!({
         "name": name,
         "inputs": ports(&sig.inputs),
         "outputs": ports(&sig.outputs),
-        "options": cat.options.get(name),
-    }))
+        "options": options,
+    });
+    let alone = block_recipe(set, name, None, 1).and_then(|r| Ok((inputs_of(&r)?, r)));
+    let ((image, doc), recipe) = match alone {
+        Ok(a) => a,
+        Err(why) => {
+            out["only_in_a_recipe"] = why.into();
+            return Ok(out);
+        }
+    };
+    let exe = std::env::current_exe().ok();
+    let exe = exe.as_ref().and_then(|e| e.file_name()?.to_str());
+    let places = match (image, doc) {
+        (Some(_), Some(_)) => "--input <images> --tsdo <documents>",
+        (Some(_), None) => "--input <images>",
+        _ => "--input <documents>",
+    };
+    let needed = options.and_then(|o| o["required"].as_array());
+    let params = match needed.is_some_and(|r| !r.is_empty()) {
+        true => " --params <options>",
+        false => "",
+    };
+    let run = format!(
+        "{} block {name} {places} --out <folder>{params}",
+        exe.unwrap_or("archaic-recipes")
+    );
+    let files = recipe.outputs.iter().flat_map(|o| {
+        let names: Vec<_> = suffixes(o).iter().map(|s| format!("<page>{s}")).collect();
+        let folder = (o.ty == PortType::Files).then(|| "<page>/<name>.png".to_string());
+        folder.into_iter().chain([names.join(" or, for a list, ")])
+    });
+    out["files"] = files.collect::<Vec<_>>().into();
+    out["run"] = run.into();
+    Ok(out)
 }
 
 /// The recipe with this transform as its one step: its ports are the recipe's inputs and outputs, a port with many images a `files` output, an ALTO the output
@@ -246,9 +300,8 @@ fn block_recipe(
         params: vec![],
         models: BTreeMap::new(),
     };
-    // every reason to refuse comes before the output folder is made
     inputs_of(&r)?;
-    load(set, &r, None, &[])?;
+    writable(&r)?;
     Ok(r)
 }
 
@@ -292,7 +345,12 @@ fn load(
     if !missing.is_empty() {
         return Err(missing.join("\n"));
     }
-    // besides `alto` and `source`, an output must have a JSON form: it is written beside the ALTO (see `Writer`)
+    writable(&r)?;
+    Ok((r, plan, map))
+}
+
+/// Whether each output has a form as a file (see `Writer`).
+fn writable(r: &Recipe) -> Result<(), String> {
     use archaic_recipes_core::PortType::{Files, Json, Layout, PeroResult, Text, Tsdo};
     for o in &r.outputs {
         let reserved = ["alto", "source"].contains(&o.name.as_str());
@@ -304,7 +362,7 @@ fn load(
             ));
         }
     }
-    Ok((r, plan, map))
+    Ok(())
 }
 
 /// Every event to each sink (none: dropped).
@@ -1186,11 +1244,17 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             concurrency,
         } => {
             async {
+                let Some(name) = name else {
+                    print!("{}", list(&*set));
+                    return Ok(true);
+                };
                 let Some((input, out)) = input.zip(out) else {
                     println!("{:#}", describe(&*set, &name)?);
                     return Ok(true);
                 };
                 let recipe = block_recipe(&*set, &name, params.as_deref(), concurrency)?;
+                // every reason to refuse comes before the output folder is made
+                load(&*set, &recipe, None, &[])?;
                 let (input, docs, out) = open_places(&input, tsdo.as_deref(), &out)?;
                 run_cmd(
                     set,
