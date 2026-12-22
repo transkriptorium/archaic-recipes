@@ -226,6 +226,8 @@ nodes:
 - The steps of a stage are shown in the order of `nodes:`.
 - `check` refuses an empty text, a bad language code, a stage that is not declared or declared twice, and a title for a value that is not in `values`. A stage without steps is allowed.
 - `${params.x}` inside a text stays as it is.
+- A parameter may say when it counts: `when: "${params.guard}"`, or `{eq: [a, b]}`, `{ne: [a, b]}`, `{any: [...]}`, or a list of which all must hold, as on a node. For example, a threshold that only matters while its switch is on. It is only a statement: no run reads it, and the parameter can be set all the same. `check` refuses one that uses an unknown parameter or its own.
+- A program that shows a recipe can ask `node.active(&values)` and `param.active(&values)`, with `recipe.values(&run)` giving the values of a run, defaults included. A step is active just when the run has it.
 - Put quotes around `on`, `off`, `yes` and `no`, also as keys: the engine reads them as text either way, but many other YAML readers take them for true and false.
 
 ### Model requirements

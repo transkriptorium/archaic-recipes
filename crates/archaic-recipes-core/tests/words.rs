@@ -278,3 +278,83 @@ fn stages_and_values_must_be_declared() {
     let y = WORDS.replacen("stage: save, ", "", 1);
     assert!(check(&recipe(&y), &cat()).is_ok());
 }
+
+const WHEN: &str = r#"
+name: t
+version: 1
+meter: page
+params:
+  - {name: guard, type: bool, default: false}
+  - {name: mode, type: enum, default: plain, values: [plain, fine, both]}
+  - {name: least, type: float, default: 0.3, min: 0, max: 1, when: "${params.guard}"}
+  - {name: pad, type: int, default: 4, when: ["${params.guard}", {any: [{eq: ["${params.mode}", fine]}, {eq: ["${params.mode}", both]}]}]}
+  - {name: other, type: int, default: 1, when: {ne: ["${params.mode}", plain]}}
+nodes:
+  - {id: n, name: my.find, when: {ne: ["${params.mode}", plain]}, params: {least: "${params.least}"}}
+"#;
+
+/// `when` on a parameter only says when it counts: it can be set all the same, and the run is the same.
+#[test]
+fn a_parameter_says_when_it_counts() {
+    let r = recipe(WHEN);
+    let active = |run: RunParams| {
+        let values = r.values(&run).unwrap();
+        let params = r.params().iter().filter(|p| p.active(&values).unwrap());
+        let names: Vec<_> = params.map(|p| p.name.as_str()).collect();
+        (names.join(" "), r.nodes[0].active(&values).unwrap())
+    };
+    let run = RunParams::default;
+    assert_eq!(active(run()), ("guard mode".into(), false));
+    assert_eq!(
+        active(run().set("guard", true)),
+        ("guard mode least".into(), false)
+    );
+    assert_eq!(
+        active(run().set("mode", "both")),
+        ("guard mode other".into(), true)
+    );
+    assert_eq!(
+        active(run().set("mode", "fine").set("guard", true)),
+        ("guard mode least pad other".into(), true)
+    );
+    assert!(r.values(&run().set("least", 2.0)).is_err());
+
+    // set though it does not count, and the resolved recipe keeps the statement as it is written
+    let given = run().set("least", 0.9).set("mode", "fine");
+    let resolved = r.resolve(&given).unwrap();
+    assert_eq!(resolved.nodes[0].params["least"], 0.9);
+    assert_eq!(resolved.params, r.params);
+    // a step is active just when `resolve` keeps it
+    assert!(r.resolve(&run()).unwrap().nodes.is_empty());
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["params"][2]["when"], "${params.guard}");
+    assert!(v["params"][0].get("when").is_none());
+}
+
+#[test]
+fn a_parameters_when_must_make_sense() {
+    let base = WHEN.split("nodes:").next().unwrap().to_string() + "nodes: []\n";
+    assert!(check(&recipe(&base), &cat()).is_ok());
+    for (when, says) in [
+        ("\"${params.gard}\"", "`gard`"),
+        ("{eq: [\"${params.least}\", 1]}", "itself"),
+        (
+            "[\"${params.guard}\", {any: [{eq: [\"${params.least}\", 1]}]}]",
+            "itself",
+        ),
+        ("\"${params.mode}\"", "boolean"),
+        ("{gt: [\"${params.pad}\", 1]}", "boolean"),
+        ("\"not ${params.guard}\"", "whole value"),
+        // wrong only in a part that the default values do not reach
+        ("[\"${params.guard}\", {eq: [1]}]", "boolean"),
+        ("{any: [{eq: [1, 1]}, 7]}", "boolean"),
+    ] {
+        let y = base.replacen("when: \"${params.guard}\"", &format!("when: {when}"), 1);
+        match check(&recipe(&y), &cat()).unwrap_err().as_slice() {
+            [CheckError::BadParamWhen { param, why }] => {
+                assert!(param == "least" && why.contains(says), "{when}: {why}")
+            }
+            e => panic!("{when}: {e:?}"),
+        }
+    }
+}

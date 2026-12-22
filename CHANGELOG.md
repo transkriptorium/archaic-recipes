@@ -7,8 +7,8 @@
 A recipe can explain itself to people. All new fields are optional and change no run and no output; a recipe without them serialises as before.
 
 - A text is a string, or a map from language code to string.
-- A recipe may have a `title`, a `doc` and `stages`; a node a `title`, a `doc` and a `stage`; a parameter a `title` and, for an enum, `value_titles`. A parameter's `doc` may now be in several languages too.
-- `check` refuses empty texts, bad language codes, stages that are not declared or declared twice, and titles for unknown values.
+- A recipe may have a `title`, a `doc` and `stages`; a node a `title`, a `doc` and a `stage`; a parameter a `title`, a `when` (when it counts; no run reads it) and, for an enum, `value_titles`. A parameter's `doc` may now be in several languages too.
+- `check` refuses empty texts, bad language codes, stages that are not declared or declared twice, and titles for unknown values, and a parameter's `when` that is no condition or uses an unknown parameter or its own.
 
 A recipe that already had one of these keys with another meaning, which older versions ignored, can now fail to load or to pass `check`.
 
@@ -16,7 +16,8 @@ API changes:
 
 - New types `Text` and `Stage`. `Recipe`, `Node` and `ParamDecl` have new fields, so code that builds them field by field needs them.
 - `ParamDecl::doc` is a `Text` instead of a `String`; `doc.get("en")` gives the string.
-- `CheckError` has the variants `BadText`, `UnknownStage`, `DuplicateStage` and `UnknownValue`.
+- `CheckError` has the variants `BadText`, `UnknownStage`, `DuplicateStage`, `UnknownValue` and `BadParamWhen`.
+- `Recipe::values` gives the values of a run with its defaults; `Node::active` and `ParamDecl::active` say whether a step or a parameter counts with them, as `resolve` decides it.
 
 ## 0.10.0
 

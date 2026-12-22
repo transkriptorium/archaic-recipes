@@ -74,6 +74,11 @@ pub enum CheckError {
         stage: String,
     },
     DuplicateStage(String),
+    /// A parameter's `when` that uses an unknown parameter or itself, or is no condition.
+    BadParamWhen {
+        param: String,
+        why: String,
+    },
     /// A title for a value that is not one of the parameter's `values`.
     UnknownValue {
         param: String,

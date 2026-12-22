@@ -79,7 +79,7 @@ pub struct Stage {
     pub doc: Option<Text>,
 }
 
-/// What is wrong with the recipe's texts, stages and value titles.
+/// What is wrong with the recipe's texts, stages and value titles, and with what its parameters say about when they count.
 pub(crate) fn problems(r: &Recipe) -> Vec<CheckError> {
     let mut errs = vec![];
     let mut text = |at: String, t: Option<&Text>| {
@@ -119,6 +119,12 @@ pub(crate) fn problems(r: &Recipe) -> Vec<CheckError> {
         }
     }
     for p in &r.params {
+        if let Some(why) = p.when_problem(&r.params) {
+            errs.push(CheckError::BadParamWhen {
+                param: p.name.clone(),
+                why,
+            });
+        }
         let known = |v: &&String| p.values.as_ref().is_some_and(|all| all.contains(v));
         for v in p.value_titles.keys().filter(|v| !known(v)) {
             errs.push(CheckError::UnknownValue {

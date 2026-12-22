@@ -136,6 +136,7 @@ fn say(e: &CheckError) -> String {
             format!("node `{node}`, params at `{path}`: {why}")
         }
         CheckError::BadText { at, why } => format!("{at}: {why}"),
+        CheckError::BadParamWhen { param, why } => format!("param `{param}`, when: {why}"),
         e => format!("{e:?}"),
     }
 }
