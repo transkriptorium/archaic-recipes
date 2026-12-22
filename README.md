@@ -262,9 +262,14 @@ A page that was done with other parameters stays as it is and is skipped, so a f
 
 #### After a killed run
 
-Run the same command again. Pages that were finished are skipped, and the unfinished ones are done anew, also if you changed parameters or the recipe's outputs, or if a step gives another answer each time. Nothing has to be deleted. The last line says how many unfinished pages were taken over.
+Run the same command again. Pages that were finished are skipped, and the unfinished ones are done anew, also if you changed parameters or if a step gives another answer each time. Nothing has to be deleted for that. The last line says how many unfinished pages were taken over.
 
-It works because a run writes down, before the first file of a page, which files the page will get. These records are in `--out/.archaic-open/`, one small file per unfinished page, and go when the page is complete. (A recipe with JSON outputs only keeps them: they show the next run which files are its own.) The next run replaces exactly what such a record or a finished list names. A page that a run with other outputs left unfinished does not count as done, even if its last file is there.
+It works because a run writes down, before the first file of a page, which files the page will get. These records are in `--out/.archaic-open/`, one small file per unfinished page, and go when the page is complete. (A recipe with JSON outputs only keeps them: they show the next run which files are its own.) The next run replaces exactly what such a record or a finished list names.
+
+If you also changed the recipe's outputs, a page that the other outputs left unfinished does not count as done, and is run again. That can end in a failed page, because a result of the older recipe is in the way and nothing shows any more whose it is. The message names the file:
+
+- A text or JSON file with other content: remove it, or use `--force`.
+- Another list of the page's files, such as `<page>.<other output>.jsonl`. It would be wrong once the files are replaced, and it may be your own, a copy with corrected text for example. So it is never deleted, not even with `--force`: move it away, or use another `--out`. The same holds when you run a finished page again with `--force`.
 
 Any other file is somebody else's and is not overwritten: if a result has its name and other content, the page fails and names the file. Remove the file, or use `--force`, which replaces the outputs and runs every page again. Not even `--force` touches a file in a page's folder that no list or record names, or an input of the run. Versions before 0.10.0 left no records. If one of them was killed, some pages may have a JSON file and no ALTO; the run names one and gives the number before it starts. Remove those files to have the pages done.
 
