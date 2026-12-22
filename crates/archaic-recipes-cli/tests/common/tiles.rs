@@ -1,6 +1,7 @@
 //! A toy transform set for the tests of `files`, `text` and `tsdo` outputs.
 //! `test.tiles` cuts an image into tiles 10 pixels wide, so its width gives their number; `fail` lists tiles that fail, `invert` changes every tile's bytes, `ms` is what a tile takes.
-//! `test.note` gives the image's size as text; `test.doc` passes a page document on.
+//! `test.note` gives the image's size as text; `test.doc` passes a page document on. `test.pool`, `test.two`, `test.crop`, `test.names` and `test.model` are
+//! only there to be described or refused.
 use archaic_recipes_core::{PortType, TransformSig, chat::ChatClient};
 use archaic_recipes_run::transform::{Applied, Deps, Ports};
 use archaic_recipes_run::{AnyTsdo, Item, Items, Needs, TransformSet, TsdoDoc, Value};
@@ -97,11 +98,69 @@ impl TransformSet for Tiles {
                     port("page", PortType::Tsdo),
                 ),
             ),
+            (
+                "test.pool".into(),
+                sig(
+                    vec![port("lines", PortType::Pool)],
+                    port("lines", PortType::Pool),
+                ),
+            ),
+            (
+                "test.two".into(),
+                sig(
+                    vec![port("a", PortType::Image), port("b", PortType::Image)],
+                    port("note", PortType::Text),
+                ),
+            ),
+            (
+                "test.crop".into(),
+                sig(
+                    vec![port("image", PortType::Image)],
+                    port("crop", PortType::Image),
+                ),
+            ),
+            (
+                "test.names".into(),
+                sig(
+                    vec![port("image", PortType::Image)],
+                    port("source", PortType::Json),
+                ),
+            ),
+            (
+                "test.model".into(),
+                sig(
+                    vec![port("image", PortType::Image)],
+                    port("note", PortType::Text),
+                ),
+            ),
+            (
+                "test.alto".into(),
+                sig(
+                    vec![port("image", PortType::Image)],
+                    port("page", PortType::Doc),
+                ),
+            ),
         ]
         .into()
     }
     fn many(&self, name: &str) -> BTreeSet<String> {
         BTreeSet::from_iter((name == "test.tiles").then(|| "tiles".to_string()))
+    }
+    fn is_model(&self, name: &str) -> bool {
+        name == "test.model"
+    }
+    fn options(&self, name: &str) -> Option<Json> {
+        (name == "test.tiles").then(|| {
+            json!({
+                "type": "object",
+                "properties": {
+                    "fail": {"type": "array", "items": {"type": "integer"}, "description": "Tiles that fail"},
+                    "invert": {"type": "boolean", "default": false},
+                    "ms": {"type": "integer"}
+                },
+                "additionalProperties": false
+            })
+        })
     }
     fn needs(&self, _: &str, ins: &Ports, _: &Json) -> Result<Needs, String> {
         let Some(Value::Image(b)) = ins.get("image") else {
@@ -147,6 +206,7 @@ impl TransformSet for Tiles {
                 let page = d.page(|_, b| Ok(Arc::new(Doc(b.to_vec()))))?;
                 ("page", Value::Tsdo(Arc::new(TsdoDoc::from_page(page))))
             }
+            ("test.alto", _) => ("page", Value::Alto(Arc::new("<alto/>".to_string().into()))),
             _ => {
                 let (w, h) = decode(ins)?.dimensions();
                 match name {

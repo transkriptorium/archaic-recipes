@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.4.0.
+Status: v0.10.0.
 
 ## Install
 
@@ -14,7 +14,7 @@ You need a Rust toolchain (edition 2024).
 cargo install --git https://github.com/transkriptorium/archaic-recipes archaic-recipes-cli
 ```
 
-The installed binary runs recipes made of services and the public transforms `pero.to_doc` and `pero.lm` (line text from PERO's matrix with a character LM, `CHAR_LM_DIR`). A host that brings more transforms calls `archaic_recipes_cli::main_with(set)` with its `TransformSet`.
+The installed binary runs recipes made of services and the public transforms `pero.to_doc` and `pero.lm` (line text from PERO's matrix with a character LM, `CHAR_LM_DIR`). A host that brings more transforms calls `archaic_recipes_cli::main_with(set)` with its `TransformSet` (`main_from(set, args)` takes the arguments too).
 
 ### Services
 
@@ -48,6 +48,8 @@ To run for real, start PERO, copy `examples/pero-basic/services.example.yaml` to
 archaic-recipes check examples/pero-basic/recipe.yaml --services services.yaml
 archaic-recipes run examples/pero-basic/recipe.yaml --input <dir of images> --out out --services services.yaml
 ```
+
+`--services` is only needed by a recipe that calls services.
 
 Recipes take per-run parameters: `--param name=value` (repeatable), declared in the recipe's `params:` block and validated before any page runs; `archaic-recipes check recipe.yaml --services services.yaml --param ...` checks them without running.
 
@@ -90,9 +92,101 @@ A run has no overall time limit, but each service call does: 600 s by default (`
 
 `--usage <file>` appends one JSON line per node call and one per service call a transform makes (timing, tokens, and for a service call the `url` that served it). A transform's chat calls, typed or raw, count toward its own line's tokens. `--stats <file>` appends one line per page per transform that reports counters: `{"page_id", "node", "stats"}`. Both files are appended to, never truncated.
 
-`run` writes the `alto` output as `<page>.alto.xml`. Every other declared output but `source` must be `json`, `layout` or `pero_result`, and is written beside it: `<page>.<output>.jsonl`, one JSON value per line, when the output's value is a list (rows), else `<page>.<output>.json`. They are written before the ALTO, which marks the page done.
+`run` writes each output a recipe declares by its type:
+
+| Output | File |
+| --- | --- |
+| `alto` (that name, an ALTO) | `<page>.alto.xml` |
+| `json`, `layout`, `pero_result` | `<page>.<output>.jsonl`, one JSON value per line, when the value is a list, else `<page>.<output>.json` |
+| `text` | `<page>.<output>.txt` |
+| `tsdo` | `<page>.<output>.tsdo.json` |
+| `files` | the files in the folder `<page>/` and their list as `<page>.<output>.jsonl` (below) |
+
+The names `alto` and `source` are kept for an ALTO and the result it was made from; `source` is not written.
 
 A run interrupted with Ctrl-C keeps the pages already written but writes no `summary.json`.
+
+### Page images with their documents
+
+A page document says what is on a page: its regions and lines, where they are, and their text. The type `alto` is an ALTO file. The type `tsdo` is a document in the host's own format, JSON or CBOR, which the host's transforms read and the engine only passes on.
+
+A recipe may take one page image, one page document, or one of each:
+
+```yaml
+inputs:
+  - {name: image, type: image}
+  - {name: page, type: tsdo}
+```
+
+A folder of images with their documents in another folder, and one page alone:
+
+```
+archaic-recipes run recipe.yaml --input pages --tsdo documents --out out
+archaic-recipes run recipe.yaml --input p0001.jpg --tsdo p0001.json --out out
+```
+
+Without `--tsdo`, the document is looked for beside the image, under the image's name with `.tsdo.json`, `.tsdo.cbor`, `.alto.xml` or `.page.xml`. If there are several, the first in this order is used and a warning names the rest. An input of type `alto` takes `.alto.xml` only. `--tsdo <file or folder>` names another place, local or remote, read with the credentials of the input side. There, plain `<page>.json` and `<page>.cbor` count too. One image with one `--tsdo` file is a pair whatever the two are called. A recipe that takes documents only reads them from `--input`.
+
+**Names are all that is compared.** If two books both have a page `p0001` and you give the images of one with the documents of the other, every page pairs and nothing complains. That is why a run starts with one pair as an example. Look at it:
+
+```
+120 pages paired by name, for example p0001.jpg with p0001.json
+```
+
+Capitals in the extension make no difference (`p1.TSDO.JSON`), nor does the way a disk stores accents: a Mac often stores `á` as two characters. Two images whose names differ only in that are an error. Capitals in the page's own name do count.
+
+An image without a document, or a document without an image, is not run. Standard error names the first 20, `unpaired` in `summary.json` has them all, and the last line gives the number. The run still ends with exit code 0. If nothing pairs at all, it is an error (exit code 2).
+
+### One page, many files
+
+A transform can make many images of one page, for example one of each line. In the recipe, that output goes to an output of type `files`. (`my.cut_lines` here and below is an example name. Such transforms come with a host's own set; the public binary has only the few that `archaic-recipes block` lists.)
+
+```yaml
+outputs:
+  - {name: lines, type: files, wire: cut.lines}
+nodes:
+  - {id: cut, name: my.cut_lines, concurrency: 8, inputs: {image: input.image, page: input.page}, outputs: {lines: image}}
+```
+
+For page `p1` this gives `p1/<id>.png` for each item and the list `p1.lines.jsonl`, with one row per item in the order of the page, whatever was finished first. A row has the item's own fields, `order`, `status` (`done`, `left_out` or `failed`), and `file`, `width`, `height` and `bytes`, or `error`.
+
+- In file and folder names, letters and digits of any script, `-`, `_` and `.` stay. Any other character becomes `%` and its code, as does a dot at the start. If two items of a page have the same name, capitals aside, the second gets `~2`. A name over 180 bytes is cut and ends in a code.
+- One failed item does not fail its page. It is marked in the list and counted in the last line and in `summary.json`. A page of which nothing came has failed.
+- Two pages whose folders would have the same name, capitals aside, cannot both be written: the second fails and names both.
+- A recipe has at most one such step. It reads the recipe's inputs, not another step, and its files go to a `files` output and nowhere else.
+
+### Memory
+
+A step that makes many files keeps a page in memory while it works on it. So that many large pages do not fill the machine, each page says what it needs before it is decoded, and waits until that much of the **memory budget** is free. The budget is one for the whole process: half of the machine's memory, or of the container's limit if that is smaller, unless you say `--memory-budget 8G`.
+
+- If a page does not fit with all its items at once (the step's `concurrency`), fewer are made at a time.
+- An item that would not fit even alone fails by itself. A page that would not fit is refused. Both messages give the need and the budget.
+
+**What the budget does not cover.** It adds up the sizes of the input files, which the program knows, and what the steps say they need on top. It does not measure, and it cannot stop a step that says too little. Outside it are:
+
+- the program itself, and every step of the recipe that does not make many files;
+- the files of the one page that waits for its turn;
+- what the system keeps back after memory was freed.
+
+So leave room above the budget, and look at the end of the run:
+
+```
+memory: 39.0 MiB reserved at most of 40.0 MiB, the whole process used 131.0 MiB at most, pages waited 2.6 s
+```
+
+This is a measured run: eight pages of 13 MiB of pixels, each file as large as that, cut into 300 files each. With a budget of 40 MiB the process used 119 to 131 MiB, so 80 to 90 MiB were outside it. With 120 MiB it used 157, so about 40. A budget of a few GiB leaves such a difference small. If the process used more than the budget, a warning says so. If the difference is much larger than here, a step needs more than it says: lower the budget, or correct the step's `needs`. The same figures are in `summary.json` under `memory`.
+
+Recipes without such a step do not use the budget.
+
+### One transform without a recipe
+
+```
+archaic-recipes block
+archaic-recipes block my.cut_lines
+archaic-recipes block my.cut_lines --input pages --tsdo documents --out lines --params '{"pad": 4}'
+```
+
+The first lists the transforms. The second prints one transform's inputs, outputs and options as JSON, the command that runs it, and the files it writes for a page; or, if it cannot be run this way, why it needs a recipe. The third runs it as a recipe with this one step would, and writes the same files. `--params` takes a JSON object or `@file.json`; `--concurrency` (8), `--force`, `--only` and `--memory-budget` work as in `run`. An ALTO is written as `<page>.alto.xml` whatever the port is called. A transform with a port that has no file form, such as a pool of lines, is refused by the name of the port, and one that calls a model server needs a recipe.
 
 ### Model requirements
 
@@ -150,13 +244,42 @@ archaic-recipes run examples/pero-basic/recipe.yaml --input sftp://reader@sftp.e
 
 SFTP checks the server's host key strictly against `SFTP_KNOWN_HOSTS` (for a non-default port the line is `[host]:port ssh-ed25519 AAAA...`; get it with `ssh-keyscan -p 2222 host` and compare the fingerprint with the administrator). An unknown or changed key refuses the run; nothing is recorded and there is no trust on first use. The SFTP client reads only `~/.ssh/known_hosts` and the system `/etc/ssh/ssh_known_hosts`, so at start-up, before anything else runs, the known_hosts files of the SFTP sides are concatenated into a private `.ssh/known_hosts` (removed at exit) and `HOME` points there for the whole run; a host pinned in the system file is also trusted, and an S3 profile in `~/.aws` is not found in a run that uses SFTP (give S3 its keys in the environment). An SFTP write goes to `<name>.part` and is renamed to its final name, so a killed run leaves no truncated ALTO; a server without the `posix-rename` extension cannot replace an existing file in one step, so then the old file is deleted just before the rename.
 
-`--out` may be the input folder or a folder inside it: the listing takes only `.jpg`, `.jpeg` and `.png` files directly in the folder, so ALTO files, `summary.json`, the temp directory and an output subfolder are never read as pages.
+`--out` may be the input folder or a folder inside it: the listing takes only `.jpg`, `.jpeg` and `.png` files directly in the folder, so ALTO files, `summary.json`, the temp directory and an output subfolder are never read as pages. Before a run writes anything, it compares every name it may write or delete, for all its pages, with the names of its input files. If one is the same, capitals aside, the run stops, names both and asks for another `--out`. Results of an earlier run are not taken for page documents. A recipe that reads documents only cannot tell the two apart, so it refuses its input folder as `--out` if a result would look like a document.
 
 Each storage operation times out after 120 s (30 s for a single read or write chunk) and is retried by OpenDAL's retry layer; a request that keeps failing fails that page, not the run. Without `AWS_ENDPOINT_URL` the bucket is addressed virtual-host style, as AWS wants; with it, path-style. The endpoint may be `http://` for a local store (the scheme decides, `AWS_ALLOW_HTTP` is not needed). `AWS_REGION` falls back to `us-east-1`, so a real AWS bucket in another region needs it set.
 
-Output layout, local or S3: a page writes one file, `<pid>.alto.xml`, only when the page succeeded, so a failed or interrupted page never leaves one. Every write is all-or-nothing: an S3 PUT is atomic, and a local write goes through a temp file in `--out/.archaic-tmp` and a rename, so a killed run cannot leave a truncated ALTO that resume would trust. `summary.json` is written at the end of the run. An interrupted run therefore loses no page that finished; rerun the same command to finish the rest. There is no `descriptions.jsonl`: illustration descriptions are inside each ALTO.
+Every write is all-or-nothing: an S3 PUT is atomic, and a local write goes through a temp file in `--out/.archaic-tmp` and a rename, so a killed run cannot leave a truncated file. A page that fails leaves none of its outputs. `summary.json` is written at the end of the run. There is no `descriptions.jsonl`: illustration descriptions are inside each ALTO.
 
-Resume: a page whose `<pid>.alto.xml` already exists in `--out` is skipped and counted as `skipped` in `summary.json` (the other counts describe this run only). `--force` reprocesses every page and first removes that page's old ALTO and extra outputs, so a page that now fails leaves nothing stale; a page whose write fails after its extras were written has them removed. `--only N` counts pages that are not skipped. In `summary.json`, `pages_ok`, `pages_failed`, `degenerate_pages` and the timings describe this run only; `skipped` is the number of pages that already had an ALTO and were left alone; `pages_done` is `pages_ok` + `skipped` + degenerate pages, the number of pages that have an ALTO after the run. A rerun that skips everything therefore reports `pages_ok` 0, `skipped` N, `pages_done` N.
+Resume: a page that is already done in `--out` is skipped. What marks it is written last: `<page>.alto.xml`, or, for a recipe without the output `alto`, the file of its last `files`, `text` or `tsdo` output (the list, for `files`). A recipe without any of these runs every page again. The last line says how many pages were already done.
+
+`--force` runs every page again and first removes that page's old outputs. In a page's folder it removes only the files that the page's old list names. `--only N` counts pages that are not already done.
+
+In `summary.json`, `pages_ok`, `pages_failed`, `degenerate_pages` and the timings describe this run only; `skipped` is the number of pages that were already done; `pages_done` is `pages_ok` + `skipped` + degenerate pages. A degenerate page has a side under 32 pixels: it is not run and gets an empty ALTO, but only if the recipe has the output `alto`. In any other recipe it is run like the rest. A recipe with a `files` output adds `items` and `memory`.
+
+Exit codes: 0 when no page failed, 1 when one did or when no page was run although not all were done (an empty folder, for example), 2 when the run could not start.
+
+A page that was done with other parameters stays as it is and is skipped, so a folder can hold pages of two kinds. Use `--force` or another `--out` after a change.
+
+#### After a killed run
+
+Run the same command again. Pages that were finished are skipped, and the unfinished ones are done anew, also if you changed parameters or if a step gives another answer each time. Nothing has to be deleted for that. The last line says how many unfinished pages were taken over.
+
+It works because a run writes down, before the first file of a page, which files the page will get. These records are in `--out/.archaic-open/`, one small file per unfinished page, and go when the page is complete. (A recipe with JSON outputs only keeps them: they show the next run which files are its own.) The next run replaces exactly what such a record or a finished list names.
+
+If you also changed the recipe's outputs, a page that the other outputs left unfinished does not count as done, and is run again. That can end in a failed page, because a result of the older recipe is in the way and nothing shows any more whose it is. The message names the file:
+
+- A text or JSON file with other content: remove it, or use `--force`.
+- Another list of the page's files, such as `<page>.<other output>.jsonl`. It would be wrong once the files are replaced, and it may be your own, a copy with corrected text for example. So it is never deleted, not even with `--force`: move it away, or use another `--out`. The same holds when you run a finished page again with `--force`.
+
+Any other file is somebody else's and is not overwritten: if a result has its name and other content, the page fails and names the file. Remove the file, or use `--force`, which replaces the outputs and runs every page again. Not even `--force` touches a file in a page's folder that no list or record names, or an input of the run. Versions before 0.10.0 left no records. If one of them was killed, some pages may have a JSON file and no ALTO; the run names one and gives the number before it starts. Remove those files to have the pages done.
+
+`summary.json` is written over by every run. If there is one in `--out` that is not from a run, the run stops before it starts (exit code 2): choose another `--out`, or `--force` replaces it.
+
+#### One run at a time in one `--out`
+
+On a local folder the second run stops at once and says so. The lock is the operating system's and is gone when the process ends, even by a kill.
+
+S3 and SFTP have no such lock, so **see to it yourself that only one run writes to one `--out`**. Two runs at once can mix their files there. The second takes the pages the first is working on for those of a dead run. The first notices only when it is about to mark the page as done; then it fails the page, but until then it has gone on writing files into the page's folder. So a page that counts as done can hold files of both runs.
 
 Fixture images: Imágenes procedentes de los fondos de la Biblioteca Nacional de España, CC BY 4.0.
 
