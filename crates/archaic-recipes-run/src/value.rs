@@ -94,6 +94,16 @@ impl TsdoDoc {
         Ok(self.page.get_or_init(|| p).clone())
     }
 
+    /// The file's name; empty for a page that came from no file.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The file as it came, parsed or not.
+    pub fn bytes(&self) -> &Bytes {
+        &self.file
+    }
+
     /// The file's size in bytes; 0 for a page that came from no file.
     pub fn file_len(&self) -> usize {
         self.file.len()

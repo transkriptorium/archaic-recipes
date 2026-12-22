@@ -141,12 +141,36 @@ impl<'a> Fan<'a> {
         })
     }
 
-    /// The door: asks what the page needs and waits until it is free. Nothing is decoded before, and a page that can never fit is refused.
+    /// The door: asks what the page needs and waits until it is free. If the step has to read a document for that, room for the reading is reserved first and
+    /// then changed to what the page needs. No image is decoded before, and a page that can never fit is refused. A refused page loses its inputs.
     pub async fn admit(
         &self,
         page_id: &str,
-        inputs: &BTreeMap<String, Value>,
+        inputs: &mut BTreeMap<String, Value>,
     ) -> Result<Admitted, String> {
+        let mut hold = None;
+        let asked = self.ask(page_id, inputs, &mut hold).await;
+        if asked.is_err() {
+            // a document that was read goes before its memory
+            inputs.clear();
+        }
+        let (items, too_big, at_once) = asked?;
+        let hold = Arc::new(hold.expect("reserved when asked"));
+        Ok(Admitted {
+            items,
+            too_big,
+            at_once,
+            hold,
+        })
+    }
+
+    /// Leaves the page's memory in `hold` and gives the number of its items, those that are too big, and how many are made at once.
+    async fn ask(
+        &self,
+        page_id: &str,
+        inputs: &BTreeMap<String, Value>,
+        hold: &mut Option<Reservation>,
+    ) -> Result<(usize, BTreeMap<usize, String>, usize), String> {
         let ins = self
             .node
             .inputs
@@ -162,12 +186,36 @@ impl<'a> Fan<'a> {
             self.name.to_string(),
             self.node.params.clone(),
         );
+        let total = self.budget.total();
+        let over = |need| format!("needs {}, the memory budget is {}", size(need), size(total));
         // what the engine hands over it counts itself: the step declares only what it makes of it
         let files = inputs.values().map(Value::file_len).sum::<u64>();
-        let Needs { page, items } = blocking("the needs", page_id, move || {
-            set.needs(&name, &ins, &params)
+        let (reading, set, name, ins, params) = blocking("the reading", page_id, move || {
+            let reading = set.reading(&name, &ins, &params)?;
+            Ok((reading, set, name, ins, params))
         })
         .await?;
+        let mut turn = None;
+        if reading > 0 {
+            let first = files.saturating_add(reading);
+            if first > total {
+                return Err(format!("reading the page {}", over(first)));
+            }
+            let t = Instant::now();
+            turn = Some(self.budget.turn().await);
+            *hold = Some(self.budget.reserve(first).await);
+            self.waited(t);
+        }
+        // the thread holds the memory while it reads, also when the run is dropped meanwhile
+        let held = hold.take();
+        let (needs, held) = blocking("the needs", page_id, move || {
+            let needs = set.needs(&name, &ins, &params);
+            drop(ins);
+            Ok((needs, held))
+        })
+        .await?;
+        *hold = held;
+        let Needs { page, items } = needs?;
         let page = page.saturating_add(files);
         if items.len() > self.max_items {
             return Err(format!(
@@ -176,8 +224,6 @@ impl<'a> Fan<'a> {
                 self.max_items
             ));
         }
-        let total = self.budget.total();
-        let over = |need| format!("needs {}, the memory budget is {}", size(need), size(total));
         if page > total {
             return Err(format!("the page {}", over(page)));
         }
@@ -201,15 +247,21 @@ impl<'a> Fan<'a> {
             (sum, at_once) = (more, at_once + 1);
         }
         let t = Instant::now();
-        let hold = Arc::new(self.budget.reserve(sum).await);
-        self.waited_ms
-            .fetch_add(t.elapsed().as_millis() as u64, SeqCst);
-        Ok(Admitted {
-            items: items.len(),
-            too_big,
-            at_once,
-            hold,
-        })
+        if turn.is_none() {
+            turn = Some(self.budget.turn().await);
+        }
+        match hold {
+            Some(h) => h.resize(sum).await,
+            None => *hold = Some(self.budget.reserve(sum).await),
+        }
+        drop(turn);
+        self.waited(t);
+        Ok((items.len(), too_big, at_once))
+    }
+
+    fn waited(&self, since: Instant) {
+        let ms = since.elapsed().as_millis() as u64;
+        self.waited_ms.fetch_add(ms, SeqCst);
     }
 
     /// Runs the step on an admitted page; the answer is the page's list. `failed` is set when another node fails the page.

@@ -905,7 +905,8 @@ pub async fn run_with(
                             Entry::Vacant(free) => {
                                 free.insert(p.id.clone());
                                 door.push(async move {
-                                    let a = f.admit(&p.id, &p.inputs).await;
+                                    let mut p = p;
+                                    let a = f.admit(&p.id, &mut p.inputs).await;
                                     (seq, p, a.map(Some).map_err(|e| format!("{}: {e}", f.node.id)))
                                 });
                             }

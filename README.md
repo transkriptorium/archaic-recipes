@@ -160,6 +160,7 @@ For page `p1` this gives `p1/<id>.png` for each item and the list `p1.lines.json
 A step that makes many files keeps a page in memory while it works on it. So that many large pages do not fill the machine, each page says what it needs before it is decoded, and waits until that much of the **memory budget** is free. The budget is one for the whole process: half of the machine's memory, or of the container's limit if that is smaller, unless you say `--memory-budget 8G`.
 
 - If a page does not fit with all its items at once (the step's `concurrency`), fewer are made at a time.
+- A step may have to read a page's document, not only its size, to know what the page needs. Then the memory for the reading is reserved first, and changed to what the page needs afterwards. Only one page at a time does this, over all runs of the process, so that two pages never wait for each other's memory. A document that the budget cannot hold while it is read is refused unread.
 - An item that would not fit even alone fails by itself. A page that would not fit is refused. Both messages give the need and the budget.
 
 **What the budget does not cover.** It adds up the sizes of the input files, which the program knows, and what the steps say they need on top. It does not measure, and it cannot stop a step that says too little. Outside it are:

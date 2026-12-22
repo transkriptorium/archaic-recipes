@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The memory budget also covers the reading of a page's document. A step that has to read one in `needs` says beforehand what that takes, with `TransformSet::reading`; it is reserved before `needs` is asked and then changed to what the page needs. A document that is too large for the budget is refused before it is read.
+- New: `TransformSet::reading`, with a default of 0 that leaves a host as it was, and `TsdoDoc::name` and `TsdoDoc::bytes`.
+
 ## 0.11.0
 
 A recipe can explain itself to people. All new fields are optional and change no run and no output; a recipe without them serialises as before.

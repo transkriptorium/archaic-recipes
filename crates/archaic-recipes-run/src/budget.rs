@@ -16,6 +16,8 @@ pub struct Budget {
     total: u64,
     reserved: AtomicU64,
     peak: AtomicU64,
+    /// Whose turn it is to reserve; see `turn`.
+    turn: tokio::sync::Mutex<()>,
 }
 
 impl Budget {
@@ -27,6 +29,7 @@ impl Budget {
             total: kib * KIB,
             reserved: 0.into(),
             peak: 0.into(),
+            turn: Default::default(),
         })
     }
 
@@ -64,7 +67,14 @@ impl Budget {
         self.peak.load(SeqCst)
     }
 
-    /// Waits for `bytes`, which must not exceed `total`. Async on purpose: a thread that waited here could be the one that has to finish first.
+    /// A page's turn to reserve, in the order they came; it keeps it until it has all it needs. A page may reserve in two parts and holds the first while it
+    /// waits for the second. If another page could wait for memory at the same time, the two could wait for each other for ever. So everybody who is
+    /// waiting is behind the one whose turn it is, and that one waits only for pages that already have all they need and will give it back.
+    pub(crate) async fn turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.turn.lock().await
+    }
+
+    /// In one's turn: waits for `bytes`, which must not exceed `total`. Async on purpose: a thread that waited here could be the one that has to finish first.
     pub(crate) async fn reserve(self: &Arc<Self>, bytes: u64) -> Reservation {
         let kib = bytes.div_ceil(KIB);
         debug_assert!(kib * KIB <= self.total);
@@ -74,7 +84,7 @@ impl Budget {
         Reservation {
             budget: self.clone(),
             bytes: kib * KIB,
-            _permit: permit.expect("the semaphore is never closed"),
+            permit: permit.expect("the semaphore is never closed"),
         }
     }
 }
@@ -83,7 +93,29 @@ impl Budget {
 pub(crate) struct Reservation {
     budget: Arc<Budget>,
     bytes: u64,
-    _permit: OwnedSemaphorePermit,
+    permit: OwnedSemaphorePermit,
+}
+
+impl Reservation {
+    /// Changes it to `bytes`, which must not exceed the total: waits for what is missing, or gives back what is too much.
+    pub(crate) async fn resize(&mut self, bytes: u64) {
+        let new = bytes.div_ceil(KIB) * KIB;
+        if new > self.bytes {
+            let mut more = self.budget.reserve(new - self.bytes).await;
+            // what `more` counts is counted here from now on
+            self.permit.merge(
+                more.permit
+                    .split(more.permit.num_permits())
+                    .expect("all of them"),
+            );
+            self.bytes += std::mem::take(&mut more.bytes);
+        } else {
+            let less = self.bytes - new;
+            self.budget.reserved.fetch_sub(less, SeqCst);
+            self.bytes = new;
+            drop(self.permit.split((less / KIB) as usize));
+        }
+    }
 }
 
 impl Drop for Reservation {

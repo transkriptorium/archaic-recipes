@@ -84,9 +84,20 @@ pub trait TransformSet: Send + Sync {
     fn options(&self, _name: &str) -> Option<serde_json::Value> {
         None
     }
-    /// What a one-to-many step needs for this page, asked before the page starts: read headers and sizes, decode nothing.
-    /// Decoding here would use memory that nobody has reserved. The engine adds the page's input files by itself. Until the page has its memory, its files are
-    /// outside the budget: those of one page per run.
+    /// The most memory `needs` takes for this page, in bytes, if it has to read a document to know what the page needs. It is reserved before `needs` is asked,
+    /// with the page's input files, which the engine counts by itself. Tell it from names, lengths and headers (`TsdoDoc::name`, `TsdoDoc::bytes`), and
+    /// read nothing here: nothing is reserved yet. An error refuses the page unread. 0, the default, is for a step whose `needs` reads headers only.
+    fn reading(
+        &self,
+        _name: &str,
+        _ins: &Ports,
+        _params: &serde_json::Value,
+    ) -> Result<u64, String> {
+        Ok(0)
+    }
+    /// What a one-to-many step needs for this page, asked before the page starts, without the page's input files. It may take as much memory as `reading`
+    /// said; with 0 it reads headers and sizes and decodes nothing. What it keeps for `start`, such as a parsed document, belongs to `Needs::page`.
+    /// Images are never decoded here.
     fn needs(
         &self,
         name: &str,

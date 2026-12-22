@@ -26,6 +26,12 @@ struct Seen {
     items_peak: AtomicUsize,
     in_use: AtomicU64,
     in_use_peak: AtomicU64,
+    /// Pages whose `needs` was asked, and how many read their document at once at most.
+    asked: Mutex<Vec<String>>,
+    reading: AtomicUsize,
+    reading_peak: AtomicUsize,
+    /// What was reserved when a read document was dropped.
+    left_with: Mutex<Vec<u64>>,
 }
 
 impl Seen {
@@ -57,7 +63,7 @@ impl Seen {
 }
 
 /// `test.tiles` makes `n` tiny PNGs of a page. The page is a JSON text that says how it behaves: `page` and `item` bytes needed (`needs` for single
-/// items), tiles that `fail`, `panic` or are `left_out`, `ms` a tile takes, and what is `broken`. `test.note` fails when the page says so.
+/// items), what `reading` it takes and for how many `read_ms`, tiles that `fail`, `panic` or are `left_out`, `ms` a tile takes, and what is `broken`. `test.note` fails when the page says so.
 struct Tiles(Arc<Seen>);
 
 fn spec(ins: &Ports) -> Json {
@@ -139,6 +145,17 @@ impl Items for Page {
     }
 }
 
+/// A document being read.
+struct Reading<'a>(&'a Seen, u64);
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        self.0.in_use.fetch_sub(self.1, SeqCst);
+        if self.1 > 0 {
+            self.0.reading.fetch_sub(1, SeqCst);
+        }
+    }
+}
+
 impl TransformSet for Tiles {
     fn signatures(&self) -> BTreeMap<String, ServiceSig> {
         let sig = |port: &str, ty| ServiceSig {
@@ -154,9 +171,27 @@ impl TransformSet for Tiles {
     fn many(&self, name: &str) -> BTreeSet<String> {
         BTreeSet::from_iter((name == "test.tiles").then(|| "tiles".to_string()))
     }
+    fn reading(&self, _: &str, ins: &Ports, params: &Json) -> Result<u64, String> {
+        assert!(params.is_object(), "no params are no null");
+        let s = spec(ins);
+        assert!(s["broken"] != "reading", "boom");
+        if s["broken"] == "refused" {
+            return Err("a document this large is not read".into());
+        }
+        Ok(s["reading"].as_u64().unwrap_or(0))
+    }
     fn needs(&self, _: &str, ins: &Ports, params: &Json) -> Result<Needs, String> {
         assert!(params.is_object(), "no params are no null");
         let s = spec(ins);
+        self.0.asked.lock().unwrap().push(s["id"].to_string());
+        let reading = s["reading"].as_u64().unwrap_or(0);
+        self.0.take(reading);
+        let _done = Reading(&self.0, reading);
+        if reading > 0 {
+            let now = self.0.reading.fetch_add(1, SeqCst) + 1;
+            self.0.reading_peak.fetch_max(now, SeqCst);
+        }
+        std::thread::sleep(Duration::from_millis(s["read_ms"].as_u64().unwrap_or(0)));
         assert!(s["broken"] != "needs", "boom");
         let n = s["n"].as_u64().unwrap() as usize;
         Ok(Needs {
@@ -862,4 +897,193 @@ async fn a_recipe_without_many_skips_the_door() {
     let sum = go(&seen, &plan, pages, &out, &budget).await;
     assert_eq!((sum.pages_ok, sum.waited_ms, budget.peak()), (5, 0, 0));
     assert!(sum.items.is_empty());
+}
+
+/// What reading takes is reserved before the step reads; then the page has what its work takes, more or less than that.
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_a_document_is_reserved_first() {
+    let less = json!({"n": 4, "page": 10 * KIB, "item": KIB, "reading": 80 * KIB, "read_ms": 5});
+    let (sum, _, seen, budget) = one(2, 100, less).await;
+    assert_eq!((sum.pages_ok, budget.peak()), (1, 81 * KIB));
+    assert_eq!(seen.in_use_peak.load(SeqCst), 80 * KIB);
+    let more = json!({"n": 4, "page": 60 * KIB, "item": 10 * KIB, "reading": 20 * KIB});
+    let (sum, _, _, budget) = one(2, 100, more).await;
+    assert_eq!((sum.pages_ok, budget.peak()), (1, 81 * KIB));
+}
+
+/// A document that the budget cannot hold while it is read is refused before that; one whose work does not fit, after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_over_the_budget_is_not_read() {
+    let (sum, _, seen, budget) = one(2, 100, json!({"n": 1, "reading": 101 * KIB})).await;
+    let e = &sum.pages_failed[0].1;
+    assert!(
+        e.contains("reading") && e.contains("101.") && e.contains("100.0 KiB"),
+        "{e}"
+    );
+    assert!(seen.asked.lock().unwrap().is_empty() && budget.peak() == 0);
+    let (sum, _, seen, _) = one(
+        2,
+        100,
+        json!({"n": 1, "reading": 10 * KIB, "page": 200 * KIB}),
+    )
+    .await;
+    assert!(
+        sum.pages_failed[0].1.contains("the page needs 200."),
+        "{sum:?}"
+    );
+    assert_eq!(seen.asked.lock().unwrap().len(), 1);
+    // the step itself refuses, or panics, at either point
+    for (broken, says, asked) in [
+        ("refused", "not read", 0),
+        ("reading", "of page p1 panicked: boom", 0),
+        ("needs", "of page p1 panicked: boom", 1),
+    ] {
+        let (sum, _, seen, _) =
+            one(2, 100, json!({"n": 1, "reading": KIB, "broken": broken})).await;
+        assert!(sum.pages_failed[0].1.contains(says), "{sum:?}");
+        assert_eq!(seen.asked.lock().unwrap().len(), asked);
+    }
+}
+
+/// Runs whose pages each hold a first part and want more, beside a run that asks for nearly everything at once: without an order among them they would wait
+/// for each other for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn first_and_second_reservations_never_block_each_other() {
+    let budget = Budget::new(100 * KIB);
+    let seen: Vec<_> = (0..4).map(|_| Arc::<Seen>::default()).collect();
+    let pages = |run: usize| {
+        stream::iter(0..12).map(move |i| {
+            page(i, match run {
+                // plain pages, as from a step that reads nothing beforehand
+                3 => json!({"n": 2, "page": 80 * KIB, "item": 5 * KIB, "ms": 1}),
+                _ => json!({"n": 2, "page": 60 * KIB, "item": 10 * KIB, "ms": 1, "reading": (30 + 10 * (i % 3)) * KIB, "read_ms": 2}),
+            })
+        })
+    };
+    let (plan, out) = (plan(2, false), [(); 4].map(|()| Rec::default()));
+    let runs = (0..4).map(|r| go(&seen[r], &plan, pages(r), &out[r], &budget));
+    let all = tokio::time::timeout(Duration::from_secs(20), futures::future::join_all(runs));
+    for sum in all.await.expect("the runs block each other") {
+        assert_eq!(sum.pages_ok, 12, "{sum:?}");
+    }
+    assert!(seen.iter().all(|s| s.reading_peak.load(SeqCst) <= 1));
+    assert!(budget.reserved() == 0 && budget.peak() <= budget.total());
+}
+
+/// Dropped while a document is read: its memory stays reserved until the thread is done, and the next run waits for that, not for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_dropped_while_reading_gives_it_back() {
+    let (seen, budget, plan) = (
+        Arc::<Seen>::default(),
+        Budget::new(100 * KIB),
+        plan(2, false),
+    );
+    let doc = || {
+        stream::iter([page(
+            "p1",
+            json!({"n": 1, "page": 60 * KIB, "reading": 80 * KIB, "read_ms": 400}),
+        )])
+    };
+    let out = Rec::default();
+    tokio::select! {
+        sum = go(&seen, &plan, doc(), &out, &budget) => panic!("not dropped: {sum:?}"),
+        () = async {
+            while seen.reading.load(SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        } => {}
+    }
+    assert_eq!(seen.reading.load(SeqCst), 1);
+    assert_eq!(budget.reserved(), 81 * KIB);
+    let next = tokio::time::timeout(
+        Duration::from_secs(5),
+        go(&seen, &plan, doc(), &out, &budget),
+    );
+    assert_eq!(next.await.expect("the lock is free").pages_ok, 1);
+    assert_eq!(seen.reading_peak.load(SeqCst), 1);
+    seen.whole(&budget);
+}
+
+/// A document that is read and then refused is gone before its memory is given back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_document_goes_before_its_memory() {
+    use archaic_recipes_run::{AnyTsdo, TsdoDoc};
+    struct Doc(Arc<Seen>, Arc<Budget>);
+    impl AnyTsdo for Doc {
+        fn to_json(&self) -> Result<Vec<u8>, String> {
+            unreachable!()
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+    impl Drop for Doc {
+        fn drop(&mut self) {
+            self.0.left_with.lock().unwrap().push(self.1.reserved());
+        }
+    }
+    struct Reader(Arc<Seen>, Arc<Budget>);
+    impl TransformSet for Reader {
+        fn signatures(&self) -> BTreeMap<String, ServiceSig> {
+            Tiles(self.0.clone()).signatures()
+        }
+        fn many(&self, name: &str) -> BTreeSet<String> {
+            Tiles(self.0.clone()).many(name)
+        }
+        fn reading(&self, _: &str, ins: &Ports, _: &Json) -> Result<u64, String> {
+            // told by name and content, without reading it
+            let Some(Value::Tsdo(d)) = ins.get("page") else {
+                panic!("no document")
+            };
+            assert_eq!((d.name(), &d.bytes()[..]), ("p1.tsdo.json", &b"{}"[..]));
+            Ok(50 * KIB)
+        }
+        fn needs(&self, _: &str, ins: &Ports, _: &Json) -> Result<Needs, String> {
+            let Some(Value::Tsdo(d)) = ins.get("page") else {
+                panic!("no document")
+            };
+            d.page(|_, _| Ok(Arc::new(Doc(self.0.clone(), self.1.clone()))))?;
+            Ok(Needs {
+                page: 200 * KIB,
+                items: vec![],
+            })
+        }
+        fn apply(
+            &self,
+            _: &str,
+            _: &Ports,
+            _: &Json,
+            _: &Deps,
+            _: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+        ) -> Result<Applied, String> {
+            unreachable!()
+        }
+    }
+    let (seen, budget) = (Arc::<Seen>::default(), Budget::new(100 * KIB));
+    let doc = TsdoDoc::from_file("p1.tsdo.json".into(), Bytes::from_static(b"{}"));
+    let input = PageInput {
+        id: "p1".into(),
+        inputs: [("page".to_string(), Value::Tsdo(Arc::new(doc)))].into(),
+    };
+    let options = RunOptions {
+        budget: budget.clone(),
+        ..Default::default()
+    };
+    let (set, map) = (
+        Arc::new(Reader(seen.clone(), budget.clone())),
+        ServiceMap::default(),
+    );
+    let (plan, out) = (plan(2, false), Rec::default());
+    let run = run_with(
+        set,
+        &plan,
+        stream::iter([input]),
+        &map,
+        Arc::new(Null),
+        &out,
+        options,
+    );
+    assert!(run.await.pages_failed[0].1.contains("the page needs 200."));
+    assert_eq!(*seen.left_with.lock().unwrap(), [51 * KIB]);
+    assert_eq!(budget.reserved(), 0);
 }
