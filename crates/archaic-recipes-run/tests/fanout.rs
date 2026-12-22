@@ -215,6 +215,8 @@ struct Rec {
     lists: Mutex<Vec<(String, Json)>>,
     discarded: Mutex<Vec<(String, Vec<String>)>>,
     fails_on: Option<&'static str>,
+    /// The planned names of each page, and how many files were written before they came.
+    planned: Mutex<Vec<(String, usize, usize)>>,
     slow: Duration,
     /// Asserted to be in use while a page's list is written.
     budget: Option<Arc<Budget>>,
@@ -257,6 +259,21 @@ impl OutputWriter for Rec {
             self.files.lock().unwrap().insert(name.into(), body);
             Ok(())
         })
+    }
+    fn begin_files<'a>(
+        &'a self,
+        id: &'a str,
+        names: &'a [String],
+    ) -> BoxFuture<'a, std::io::Result<()>> {
+        let mine = |n: &&String| n.starts_with(&format!("{id}/"));
+        let before = self.files.lock().unwrap().keys().filter(mine).count();
+        let row = (id.into(), names.len(), before);
+        self.planned.lock().unwrap().push(row);
+        let r = match self.fails_on {
+            Some("begin") => Err(std::io::Error::other("disk full")),
+            _ => Ok(()),
+        };
+        Box::pin(async { r })
     }
     fn discard<'a>(&'a self, id: &'a str, names: &'a [String]) -> BoxFuture<'a, ()> {
         self.files.lock().unwrap().retain(|n, _| !names.contains(n));
@@ -369,6 +386,33 @@ async fn every_item_is_ticked_off() {
     assert_eq!(out.files.lock().unwrap().len(), 7);
 }
 
+/// The writer hears the names of a page's files once, before the first of them; if it cannot take that, nothing is made.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_planned_names_come_first() {
+    let (_, out, ..) = one(4, 1000, json!({"n": 10, "fail": [3]})).await;
+    assert_eq!(*out.planned.lock().unwrap(), [("p1".to_string(), 10, 0)]);
+    let (seen, budget) = (Arc::<Seen>::default(), Budget::new(100 * KIB));
+    let out = Rec {
+        fails_on: Some("begin"),
+        ..Default::default()
+    };
+    let pages = stream::iter([page("p1", json!({"n": 3}))]);
+    let sum = go(&seen, &plan(2, false), pages, &out, &budget).await;
+    assert!(sum.pages_failed[0].1.contains("disk full"), "{sum:?}");
+    assert!(seen.made.lock().unwrap().is_empty());
+    seen.whole(&budget);
+}
+
+/// The engine knows the size of what it hands a step, so it counts that itself, whatever the step says it needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_input_files_count_in_the_budget() {
+    let long = "x".repeat(50 * 1024);
+    let (sum, _, _, budget) = one(2, 100, json!({"n": 1, "page": 10 * KIB, "long": long})).await;
+    assert_eq!((sum.pages_ok, budget.peak() / KIB), (1, 61));
+    let (sum, ..) = one(2, 55, json!({"n": 1, "page": 10 * KIB, "long": long})).await;
+    assert!(sum.pages_failed[0].1.contains("60.0 KiB"), "{sum:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_without_items_is_done_with_an_empty_list() {
     let (sum, out, ..) = one(4, 1000, json!({"n": 0})).await;
@@ -380,6 +424,8 @@ async fn a_page_without_items_is_done_with_an_empty_list() {
 async fn all_failed_fails_the_page() {
     let (sum, out, ..) = one(2, 1000, json!({"n": 3, "fail": [0, 1, 2]})).await;
     assert_eq!(sum.pages_ok, 0);
+    // nobody misses them because their page failed
+    assert_eq!(sum.items["cut"], (0, 0, 3));
     let (id, e) = &sum.pages_failed[0];
     assert!(
         id == "p1" && e.contains("cut: ") && e.contains("tile 0 is broken"),
@@ -419,7 +465,7 @@ async fn a_failed_page_discards_the_planned_names() {
             }),
             "{why}"
         );
-        // only written pages count
+        // the files of a failed page are gone, so they do not count
         assert_eq!(sum.items["cut"], (3, 0, 0));
         let gone = out.discarded.lock().unwrap();
         assert_eq!(
@@ -605,7 +651,7 @@ async fn pages_wait_and_all_finish() {
     let sum = go(&seen, &plan(4, false), pages, &out, &budget).await;
     assert_eq!((sum.pages_ok, sum.items["cut"]), (30, (180, 0, 0)));
     assert!(sum.waited_ms > 0);
-    assert_eq!(budget.peak(), 200 * KIB);
+    assert_eq!(budget.peak(), 202 * KIB);
     // two may hold memory and wait for a thread, one is at the door
     assert!(ahead.load(SeqCst) <= 3, "{ahead:?}");
     let ids: Vec<_> = out
@@ -655,7 +701,7 @@ async fn very_large_pages_next_to_very_small_ones() {
     );
     let pages = stream::iter(0..60).map(|i| {
         let s = match i % 10 {
-            3 => json!({"n": 8, "page": 990 * KIB, "item": 5 * KIB, "ms": 3}),
+            3 => json!({"n": 8, "page": 989 * KIB, "item": 5 * KIB, "ms": 3}),
             6 => json!({"n": 8, "page": 10, "item": 500 * KIB, "ms": 3}),
             _ => json!({"n": 2, "page": 10, "item": 10, "ms": 1}),
         };
@@ -663,7 +709,7 @@ async fn very_large_pages_next_to_very_small_ones() {
     });
     let sum = go(&seen, &plan(4, false), pages, &out, &budget).await;
     assert_eq!((sum.pages_ok, sum.items["cut"].0), (60, 48 * 2 + 12 * 8));
-    // 990 + 2 x 5
+    // 989 + 2 x 5, and the page's text
     assert_eq!(budget.peak(), 1000 * KIB);
     seen.whole(&budget);
 }
@@ -674,7 +720,7 @@ async fn a_tight_budget_lowers_the_items_in_flight() {
     let (sum, _, seen, budget) = one(8, 100, s).await;
     assert_eq!((sum.pages_ok, sum.items_in_flight_peak), (1, 2));
     assert_eq!(seen.items_peak.load(SeqCst), 2);
-    assert_eq!(budget.peak(), 90 * KIB);
+    assert_eq!(budget.peak(), 91 * KIB);
 }
 
 /// Five small items, then three large ones: room is made for the largest that run at once, not for the first. `whole` holds what was used against it.
@@ -684,7 +730,7 @@ async fn the_largest_items_size_the_reservation() {
     let s = json!({"n": 8, "page": 10 * KIB, "item": KIB, "needs": large, "ms": 5});
     let (sum, _, _, budget) = one(4, 100, s).await;
     assert_eq!((sum.pages_ok, sum.items_in_flight_peak), (1, 2));
-    assert_eq!(budget.peak(), 90 * KIB);
+    assert_eq!(budget.peak(), 91 * KIB);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -695,7 +741,7 @@ async fn an_absurd_item_fails_alone() {
     let rows = out.list("p1");
     let e = rows[1]["error"].as_str().unwrap();
     assert!(e.contains("16.0 EiB") && e.contains("100.0 KiB"), "{e}");
-    assert!(rows[3]["error"].as_str().unwrap().contains("101.0 KiB"));
+    assert!(rows[3]["error"].as_str().unwrap().contains("101.1 KiB"));
     // neither was ever made
     let made: BTreeSet<_> = seen.made.lock().unwrap().iter().map(|m| m.1).collect();
     assert_eq!(made, [0, 2, 4].into());

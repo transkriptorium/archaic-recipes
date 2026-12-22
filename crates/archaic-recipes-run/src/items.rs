@@ -19,6 +19,8 @@ pub trait Items: Send + Sync {
 }
 
 /// The memory a step needs, in bytes: for the page as long as it runs, and on top of that for each item, in list order, while it is made.
+/// The step's own memory only: the page's input files are counted by the engine. That is, for the page: its pixels, any copy the decoder holds beside them,
+/// and a parsed document; for an item: its pixels and its encoded file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Needs {
     pub page: u64,

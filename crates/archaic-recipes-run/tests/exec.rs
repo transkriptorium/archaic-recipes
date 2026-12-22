@@ -19,6 +19,9 @@ use std::sync::{
 };
 use std::time::Duration;
 
+/// Nothing listens here. A port that was free a moment ago would not do: another test's server may get it.
+const DEAD: &str = "http://127.0.0.1:1/";
+
 /// The one transform these tests need: `alto.to_v4` as a namespace swap.
 struct V4;
 impl TransformSet for V4 {
@@ -606,12 +609,7 @@ async fn several_urls_share_the_calls() {
 async fn a_dead_url_is_skipped_without_using_a_retry() {
     let good = Arc::new(Mock::default());
     let (good_url, _g) = url_of(good.clone()).await;
-    // a port nothing listens on
-    let dead = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}/", l.local_addr().unwrap())
-    };
-    let svc = ServiceMap::from_yaml(&format!("mock:\n  urls: [{dead}, {good_url}]\n")).unwrap();
+    let svc = ServiceMap::from_yaml(&format!("mock:\n  urls: [{DEAD}, {good_url}]\n")).unwrap();
     // retries 0: the first URL failing must not fail the page
     let s = run(
         &plan(4, 0),
@@ -627,12 +625,8 @@ async fn a_dead_url_is_skipped_without_using_a_retry() {
 
 #[tokio::test]
 async fn every_url_down_fails_the_page() {
-    let dead = |_| {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}/", l.local_addr().unwrap())
-    };
     let svc =
-        ServiceMap::from_yaml(&format!("mock:\n  urls: [{}, {}]\n", dead(0), dead(1))).unwrap();
+        ServiceMap::from_yaml(&format!("mock:\n  urls: [{DEAD}, http://127.0.0.1:2/]\n")).unwrap();
     let s = run(
         &plan(2, 0),
         stream::iter(pages(2)),
@@ -656,11 +650,7 @@ fn services_file_forms() {
 async fn usage_lines_name_the_server_the_call_went_to() {
     let good = Arc::new(Mock::default());
     let (good_url, _g) = url_of(good).await;
-    let dead = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}/", l.local_addr().unwrap())
-    };
-    let svc = ServiceMap::from_yaml(&format!("mock:\n  urls: [{dead}, {good_url}]\n")).unwrap();
+    let svc = ServiceMap::from_yaml(&format!("mock:\n  urls: [{DEAD}, {good_url}]\n")).unwrap();
     let ev = Arc::new(Events::default());
     let s = run(
         &plan(2, 0),
