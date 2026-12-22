@@ -277,6 +277,14 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
             if sig.is_some_and(|s| s.outputs.len() != 1) {
                 errs.push(many(port, "a one-to-many step has exactly one output"));
             }
+            if matches!(&n.kind, NodeKind::Transform { name } if cat.model_transforms.contains(name))
+            {
+                // its tokens and `priority` are handled around `apply` only
+                errs.push(many(
+                    port,
+                    "a one-to-many step cannot be a model transform yet",
+                ));
+            }
             if std::mem::replace(&mut one_to_many, true) {
                 errs.push(many(port, "a recipe has at most one one-to-many step"));
             } else if !is_read(r, &format!("{}.{port}", n.id)) {

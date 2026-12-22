@@ -8,7 +8,7 @@ repository.workspace = true
 [dependencies]
 base64.workspace = true
 bytes = "1.12.2"
-image = { workspace = true, features = ["jpeg"] }
+image = { workspace = true, features = ["jpeg", "png"] }
 jpeg-encoder = "0.7"
 mozjpeg = { version = "0.10", default-features = false }
 flate2 = "1.1.11"
