@@ -3,7 +3,7 @@ use archaic_recipes_core::LayoutRegion;
 use bytes::Bytes;
 use serde_json::Value as Json;
 use std::any::Any;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The declaration lxml writes and every ALTO transform puts before its root.
 pub const XML_DECL: &str = "<?xml version='1.0' encoding='UTF-8'?>\n";
@@ -42,6 +42,8 @@ pub struct TsdoDoc {
     name: String,
     file: Bytes,
     page: OnceLock<Arc<dyn AnyTsdo>>,
+    /// Held while the file is parsed, so it is parsed once and its memory used once.
+    reading: Mutex<()>,
 }
 
 impl std::fmt::Debug for TsdoDoc {
@@ -61,6 +63,7 @@ impl TsdoDoc {
             name,
             file: bytes,
             page: OnceLock::new(),
+            reading: Mutex::new(()),
         }
     }
 
@@ -69,11 +72,12 @@ impl TsdoDoc {
             name: String::new(),
             file: Bytes::new(),
             page: page.into(),
+            reading: Mutex::new(()),
         }
     }
 
-    /// The page, parsed by `read` (file name, bytes) on first use and shared after, as `AltoText` does. Two first
-    /// uses at once both parse it and keep one result, so its memory may be used twice for a moment.
+    /// The page, parsed by `read` (file name, bytes) on first use and shared after, as `AltoText` does. A
+    /// second first use waits for the first: call it from the step's own thread, not inside a rayon task.
     pub fn page(
         &self,
         read: impl FnOnce(&str, &[u8]) -> Result<Arc<dyn AnyTsdo>, String>,
@@ -81,8 +85,12 @@ impl TsdoDoc {
         if let Some(p) = self.page.get() {
             return Ok(p.clone());
         }
+        // a reader that panicked left nothing half done
+        let _reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = self.page.get() {
+            return Ok(p.clone());
+        }
         let p = read(&self.name, &self.file)?;
-        // a racing consumer may have set it first; both get the stored page
         Ok(self.page.get_or_init(|| p).clone())
     }
 
@@ -238,6 +246,28 @@ mod tests {
         assert!(Arc::ptr_eq(&a, &b));
         assert!(a.as_any().is::<Page>());
         assert_eq!(doc.to_json().unwrap(), b"{}");
+    }
+
+    #[test]
+    fn two_first_uses_at_once_parse_it_once() {
+        let doc = TsdoDoc::from_file("p1.cbor".into(), Bytes::from_static(b"abc"));
+        // a panic in the reader is that use's own
+        let boom = std::panic::AssertUnwindSafe(|| doc.page(|_, _| panic!("broken")).is_ok());
+        assert!(std::panic::catch_unwind(boom).is_err());
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    doc.page(|_, _| {
+                        reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        Ok(Arc::new(Page("{}")))
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(reads.into_inner(), 1);
     }
 
     #[test]

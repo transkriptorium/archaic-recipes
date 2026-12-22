@@ -80,6 +80,7 @@ pub trait TransformSet: Send + Sync {
         BTreeSet::new()
     }
     /// The JSON Schema of the transform's params; the recipe check holds a node's `params` against it (without a model transform's `priority`).
+    /// A transform with one, or with a many port, gets `{}` when its node has no params.
     fn options(&self, _name: &str) -> Option<serde_json::Value> {
         None
     }

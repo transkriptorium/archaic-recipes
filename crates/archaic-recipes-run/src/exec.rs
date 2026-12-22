@@ -1,3 +1,5 @@
+use crate::budget::Budget;
+use crate::fanout::{Admitted, Fan, STOPPED, Trace};
 use crate::pool::{AnyPool, LineId, RegionId, UnitNotes, window};
 use crate::service::{self, ServiceMap};
 use crate::transform::{self, Ports, UnitId, UnitOut};
@@ -30,6 +32,22 @@ pub trait OutputWriter: Send + Sync {
         page_id: &'a str,
         outputs: &'a BTreeMap<String, Value>,
     ) -> BoxFuture<'a, std::io::Result<()>>;
+
+    /// One file of a `files` output, as soon as it is made and before the page's `write`. `name` is its path as the page's list has it,
+    /// `<page folder>/<file>`, both safe names.
+    fn write_file<'a>(
+        &'a self,
+        _page_id: &'a str,
+        _name: &'a str,
+        _body: Bytes,
+    ) -> BoxFuture<'a, std::io::Result<()>> {
+        Box::pin(async { Err(std::io::Error::other("this host writes no files")) })
+    }
+
+    /// The page failed: remove these files, planned for it by `write_file` names; some may not exist. Not called when the whole run is dropped.
+    fn discard<'a>(&'a self, _page_id: &'a str, _names: &'a [String]) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// `<dir>/<page_id>.<node>.<port>.<ext>`.
@@ -78,6 +96,31 @@ pub struct RunSummary {
     pub pages_ok: usize,
     pub pages_failed: Vec<(String, String)>,
     pub per_node_ms: BTreeMap<String, u64>,
+    /// Items done, left out and failed on the written pages, for the recipe's one-to-many step.
+    pub items: BTreeMap<String, (usize, usize, usize)>,
+    /// Time pages waited for memory, summed.
+    pub waited_ms: u64,
+    /// The most items made or written at once.
+    pub items_in_flight_peak: usize,
+}
+
+pub struct RunOptions {
+    /// Total time one service call may take, unless its node says otherwise.
+    pub timeout: Duration,
+    /// The memory a one-to-many step's pages share, with every other run on this budget.
+    pub budget: Arc<Budget>,
+    /// A page with more items is refused.
+    pub max_items: usize,
+}
+
+impl Default for RunOptions {
+    fn default() -> Self {
+        RunOptions {
+            timeout: DEFAULT_TIMEOUT,
+            budget: Budget::process(),
+            max_items: 5000,
+        }
+    }
 }
 
 /// Pages in flight at once; bounds memory on long streams.
@@ -94,6 +137,7 @@ struct Ctx<'a> {
     chats: BTreeMap<String, Arc<crate::vllm_http::HttpChat>>,
     set: Arc<dyn transform::TransformSet>,
     contracts: BTreeMap<String, archaic_recipes_core::Contract>,
+    fan: Option<Fan<'a>>,
 }
 
 impl Ctx<'_> {
@@ -173,22 +217,28 @@ struct PageDone {
     id: String,
     result: Result<BTreeMap<String, Value>, String>,
     ms: BTreeMap<String, u64>,
+    trace: Trace,
+    /// The page's memory, kept until it is written.
+    hold: Option<Arc<crate::budget::Reservation>>,
 }
 
 /// One node of one page: its outputs (or the error) and the milliseconds it took. Nodes of a page run as soon as their inputs exist, so independent branches overlap.
+/// `fanned` is the run of a one-to-many step, in place of its `apply`.
 async fn run_node(
     cx: &Ctx<'_>,
     n: &archaic_recipes_core::Node,
     page_id: &str,
     ins: BTreeMap<String, Value>,
+    fanned: Option<BoxFuture<'_, Result<BTreeMap<String, Value>, String>>>,
 ) -> (Result<BTreeMap<String, Value>, String>, u64) {
     let t = Instant::now();
     let res = async {
         // the server the call went to (after failover; the last one tried when it failed)
         let mut url_used: Option<String> = None;
         let mut stats = None;
-        let (kind, res) = match &n.kind {
-            NodeKind::Transform { name } => (Kind::Transform, {
+        let (kind, res) = match (&n.kind, fanned) {
+            (_, Some(f)) => (Kind::Transform, f.await.map(|ports| (ports, None))),
+            (NodeKind::Transform { name }, None) => (Kind::Transform, {
                 let _permit = cx.sems[&n.id].acquire().await.unwrap();
                 transform::apply(
                     cx.set.clone(),
@@ -203,7 +253,7 @@ async fn run_node(
                     (ports, tokens)
                 })
             }),
-            NodeKind::Service { service, path } => (Kind::Service, {
+            (NodeKind::Service { service, path }, None) => (Kind::Service, {
                 let c = cx
                     .client_for(n, service, path, page_id)
                     .map_err(|e| format!("{}: {e}", n.id))?;
@@ -357,14 +407,26 @@ fn record_units(cx: &Ctx<'_>, page_id: &str, n: &Node, u: &UnitRun, outcome: Out
     ms
 }
 
-async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<String>) -> PageDone {
+async fn run_page(
+    cx: &Ctx<'_>,
+    seq: usize,
+    page: PageInput,
+    admitted: Result<Option<Admitted>, String>,
+    sinks: &BTreeSet<String>,
+) -> PageDone {
+    // a page refused at the door starts nothing
+    let (mut admitted, mut result) = match admitted {
+        Ok(a) => (a, Ok(())),
+        Err(e) => (None, Err(e)),
+    };
+    let hold = admitted.as_ref().map(|a| a.hold.clone());
+    let trace = Trace::default();
     let mut vals: BTreeMap<String, Value> = page
         .inputs
         .into_iter()
         .map(|(k, v)| (format!("input.{k}"), v))
         .collect();
     let mut ms = BTreeMap::new();
-    let mut result = Ok(());
     let nodes = &cx.plan.nodes;
     let page_id = page.id.as_str();
     let mut started = vec![false; nodes.len()];
@@ -459,8 +521,19 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                     .iter()
                     .map(|(p, w)| (p.clone(), vals[&w.from].clone()))
                     .collect();
+                let fan = cx.fan.as_ref().filter(|f| f.index == i);
+                let fanned = fan.and_then(|f| Some((f, admitted.take()?)));
+                let fanned = fanned.map(|(f, a)| {
+                    let deps = cx.deps(n, f.name, page_id);
+                    let (ins, failed, trace) = (ins.clone(), &failed, &trace);
+                    Box::pin(async move {
+                        let rows = f.run(page_id, ins, deps, a, failed, trace).await?;
+                        let port = n.outputs.keys().next().cloned().unwrap_or_default();
+                        Ok(BTreeMap::from([(port, Value::Json(Arc::new(rows)))]))
+                    }) as BoxFuture<'_, _>
+                });
                 running.push(Box::pin(async move {
-                    Event::Node(i, run_node(cx, n, page_id, ins).await)
+                    Event::Node(i, run_node(cx, n, page_id, ins, fanned).await)
                 }));
             }
             let ids: Vec<usize> = units.keys().copied().collect();
@@ -521,7 +594,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
                             // taken once the unit is ready, so a unit waiting on its window holds no permit
                             let _permit = cx.sems[&n.id].acquire().await.unwrap();
                             let r = if failed.load(Ordering::Relaxed) {
-                                Err("stopped: the page failed".to_string())
+                                Err(STOPPED.to_string())
                             } else {
                                 // nothing to put on: share the pool, a `with_units` copy per unit is quadratic in the page's lines
                                 let view = if near.is_empty() {
@@ -638,10 +711,7 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
     drop(running);
     // an `each` node the page's failure stopped still gets its one usage line
     for (i, u) in units.iter().filter(|(_, u)| !u.finished) {
-        let why = u
-            .err
-            .clone()
-            .unwrap_or_else(|| "stopped: the page failed".to_string());
+        let why = u.err.clone().unwrap_or_else(|| STOPPED.to_string());
         ms.insert(
             nodes[*i].id.clone(),
             record_units(cx, page_id, &nodes[*i], u, Outcome::Failed(why)),
@@ -676,6 +746,8 @@ async fn run_page(cx: &Ctx<'_>, seq: usize, page: PageInput, sinks: &BTreeSet<St
         id: page.id,
         result,
         ms,
+        trace,
+        hold,
     }
 }
 
@@ -702,9 +774,7 @@ pub async fn run(
     .await
 }
 
-/// Runs every page through the plan. Pages overlap; each node admits `concurrency` calls at once.
-/// Written outputs are the recipe's declared outputs. A service call that exceeds its timeout
-/// (a node's `timeout_secs`, else `timeout`) is a retryable error.
+/// `run_with` on the process's memory budget.
 pub async fn run_with_timeout(
     set: Arc<dyn transform::TransformSet>,
     plan: &Plan,
@@ -714,6 +784,34 @@ pub async fn run_with_timeout(
     out: &dyn OutputWriter,
     timeout: Duration,
 ) -> RunSummary {
+    let options = RunOptions {
+        timeout,
+        ..Default::default()
+    };
+    run_with(set, plan, pages, services, sink, out, options).await
+}
+
+/// Runs every page through the plan. Pages overlap; each node admits `concurrency` calls at once.
+/// Written outputs are the recipe's declared outputs. A service call that exceeds its timeout
+/// (a node's `timeout_secs`, else `options.timeout`) is a retryable error.
+/// A page of a recipe with a one-to-many step starts once the budget has room for it, one page of the run waiting at a time; other recipes never ask the
+/// budget. Dropping the run starts nothing more, and the memory of what is still on a thread goes back when that thread is done; files already written
+/// stay, without the page's list.
+pub async fn run_with(
+    set: Arc<dyn transform::TransformSet>,
+    plan: &Plan,
+    pages: impl Stream<Item = PageInput>,
+    services: &ServiceMap,
+    sink: Arc<dyn UsageSink>,
+    out: &dyn OutputWriter,
+    options: RunOptions,
+) -> RunSummary {
+    let RunOptions {
+        timeout,
+        budget,
+        max_items,
+    } = options;
+    let plan = &with_params(plan, &*set);
     let read: BTreeSet<&str> = plan
         .nodes
         .iter()
@@ -733,7 +831,18 @@ pub async fn run_with_timeout(
             .collect()
     };
     let client = reqwest::Client::new();
+    let sems: BTreeMap<String, Arc<Semaphore>> = plan
+        .nodes
+        .iter()
+        .map(|n| {
+            (
+                n.id.clone(),
+                Arc::new(Semaphore::new(n.concurrency.max(1) as usize)),
+            )
+        })
+        .collect();
     let cx = Ctx {
+        fan: Fan::of(plan, &set, out, budget, max_items, &sems),
         plan,
         services,
         chats: transform::chats(services, &plan.models, &client, timeout),
@@ -741,16 +850,7 @@ pub async fn run_with_timeout(
         set,
         client,
         timeout,
-        sems: plan
-            .nodes
-            .iter()
-            .map(|n| {
-                (
-                    n.id.clone(),
-                    Arc::new(Semaphore::new(n.concurrency.max(1) as usize)),
-                )
-            })
-            .collect(),
+        sems,
         sink,
         run_id: format!(
             "run-{}",
@@ -760,21 +860,36 @@ pub async fn run_with_timeout(
         ),
     };
     let mut summary = RunSummary::default();
+    if let Some(f) = &cx.fan {
+        summary.items.insert(f.node.id.clone(), (0, 0, 0));
+    }
     let (cx, sinks) = (&cx, &sinks);
     let mut input = Box::pin(pages.enumerate());
+    // The one page waiting for its memory. Only one, so inputs do not pile up, and so memory goes out in page order: pages are written in order, and a
+    // later page holding memory while an earlier one waits for it would stop the run for good.
+    let mut door = FuturesUnordered::new();
     let mut running = FuturesUnordered::new();
     let mut writing = FuturesUnordered::new();
     let (mut next, mut waiting, mut exhausted) = (0, BTreeMap::new(), false);
     // Only pull a page while in-flight plus finished-but-unwritten pages are under the cap.
     loop {
-        let room = !exhausted && running.len() + waiting.len() + writing.len() < PAGES_IN_FLIGHT;
+        let room = !exhausted
+            && door.is_empty()
+            && running.len() + waiting.len() + writing.len() < PAGES_IN_FLIGHT;
         tokio::select! {
             p = input.next(), if room => {
                 match p {
-                    Some((seq, p)) => running.push(run_page(cx, seq, p, sinks)),
+                    Some((seq, p)) => match &cx.fan {
+                        None => running.push(run_page(cx, seq, p, Ok(None), sinks)),
+                        Some(f) => door.push(async move {
+                            let a = f.admit(&p.id, &p.inputs).await;
+                            (seq, p, a.map(Some).map_err(|e| format!("{}: {e}", f.node.id)))
+                        }),
+                    },
                     None => exhausted = true,
                 }
             }
+            Some((seq, p, a)) = door.next() => running.push(run_page(cx, seq, p, a, sinks)),
             Some(d) = running.next() => {
                 waiting.insert(d.seq, d);
                 while let Some(d) = waiting.remove(&next) {
@@ -782,26 +897,60 @@ pub async fn run_with_timeout(
                     for (k, v) in d.ms {
                         *summary.per_node_ms.entry(k).or_insert(0) += v;
                     }
+                    let files = d.trace.files.into_inner().unwrap_or_default();
                     match d.result {
-                        Ok(o) => {
-                            let id = d.id;
+                        Err(e) if files.is_empty() => summary.pages_failed.push((d.id, e)),
+                        result => {
+                            let (id, counts, hold) = (d.id, d.trace.counts.into_inner(), d.hold);
                             writing.push(async move {
-                                let r = out.write(&id, &o).await.map_err(|e| format!("write: {e}"));
-                                (id, r)
+                                let r = match result {
+                                    Ok(o) => {
+                                        let r = out.write(&id, &o).await;
+                                        r.map_err(|e| format!("write: {e}"))
+                                    }
+                                    Err(e) => Err(e),
+                                };
+                                if r.is_err() && !files.is_empty() {
+                                    out.discard(&id, &files).await;
+                                }
+                                drop(hold);
+                                (id, r.map(|()| counts))
                             });
                         }
-                        Err(e) => summary.pages_failed.push((d.id, e)),
                     }
                 }
             }
             Some((id, r)) = writing.next() => match r {
-                Ok(()) => summary.pages_ok += 1,
+                Ok(counts) => {
+                    summary.pages_ok += 1;
+                    if let (Some((d, l, f)), Some(all)) = (counts, summary.items.values_mut().next())
+                    {
+                        *all = (all.0 + d, all.1 + l, all.2 + f);
+                    }
+                }
                 Err(e) => summary.pages_failed.push((id, e)),
             },
             else => break,
         }
     }
+    if let Some(f) = &cx.fan {
+        summary.waited_ms = f.waited_ms.load(Ordering::Relaxed);
+        summary.items_in_flight_peak = f.peak.load(Ordering::Relaxed);
+    }
     summary
+}
+
+/// The plan with `{}` for the missing params of every transform that declares its options or makes many, as `check` read them.
+fn with_params(plan: &Plan, set: &dyn transform::TransformSet) -> Plan {
+    let mut plan = plan.clone();
+    for n in plan.nodes.iter_mut().filter(|n| n.params.is_null()) {
+        if let NodeKind::Transform { name } = &n.kind
+            && (set.options(name).is_some() || !set.many(name).is_empty())
+        {
+            n.params = serde_json::json!({});
+        }
+    }
+    plan
 }
 
 #[cfg(test)]

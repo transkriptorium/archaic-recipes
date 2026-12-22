@@ -1,7 +1,10 @@
 pub mod align;
+pub mod budget;
 pub mod catalogue;
 pub mod ctc_lm;
 pub mod exec;
+mod fanout;
+pub mod files;
 pub mod ink;
 pub mod items;
 pub mod jpeg;
@@ -15,8 +18,12 @@ pub mod usage;
 pub mod value;
 pub mod vllm_http;
 
+pub use budget::Budget;
 pub use catalogue::catalogue;
-pub use exec::{DirWriter, OutputWriter, PageInput, RunSummary, run, run_with_timeout};
+pub use exec::{
+    DirWriter, OutputWriter, PageInput, RunOptions, RunSummary, run, run_with, run_with_timeout,
+};
+pub use files::{file_names, safe_name};
 pub use items::{End, Item, Items, Ledger, Needs};
 pub use service::{Lease, Pool, ServiceMap};
 pub use transform::{NoTransforms, TransformSet};
