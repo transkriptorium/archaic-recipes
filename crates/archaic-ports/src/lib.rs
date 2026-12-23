@@ -5,6 +5,10 @@
 //! And what a function
 //! does not know of a page it still gives back, if it changes the values it got: every type keeps the fields it has no name for in `rest`. A value made with
 //! `new` has only what is put into it, so a new `Line` in the place of an old one loses what the old one had.
+//!
+//! Floats travel with all their digits. serde_json reads them exactly only with its feature `float_roundtrip`: this crate switches it on for the whole
+//! program it is linked into, and a program on the other side that reads these types with serde_json and without this crate must do it itself. Python's
+//! `json` is exact.
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use schemars::JsonSchema;
@@ -28,6 +32,8 @@ use std::sync::Arc;
 )]
 pub trait Port: Serialize + DeserializeOwned + JsonSchema {
     const KIND: &'static str = "json";
+    /// An input of this type may be left out.
+    const OPTIONAL: bool = false;
 }
 
 impl Port for Lines {
@@ -45,6 +51,7 @@ impl<T: Port> Port for Vec<T> {}
 /// An input that need not be there.
 impl<T: Port> Port for Option<T> {
     const KIND: &'static str = T::KIND;
+    const OPTIONAL: bool = true;
 }
 
 /// The fields of a newer version of a type.

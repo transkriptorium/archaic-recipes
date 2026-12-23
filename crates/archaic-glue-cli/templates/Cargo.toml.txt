@@ -1,0 +1,12 @@
+[package]
+name = "glue-{kebab}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+archaic-glue.workspace = true
+archaic-ports.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,3 @@
+fn main() {
+    archaic_glue::program::<glue_reading_vote::ReadingVoteFunction>();
+}

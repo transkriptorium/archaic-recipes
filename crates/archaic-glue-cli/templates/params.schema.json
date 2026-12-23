@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "factor": {"type": "number", "minimum": 0, "maximum": 1, "description": "What every probability is multiplied by."}
+  },
+  "required": ["factor"]
+}
