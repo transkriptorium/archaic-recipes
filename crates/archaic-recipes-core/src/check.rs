@@ -164,6 +164,11 @@ fn resolve<'a>(r: &'a Recipe, wire: &str) -> Option<(PortType, Option<&'a str>)>
     Some((*n.outputs.get(port)?, Some(n.id.as_str())))
 }
 
+/// The type of what a wire carries.
+pub(crate) fn type_of(r: &Recipe, wire: &str) -> Option<PortType> {
+    resolve(r, wire).map(|(t, _)| t)
+}
+
 /// Whether transform `n` carries many on its port `port`.
 fn is_many(cat: &Catalogue, n: &Node, port: &str) -> bool {
     matches!(&n.kind, NodeKind::Transform { name } if cat.many.get(name).is_some_and(|p| p.contains(port)))

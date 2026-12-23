@@ -432,3 +432,52 @@ fn the_listing_carries_type_and_schema() {
             .is_none()
     );
 }
+
+/// An editor shows all of them at once; a run stops at the first, as ever.
+#[test]
+fn everything_the_defaults_break_is_told_at_once() {
+    let r = Recipe::from_yaml(
+        "name: t
+version: 1
+meter: page
+params:
+  - {name: size, type: int, default: 9, max: 5}
+  - {name: how, type: enum, default: a}
+  - {name: on, type: bool, default: true}
+inputs: [{name: image, type: image}]
+nodes:
+  - {id: a, name: x, params: {p: '${params.gone}', q: ['${params.lost}', 'x${params.on}']}, inputs: {image: input.image}, outputs: {o: image}}
+  - {id: b, name: x, when: '${params.reread}', inputs: {image: a.o}, outputs: {image: image}}
+  - {id: c, name: x, when: 3, inputs: {image: b.image}, outputs: {image: image}}
+  - {id: d, name: x, when: false, inputs: {image: c.image}, outputs: {other: image}}
+  - {id: e, name: x, inputs: {image: d.other}, outputs: {image: image}}
+  - {id: f, name: x, headers_when: {X-A: '${params.none}'}, inputs: {image: d.other}, outputs: {image: image}}
+",
+    )
+    .unwrap();
+    let all = r.resolve_all(&RunParams::default()).unwrap_err();
+    let shown: Vec<String> = all.iter().map(|e| e.to_string()).collect();
+    let has = |what: &str| {
+        assert_eq!(
+            shown.iter().filter(|s| s.contains(what)).count(),
+            1,
+            "{what}: {shown:#?}"
+        )
+    };
+    for what in [
+        "`size`",
+        "`how`",
+        "params.gone",
+        "params.lost",
+        "`x${params.on}`",
+        "params.reread",
+        "`c`",
+        "`d`",
+        "params.none",
+    ] {
+        has(what);
+    }
+    assert_eq!(shown.len(), 9, "{shown:#?}");
+    // the first of them is what a run says
+    assert_eq!(r.resolve(&RunParams::default()).unwrap_err(), all[0]);
+}

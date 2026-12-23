@@ -245,30 +245,50 @@ fn check_value(d: &ParamDecl, v: &Value) -> Result<Value, ParamError> {
     })
 }
 
-fn substitute(v: &mut Value, node: &str, vals: &BTreeMap<String, Value>) -> Result<(), ParamError> {
+/// Puts the values in the place of every `${params.<name>}`; what can't be replaced stays, and is told in `errs`.
+fn substitute(
+    v: &mut Value,
+    node: &str,
+    vals: &BTreeMap<String, Value>,
+    errs: &mut Vec<ParamError>,
+) {
     match v {
         Value::String(s) if s.contains("${params.") => {
             let name = s
                 .strip_prefix("${params.")
                 .and_then(|r| r.strip_suffix('}'))
-                .filter(|n| !n.contains(['$', '{', '}']))
-                .ok_or_else(|| ParamError::NotWhole {
-                    node: node.into(),
-                    got: s.clone(),
-                })?;
-            *v = vals
-                .get(name)
-                .cloned()
-                .ok_or_else(|| ParamError::Undeclared {
+                .filter(|n| !n.contains(['$', '{', '}']));
+            match name.map(|n| (n, vals.get(n))) {
+                Some((_, Some(value))) => *v = value.clone(),
+                Some((name, None)) => errs.push(ParamError::Undeclared {
                     node: node.into(),
                     name: name.into(),
-                })?;
+                }),
+                None => errs.push(ParamError::NotWhole {
+                    node: node.into(),
+                    got: s.clone(),
+                }),
+            }
         }
-        Value::Array(a) => a.iter_mut().try_for_each(|x| substitute(x, node, vals))?,
-        Value::Object(m) => m.values_mut().try_for_each(|x| substitute(x, node, vals))?,
+        Value::Array(a) => a.iter_mut().for_each(|x| substitute(x, node, vals, errs)),
+        Value::Object(m) => m.values_mut().for_each(|x| substitute(x, node, vals, errs)),
         _ => {}
     }
-    Ok(())
+}
+
+/// A `when` with its values put in, or what is wrong with it.
+fn decided(w: &Value, node: &str, vals: &BTreeMap<String, Value>) -> Result<bool, Vec<ParamError>> {
+    let (mut w, mut errs) = (w.clone(), vec![]);
+    substitute(&mut w, node, vals, &mut errs);
+    match errs.is_empty() {
+        true => eval_when(&w, node).map_err(|e| vec![e]),
+        false => Err(errs),
+    }
+}
+
+/// The first of them, which is what a run says.
+fn first(mut errs: Vec<ParamError>) -> ParamError {
+    errs.swap_remove(0)
 }
 
 /// `when`: a boolean; a list (all must hold); `{eq: [a, b]}` (two substituted values are equal) or `{ne: [a, b]}` (they differ).
@@ -303,11 +323,10 @@ fn holds(
     owner: &str,
     vals: &BTreeMap<String, Value>,
 ) -> Result<bool, ParamError> {
-    let Some(mut w) = when.clone() else {
+    let Some(w) = when else {
         return Ok(true);
     };
-    substitute(&mut w, owner, vals)?;
-    eval_when(&w, owner)
+    decided(w, owner, vals).map_err(first)
 }
 
 impl Node {
@@ -351,14 +370,16 @@ pub(crate) fn when_problem(
     defaults: &BTreeMap<String, Value>,
 ) -> Option<String> {
     let mut w = when.clone()?;
-    match substitute(&mut w, "", defaults) {
-        Err(ParamError::Undeclared { name, .. }) => {
+    let mut errs = vec![];
+    substitute(&mut w, "", defaults, &mut errs);
+    match errs.first() {
+        Some(ParamError::Undeclared { name, .. }) => {
             return Some(format!(
                 "it uses `{name}`, which the recipe does not declare"
             ));
         }
-        Err(_) => return Some("`${params.<name>}` must be the whole value".into()),
-        Ok(()) => {}
+        Some(_) => return Some("`${params.<name>}` must be the whole value".into()),
+        None => {}
     }
     // `eval_when` stops at the first part that decides, so each part is asked by itself
     fn sound(w: &Value) -> bool {
@@ -372,6 +393,28 @@ pub(crate) fn when_problem(
         .then(|| "it must be a boolean parameter, `eq`, `ne` or `any`, or a list of these".into())
 }
 
+/// The value one run gives a parameter, or its default. A default is checked in either case.
+fn value_of(d: &ParamDecl, given: Option<&Value>) -> Result<Value, ParamError> {
+    let bad = |why: String| ParamError::BadDecl {
+        name: d.name.clone(),
+        why,
+    };
+    if d.ty == ParamType::Enum && d.values.as_ref().is_none_or(Vec::is_empty) {
+        return Err(bad("an enum needs `values`".into()));
+    }
+    // a json default is null (nothing given; its schema is still compiled) or an object
+    if d.ty == ParamType::Json && !(d.default.is_null() || d.default.is_object()) {
+        return Err(bad("a json default must be null or an object".into()));
+    }
+    let default = if d.ty == ParamType::Json && d.default.is_null() {
+        compile(d).map(|_| Value::Null)
+    } else {
+        check_value(d, &d.default)
+    }
+    .map_err(|e| bad(format!("its default is invalid: {e}")))?;
+    given.map_or(Ok(default), |v| check_value(d, v))
+}
+
 impl Recipe {
     /// The declared parameters, for a host that lists them and validates a request against them.
     pub fn params(&self) -> &[ParamDecl] {
@@ -380,75 +423,77 @@ impl Recipe {
 
     /// The value of every parameter in one run: the given ones, checked against their declarations, and the defaults of the others.
     pub fn values(&self, run: &RunParams) -> Result<BTreeMap<String, Value>, ParamError> {
-        for name in run.0.keys() {
-            if !self.params.iter().any(|d| &d.name == name) {
-                return Err(ParamError::Unknown(name.clone()));
-            }
+        let (vals, errs) = self.all_values(run);
+        match errs.is_empty() {
+            true => Ok(vals),
+            false => Err(first(errs)),
         }
+    }
+
+    /// The same with all that is wrong; a parameter whose value can't be taken has its default as it is written.
+    fn all_values(&self, run: &RunParams) -> (BTreeMap<String, Value>, Vec<ParamError>) {
+        let unknown = |n: &&String| !self.params.iter().any(|d| d.name == **n);
+        let unknown = run.0.keys().filter(unknown).cloned();
+        let mut errs: Vec<ParamError> = unknown.map(ParamError::Unknown).collect();
         let mut vals = BTreeMap::new();
         for d in &self.params {
-            if d.ty == ParamType::Enum && d.values.as_ref().is_none_or(Vec::is_empty) {
-                return Err(ParamError::BadDecl {
-                    name: d.name.clone(),
-                    why: "an enum needs `values`".into(),
-                });
-            }
-            // a json default is null (nothing given; its schema is still compiled) or an object
-            if d.ty == ParamType::Json && !(d.default.is_null() || d.default.is_object()) {
-                return Err(ParamError::BadDecl {
-                    name: d.name.clone(),
-                    why: "a json default must be null or an object".into(),
-                });
-            }
-            let default = if d.ty == ParamType::Json && d.default.is_null() {
-                compile(d).map(|_| Value::Null)
-            } else {
-                check_value(d, &d.default)
-            }
-            .map_err(|e| ParamError::BadDecl {
-                name: d.name.clone(),
-                why: format!("its default is invalid: {e}"),
-            })?;
-            let v = match run.0.get(&d.name) {
-                Some(v) => check_value(d, v)?,
-                None => default,
-            };
+            let v = value_of(d, run.0.get(&d.name)).unwrap_or_else(|e| {
+                errs.push(e);
+                d.default.clone()
+            });
             vals.insert(d.name.clone(), v);
         }
-        Ok(vals)
+        (vals, errs)
     }
 
     /// The recipe for one run: every value checked against its declaration (unknown name, wrong type, out of range, a bad default), defaults filled in,
     /// `${params.<name>}` replaced by the typed value in each node's `params`, and nodes whose `when` is false removed. A removed node's outputs are
     /// taken from its input of the same name (a node `b` off: what read `b.alto` reads the `alto` that fed `b`).
     pub fn resolve(&self, run: &RunParams) -> Result<Recipe, ParamError> {
-        let vals = self.values(run)?;
+        self.resolve_all(run).map_err(first)
+    }
+
+    /// As `resolve`, with everything that is wrong and not only the first, for whoever writes the recipe. A node whose `when` can't be decided counts as on.
+    pub fn resolve_all(&self, run: &RunParams) -> Result<Recipe, Vec<ParamError>> {
+        let (vals, mut errs) = self.all_values(run);
         let mut r = self.clone();
         let mut off: Vec<Node> = vec![];
         let mut kept = vec![];
         for mut n in std::mem::take(&mut r.nodes) {
-            substitute(&mut n.params, &n.id, &vals)?;
-            for (k, mut w) in std::mem::take(&mut n.headers_when) {
-                substitute(&mut w, &n.id, &vals)?;
+            substitute(&mut n.params, &n.id, &vals, &mut errs);
+            for (k, w) in std::mem::take(&mut n.headers_when) {
                 // `{if: <when>, then: "<value>"}` sends the value only when the condition holds; a bare condition sends `true` or `false`
                 let then = w.get("then").and_then(Value::as_str).map(String::from);
                 let v = match (w.as_object().map(|m| m.len()), w.get("if"), then) {
-                    (Some(2), Some(c), Some(then)) => eval_when(c, &n.id)?.then_some(then),
-                    _ => Some(eval_when(&w, &n.id)?.to_string()),
+                    (Some(2), Some(c), Some(then)) => {
+                        decided(c, &n.id, &vals).map(|on| on.then_some(then))
+                    }
+                    _ => decided(&w, &n.id, &vals).map(|on| Some(on.to_string())),
                 };
+                let v = v.unwrap_or_else(|e| {
+                    errs.extend(e);
+                    None
+                });
                 let Some(v) = v else { continue };
                 if n.headers.insert(k.clone(), v).is_some() {
-                    return Err(ParamError::HeaderTwice {
+                    errs.push(ParamError::HeaderTwice {
                         node: n.id.clone(),
                         header: k,
                     });
                 }
             }
             if let Some(w) = n.when.as_mut() {
-                substitute(w, &n.id, &vals)?;
-                if !eval_when(w, &n.id)? {
-                    off.push(n);
-                    continue;
+                let known = errs.len();
+                substitute(w, &n.id, &vals, &mut errs);
+                if errs.len() == known {
+                    match eval_when(w, &n.id) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            off.push(n);
+                            continue;
+                        }
+                        Err(e) => errs.push(e),
+                    }
                 }
             }
             kept.push(n);
@@ -496,11 +541,17 @@ impl Recipe {
             .chain(r.outputs.iter().filter_map(|o| o.wire.as_ref()));
         for w in read {
             if let Some((node, port)) = dead.get(&w.from) {
-                return Err(ParamError::NoBypass {
+                let e = ParamError::NoBypass {
                     node: node.clone(),
                     port: port.clone(),
-                });
+                };
+                if !errs.contains(&e) {
+                    errs.push(e);
+                }
             }
+        }
+        if !errs.is_empty() {
+            return Err(errs);
         }
         Ok(r)
     }
