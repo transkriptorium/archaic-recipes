@@ -1,0 +1,6 @@
+services:
+  glue-reading-vote-0-1-0:
+    image: "registry.example/archaic/glue-reading-vote@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    gpu_memory_mib: 0
+    replicas: 1
+    function: {name: reading_vote, version: 0.1.0, fingerprint: "sha256:2222222222222222222222222222222222222222222222222222222222222222", inputs: {page: pool}, outputs: {page: pool}}

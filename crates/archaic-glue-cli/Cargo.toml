@@ -1,0 +1,41 @@
+[package]
+name = "archaic-glue-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Makes, checks, builds and publishes glue functions"
+
+[[bin]]
+name = "glue"
+path = "src/main.rs"
+
+[dependencies]
+archaic-glue = { workspace = true, features = ["build"] }
+axum = "0.8.9"
+clap = { workspace = true, features = ["env"] }
+flate2 = "1"
+futures = "0.3.34"
+hmac = "0.12"
+landlock = "0.4.8"
+libc = "0.2"
+proc-macro2 = "1"
+reqwest.workspace = true
+rustix = { version = "1.1", features = ["process"] }
+seccompiler = "0.5"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+tokio.workspace = true
+toml = "0.9"
+url = "2"
+
+[dev-dependencies]
+archaic-ports.workspace = true
+base64.workspace = true
+
+[[test]]
+name = "serve"
+harness = false

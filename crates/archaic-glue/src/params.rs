@@ -1,5 +1,6 @@
 //! The params of a call, held against what `params.schema.json` says. `params!` reads that file when the function is compiled and leaves these rules, so
 //! a call never meets a schema that can't be used.
+use crate::call::Values;
 use crate::{GlueError, json};
 use serde_json::{Map, Value};
 
@@ -29,10 +30,12 @@ pub struct Rule {
 }
 
 /// The type `params!` makes.
-pub trait Params: serde::de::DeserializeOwned {
+pub trait Params: Sized {
     /// The file as it is.
     const SCHEMA: &'static str;
     const RULES: &'static [Rule];
+    /// From values that keep the rules.
+    fn read(values: &mut Values) -> Result<Self, GlueError>;
 }
 
 fn bad(field: &str, message: impl ToString) -> GlueError {
@@ -108,5 +111,6 @@ pub fn read<P: Params>(text: &[u8]) -> Result<P, GlueError> {
     if let Some(k) = given.keys().next() {
         return Err(bad("", format!("there is no param `{k}`")));
     }
-    serde_json::from_value(Value::Object(all)).map_err(|e| bad("", e))
+    let error = |field, message| GlueError::Params { field, message };
+    P::read(&mut Values { all, error })
 }

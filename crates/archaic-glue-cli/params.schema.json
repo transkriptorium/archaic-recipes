@@ -1,0 +1,12 @@
+{
+  "title": "Params of the functions in tests/",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "factor": {"type": "number", "minimum": 0, "maximum": 1, "description": "What each probability is multiplied by."},
+    "seed": {"type": "integer", "minimum": 0},
+    "mode": {"type": "string", "enum": ["plain", "loud"], "default": "plain"},
+    "type": {"type": "boolean", "default": false}
+  },
+  "required": ["factor"]
+}

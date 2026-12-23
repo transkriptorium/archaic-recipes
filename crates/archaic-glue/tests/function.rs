@@ -1,4 +1,4 @@
-use archaic_glue::{GlueError, find, registry};
+use archaic_glue::{Function, GlueError, GlueFn, Registry};
 use archaic_ports::{ImageRef, Lines, Table};
 use serde_json::{Value, json};
 
@@ -52,6 +52,22 @@ pub fn echo(tables: Vec<Table>, extra: Value, params: &Params) -> Result<Value, 
     Ok(json!({"n": tables.len(), "extra": extra}))
 }
 
+fn registry() -> Registry {
+    let all = [
+        ScaleFunction::ENTRY,
+        EchoAllFunction::ENTRY,
+        awkward::LinesFunction::ENTRY,
+        awkward::ResultFunction::ENTRY,
+        TextOfFunction::ENTRY,
+        LooksFunction::ENTRY,
+    ];
+    Registry::new(&all).unwrap()
+}
+
+fn find(name: &str, version: &str) -> Option<&'static GlueFn> {
+    registry().find(name, version)
+}
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn page(wc: f64) -> Value {
@@ -79,22 +95,16 @@ fn expands_to_a_registered_entry() {
         f,
         <ScaleFunction as archaic_glue::Function>::ENTRY
     ));
-    assert!(
-        find("scale", "9.9.9")
-            .err()
-            .unwrap()
-            .contains("no function scale@9.9.9")
-    );
+    assert!(find("scale", "9.9.9").is_none());
     let e = find("echo_all", VERSION).unwrap();
     assert_eq!(e.inputs, [("tables", "json"), ("extra", "json")]);
     assert_eq!(e.output, ("out", "json"));
 }
 
 #[test]
-fn two_functions_in_one_binary_both_register() {
-    let mut names: Vec<_> = registry().iter().map(|f| f.name).collect();
+fn a_host_has_the_functions_it_lists() {
+    let mut names: Vec<_> = registry().all().iter().map(|f| f.name).collect();
     names.sort();
-    assert_eq!(archaic_glue::check_registry(), Ok(()));
     assert_eq!(
         names,
         ["echo_all", "lines", "looks", "result", "scale", "text_of"]
@@ -302,7 +312,7 @@ fn bad_input_names_the_path() {
     let mut p = page(0.8);
     p["page"]["lines"][0]["id"] = json!(3);
     assert_eq!(field(p), "/page/lines/0/id");
-    assert_eq!(field(json!({})), "/");
+    assert_eq!(field(json!({})), "/page");
     // a port the function has not is a mistake of who calls, never dropped in silence
     let mut p = page(0.8);
     p["pages"] = json!([]);

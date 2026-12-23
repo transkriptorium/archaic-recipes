@@ -57,8 +57,12 @@ fn params_type(all: &[Param], path: &str) -> Tokens {
             true => ty,
             false => quote!(::core::option::Option<#ty>),
         };
-        let (doc, key) = (&p.doc, &p.name);
-        quote!(#[doc = #doc] #[serde(rename = #key)] pub #name: #ty)
+        let doc = &p.doc;
+        quote!(#[doc = #doc] pub #name: #ty)
+    };
+    let value = |p: &Param| {
+        let (name, key) = (field_name(&p.name), &p.name);
+        quote!(#name: values.take(#key)?)
     };
     let rule = |p: &Param| {
         let name = &p.name;
@@ -84,10 +88,10 @@ fn params_type(all: &[Param], path: &str) -> Tokens {
         quote!(p::Rule { name: #name, kind: p::Kind::#kind, required: #required, default: #default })
     };
     let (fields, rules) = (all.iter().map(field), all.iter().map(rule));
+    let values = all.iter().map(value);
     quote! {
         /// The params of this function, as `params.schema.json` declares them.
-        #[derive(Debug, Clone, PartialEq, ::archaic_glue::__private::serde::Deserialize)]
-        #[serde(crate = "::archaic_glue::__private::serde")]
+        #[derive(Debug, Clone, PartialEq)]
         pub struct Params { #(#fields,)* }
 
         const _: () = {
@@ -95,6 +99,10 @@ fn params_type(all: &[Param], path: &str) -> Tokens {
             impl ::archaic_glue::Params for Params {
                 const SCHEMA: &'static str = ::core::include_str!(#path);
                 const RULES: &'static [p::Rule] = &[#(#rules),*];
+                #[allow(unused_variables)]
+                fn read(values: &mut p::Values) -> ::core::result::Result<Self, ::archaic_glue::GlueError> {
+                    ::core::result::Result::Ok(Self { #(#values,)* })
+                }
             }
         };
     }
@@ -255,11 +263,10 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
     let entry = format_ident!("{pascal}Function", span = name.span());
     let func = &sig.ident;
     let (version, krate) = (env("CARGO_PKG_VERSION"), env("CARGO_PKG_NAME"));
-    let names = ports.iter().map(|p| p.unraw().to_string());
-    let derive = quote! {
-        #[serde(crate = "::archaic_glue::__private::serde", deny_unknown_fields)]
-        #[schemars(crate = "::archaic_glue::__private::schemars")]
-    };
+    let names: Vec<_> = ports.iter().map(|p| p.unraw().to_string()).collect();
+    let at = (0..ports.len()).map(syn::Index::from);
+    // Only calls of our own functions and nothing derived: a macro of another crate that a function could reach through `__private` would write code in its
+    // name, and about such code the compiler's lints say nothing.
     Ok(quote! {
         #f
 
@@ -269,24 +276,17 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
         const _: () = {
             use ::archaic_glue::__private as __glue;
 
-            #[derive(__glue::serde::Deserialize, __glue::schemars::JsonSchema)]
-            #derive
-            #[schemars(title = "Inputs")]
-            struct __GlueInputs { #(#ports: #types,)* }
-
-            #[derive(__glue::serde::Serialize, __glue::schemars::JsonSchema)]
-            #derive
-            #[schemars(title = "Output")]
-            struct __GlueOutput { #[serde(rename = #output)] out: #out }
-
             fn __glue_call(__glue_json: &[u8], __glue_given: &[u8]) -> ::core::result::Result<__glue::Vec<u8>, ::archaic_glue::GlueError> {
-                __glue::call(__glue_json, __glue_given, |__glue_in: __GlueInputs, __glue_params: &#params| {
-                    ::core::result::Result::Ok(__GlueOutput { out: #func(#(__glue_in.#ports,)* __glue_params)? })
-                })
+                __glue::call(
+                    (__glue_json, __glue_given),
+                    &__GLUE_ENTRY,
+                    |__glue_in: &mut __glue::Values| ::core::result::Result::Ok((#(__glue_in.take::<#types>(#names)?,)*)),
+                    |__glue_in, __glue_params: &#params| -> ::core::result::Result<#out, ::archaic_glue::GlueError> {
+                        #func(#(__glue_in.#at,)* __glue_params)
+                    },
+                )
             }
 
-            #[__glue::linkme::distributed_slice(::archaic_glue::REGISTRY)]
-            #[linkme(crate = ::archaic_glue::__private::linkme)]
             static __GLUE_ENTRY: ::archaic_glue::GlueFn = ::archaic_glue::GlueFn {
                 name: #name,
                 version: #version,
@@ -295,7 +295,11 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
                 output: (#output, <#out as __glue::Port>::KIND),
                 params_schema: <#params as ::archaic_glue::Params>::SCHEMA,
                 call_json: __glue_call,
-                openapi: || __glue::openapi::<__GlueInputs, __GlueOutput>(&__GLUE_ENTRY),
+                openapi: || __glue::openapi(
+                    &__GLUE_ENTRY,
+                    &[#((#names, __glue::shape::<#types>, <#types as __glue::Port>::OPTIONAL),)*],
+                    __glue::shape::<#out>,
+                ),
             };
 
             impl ::archaic_glue::Function for #entry {

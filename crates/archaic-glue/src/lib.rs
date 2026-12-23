@@ -9,8 +9,8 @@
 //!
 //! Its inputs are ports by their names, its output the port `output` (`out` without it), its version that of the crate. A param is a number, a whole
 //! number, a text, one of some texts, or yes or no; `params.schema.json` says which there are, with their bounds and defaults, and every call is held
-//! against it. A param that is neither required nor has a default is an `Option`. The attribute registers the function (`find`) and makes the type
-//! `ScaleFunction`, by which a program can serve it. A host calls it in its own process or as a service; both go through the same bytes.
+//! against it. A param that is neither required nor has a default is an `Option`. The attribute makes the type
+//! `ScaleFunction`, by which a program serves it and a host puts it on its list (`Registry`). A host calls it in its own process or as a service; both go through the same bytes.
 //!
 //! Change the values you were given and give them back: a page holds more than a function knows of it, and that stays in them. A new `Line` has only what you
 //! put into it.
@@ -23,17 +23,19 @@ mod fingerprint;
 mod json;
 mod openapi;
 mod params;
+mod program;
 
 pub use archaic_glue_macros::{function, params};
 pub use error::GlueError;
 #[cfg(feature = "build")]
 pub use fingerprint::{brought_in, fingerprint};
 pub use params::Params;
+pub use program::{pack, program};
 
 /// Inputs and params in, output or error out, all as JSON.
 pub type CallJson = fn(inputs: &[u8], params: &[u8]) -> Result<Vec<u8>, GlueError>;
 
-/// A registered function. Ports are a name and the type a recipe gives it (`archaic_ports::Port::KIND`).
+/// A function and all there is to know of it. Ports are a name and the type a recipe gives it (`archaic_ports::Port::KIND`).
 pub struct GlueFn {
     pub name: &'static str,
     pub version: &'static str,
@@ -48,33 +50,52 @@ pub struct GlueFn {
     pub openapi: fn() -> serde_json::Value,
 }
 
-/// Every function linked into this program. The linker drops a crate that nothing names: the program needs a `use glue_x as _;` for each.
-#[linkme::distributed_slice]
-pub static REGISTRY: [GlueFn];
-
-pub fn registry() -> &'static [GlueFn] {
-    &REGISTRY
+impl GlueFn {
+    /// What a recipe and a catalogue need to know of it.
+    pub fn signature(&self) -> serde_json::Value {
+        let map = |ports: &[(&str, &str)]| -> serde_json::Value {
+            let ports = ports.iter().map(|(p, t)| (p.to_string(), (*t).into()));
+            serde_json::Value::Object(ports.collect())
+        };
+        let params: serde_json::Value =
+            serde_json::from_str(self.params_schema).unwrap_or_default();
+        serde_json::json!({
+            "name": self.name,
+            "version": self.version,
+            "inputs": map(self.inputs),
+            "outputs": map(&[self.output]),
+            "params_schema": params,
+        })
+    }
 }
 
-/// For a host to ask when it starts: whether a function is linked twice under one name and version (the error names both crates), and whether numbers stay
-/// as they are in the other tier.
-pub fn check_registry() -> Result<(), String> {
-    json::check_numbers()?;
-    let mut all = registry().iter();
-    all.try_for_each(|f| find(f.name, f.version).map(drop))
-}
+/// The functions a host has in its own program: `Registry::new(&[ReadingVoteFunction::ENTRY, ...])`. A list the compiler checks: a crate that is missing from
+/// it, or that was built against another version of this one, does not compile.
+pub struct Registry(Vec<&'static GlueFn>);
 
-/// The function `name@version`. An error when none is linked, and when two are, which would leave the choice to the linker.
-pub fn find(name: &str, version: &str) -> Result<&'static GlueFn, String> {
-    let is = |f: &&GlueFn| f.name == name && f.version == version;
-    let mut found = registry().iter().filter(is);
-    match (found.next(), found.next()) {
-        (Some(f), None) => Ok(f),
-        (None, _) => Err(format!("no function {name}@{version} is linked")),
-        (Some(a), Some(b)) => Err(format!(
-            "{name}@{version} is linked twice, from {} and from {}",
-            a.krate, b.krate
-        )),
+impl Registry {
+    /// An error names two crates with one function, `name@version`, and tells when numbers would not stay in this program as they do in the other tier.
+    pub fn new(functions: &[&'static GlueFn]) -> Result<Self, String> {
+        json::check_numbers()?;
+        let same = |a: &GlueFn, b: &GlueFn| a.name == b.name && a.version == b.version;
+        for (n, a) in functions.iter().enumerate() {
+            if let Some(b) = functions[n + 1..].iter().find(|b| same(a, b)) {
+                return Err(format!(
+                    "{}@{} is linked twice, from {} and from {}",
+                    a.name, a.version, a.krate, b.krate
+                ));
+            }
+        }
+        Ok(Self(functions.into()))
+    }
+
+    pub fn all(&self) -> &[&'static GlueFn] {
+        &self.0
+    }
+
+    pub fn find(&self, name: &str, version: &str) -> Option<&'static GlueFn> {
+        let mut all = self.0.iter().copied();
+        all.find(|f| f.name == name && f.version == version)
     }
 }
 
@@ -83,13 +104,12 @@ pub trait Function: 'static {
     const ENTRY: &'static GlueFn;
 }
 
-/// For the code the attribute writes.
+/// For the code the attribute writes. No crate is handed on here, and no macro: a function could use it in its own name.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::call::call;
-    pub use crate::openapi::openapi;
+    pub use crate::call::{Values, call};
+    pub use crate::openapi::{openapi, shape};
     pub use crate::params::{Kind, Rule};
     pub use archaic_ports::Port;
     pub use std::vec::Vec;
-    pub use {linkme, schemars, serde};
 }

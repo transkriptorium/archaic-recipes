@@ -1,0 +1,261 @@
+use archaic_glue_cli::check::check;
+use archaic_glue_cli::compile::main_rs;
+use archaic_glue_cli::image::catalogue;
+use archaic_glue_cli::program::Signature;
+use archaic_glue_cli::receipt::Facts;
+use archaic_glue_cli::scaffold::{new, sync, synced};
+use archaic_glue_cli::walled::clean;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+fn root() -> tempfile::TempDir {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(t.path().join("crates/glue-registry")).unwrap();
+    let text = "[package]\nname = \"glue-registry\" # ours\n\n[dependencies]\n# glue:begin\nglue-old = 1\n# glue:end\nserde = \"1\"\n";
+    std::fs::write(t.path().join("crates/glue-registry/Cargo.toml"), text).unwrap();
+    t
+}
+
+#[test]
+fn sync_rewrites_only_the_block() {
+    let text = "a # glue\n# glue:begin (written by glue sync)\nx\ny\n# glue:end\nz";
+    let out = synced(text, &["b-two".into(), "a-one".into()]).unwrap();
+    assert_eq!(
+        out,
+        "a # glue\n# glue:begin (written by glue sync)\nglue-a-one = { path = \"../../glue/a-one\" }\nglue-b-two = { path = \"../../glue/b-two\" }\n# glue:end\nz"
+    );
+    assert_eq!(
+        synced(&out, &["b-two".into(), "a-one".into()]).unwrap(),
+        out
+    );
+    assert!(
+        synced("# glue:begin\n", &[])
+            .unwrap_err()
+            .contains("glue:end")
+    );
+    let t = root();
+    std::fs::create_dir_all(t.path().join("glue/no-crate")).unwrap();
+    sync(t.path()).unwrap();
+    let now = std::fs::read_to_string(t.path().join("crates/glue-registry/Cargo.toml")).unwrap();
+    assert!(!now.contains("glue-old") && !now.contains("no-crate"));
+    assert!(
+        now.starts_with("[package]\nname = \"glue-registry\" # ours\n")
+            && now.ends_with("serde = \"1\"\n")
+    );
+}
+
+#[test]
+fn a_new_function_keeps_the_rules() {
+    let t = root();
+    new(t.path(), "probe_fn").unwrap();
+    let c = check(&t.path().join("glue/probe-fn"), None).unwrap();
+    assert_eq!(
+        (c.name.as_str(), c.version.as_str(), c.krate.as_str()),
+        ("probe_fn", "0.1.0", "glue-probe-fn")
+    );
+    let now = std::fs::read_to_string(t.path().join("crates/glue-registry/Cargo.toml")).unwrap();
+    assert!(now.contains("glue-probe-fn = { path = \"../../glue/probe-fn\" }"));
+    assert!(
+        new(t.path(), "probe_fn")
+            .unwrap_err()
+            .contains("is there already")
+    );
+    for bad in ["Probe", "", "../x", "a-b", "1a"] {
+        assert!(new(t.path(), bad).is_err(), "{bad}");
+    }
+}
+
+/// The template with `from` in one of its files replaced.
+fn changed(t: &Path, file: &str, from: &str, to: &str) -> PathBuf {
+    let dir = t.join("glue/probe-fn");
+    let _ = std::fs::remove_dir_all(&dir);
+    new(t, "probe_fn").unwrap();
+    let text = std::fs::read_to_string(dir.join(file)).unwrap();
+    assert!(text.contains(from), "{from}");
+    std::fs::write(dir.join(file), text.replace(from, to)).unwrap();
+    dir
+}
+
+#[test]
+fn check_names_what_breaks_the_rules() {
+    let t = root();
+    let toml = "Cargo.toml";
+    let deps = "[dependencies]\n";
+    let dep = |d: &str| format!("{deps}{d}\n");
+    let forbid = "unsafe_code = \"forbid\"";
+    let cases: Vec<(&str, &str, String, &str)> = vec![
+        (
+            toml,
+            forbid,
+            "unsafe_code = \"deny\"".into(),
+            "[lints.rust]",
+        ),
+        (
+            toml,
+            forbid,
+            format!("{forbid}\nwarnings = \"allow\""),
+            "no other lints",
+        ),
+        (
+            toml,
+            "[lints.rust]",
+            "[lints.clippy]".into(),
+            "[lints.rust]",
+        ),
+        (
+            toml,
+            "publish = false",
+            "build = \"src/x.rs\"".into(),
+            "`build`",
+        ),
+        (toml, "publish = false", "links = \"z\"".into(), "`links`"),
+        (
+            toml,
+            "publish = false",
+            "version.workspace = true".into(),
+            "Cargo.toml",
+        ),
+        (toml, "0.1.0", "0.1.0-rc1".into(), "0.1.0-rc1"),
+        (toml, "0.1.0", "0.01.0".into(), "0.01.0"),
+        (toml, "glue-probe-fn", "probe".into(), "`probe`"),
+        (
+            toml,
+            "glue-probe-fn",
+            "glue-other".into(),
+            "name = \"other\"",
+        ),
+        (
+            toml,
+            deps,
+            format!("[lib]\nproc-macro = true\n{deps}"),
+            "[lib]",
+        ),
+        (
+            toml,
+            deps,
+            format!("[build-dependencies]\ncc = \"1\"\n{deps}"),
+            "[build-dependencies]",
+        ),
+        (
+            toml,
+            deps,
+            format!("[patch.crates-io]\nserde = {{ path = \"/x\" }}\n{deps}"),
+            "[patch]",
+        ),
+        (toml, deps, format!("[workspace]\n{deps}"), "[workspace]"),
+        (
+            toml,
+            deps,
+            format!("[target.x86_64-unknown-linux-gnu.dependencies]\ncc = \"1\"\n{deps}"),
+            "[target]",
+        ),
+        (
+            toml,
+            deps,
+            dep("regex = \"1\""),
+            "write `regex.workspace = true`",
+        ),
+        (
+            toml,
+            deps,
+            dep("regex = { git = \"https://example.org/x\" }"),
+            "write `regex.workspace = true`",
+        ),
+        (
+            toml,
+            deps,
+            dep("regex = { workspace = true, path = \"/x\" }"),
+            "`regex`: `path`",
+        ),
+        (
+            toml,
+            deps,
+            dep("regex = { workspace = true, package = \"serde\" }"),
+            "`regex`: `package`",
+        ),
+        (
+            "src/lib.rs",
+            "#[archaic_glue::function",
+            "#[other".into(),
+            "0 functions",
+        ),
+        (
+            "src/lib.rs",
+            "\n#[cfg(test)]",
+            "\n#[archaic_glue::function(name = \"b\")]\nfn b() {}\n#[cfg(test)]".into(),
+            "2 functions",
+        ),
+    ];
+    for (file, from, to, why) in cases {
+        let e = check(&changed(t.path(), file, from, &to), None).unwrap_err();
+        assert!(e.contains(why), "{to}: {e}");
+    }
+    let dir = changed(t.path(), toml, deps, deps).join("build.rs");
+    std::fs::write(&dir, "fn main() {}").unwrap();
+    assert!(
+        check(dir.parent().unwrap(), None)
+            .unwrap_err()
+            .contains("build.rs")
+    );
+}
+
+#[test]
+fn code_from_a_website_takes_only_what_is_offered() {
+    let t = root();
+    let offered: BTreeSet<_> = ["archaic-glue", "archaic-ports", "serde"]
+        .map(String::from)
+        .into();
+    let with = |d: &str| {
+        let dir = changed(
+            t.path(),
+            "Cargo.toml",
+            "[dependencies]\n",
+            &format!("[dependencies]\n{d}\n"),
+        );
+        check(&dir, Some(&offered))
+    };
+    assert!(with("").is_ok());
+    assert!(
+        with("regex.workspace = true")
+            .unwrap_err()
+            .contains("`regex` is not offered here; there are archaic-glue, ")
+    );
+}
+
+fn facts() -> Facts {
+    let page = || [("page".to_string(), "pool".to_string())].into();
+    Facts {
+        signature: Signature {
+            name: "reading_vote".into(),
+            version: "0.1.0".into(),
+            inputs: page(),
+            outputs: page(),
+            params_schema: serde_json::json!({}),
+        },
+        fingerprint: format!("sha256:{}", "2".repeat(64)),
+        lock: "lock".into(),
+        compiler: "rustc 1.0.0".into(),
+        sha256: String::new(),
+        at: 0,
+    }
+}
+
+#[test]
+fn what_is_generated_is_as_agreed() {
+    assert_eq!(main_rs("reading_vote"), include_str!("golden/main.rs.txt"));
+    let image = format!(
+        "registry.example/archaic/glue-reading-vote@sha256:{}",
+        "1".repeat(64)
+    );
+    assert_eq!(
+        catalogue(&facts(), &image),
+        include_str!("golden/catalogue.yaml")
+    );
+}
+
+#[test]
+fn lines_are_shown_and_never_obeyed() {
+    let line = "a\u{1b}[31mb\u{202e}c\td\r\u{7}\u{9b}e\u{2066}ñ";
+    assert_eq!(clean(line.as_bytes()), "a[31mbc\tdeñ");
+    assert_eq!(clean(b"\xff\xfe"), "\u{fffd}\u{fffd}");
+}

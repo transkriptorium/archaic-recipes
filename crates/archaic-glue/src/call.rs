@@ -1,7 +1,8 @@
 //! One call, bytes in and bytes out: the same path in the host's process and in a service, so that moving a function changes no output.
-use crate::{GlueError, Params, json, params};
+use crate::{GlueError, GlueFn, Params, json, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Once;
@@ -19,10 +20,35 @@ fn pointer(path: &serde_path_to_error::Path) -> String {
     if p.is_empty() { "/".into() } else { p }
 }
 
-fn inputs<T: DeserializeOwned>(text: &[u8]) -> Result<T, GlueError> {
-    let bad = |field: String, message: String| GlueError::Input { field, message };
-    let v = json::read(text).map_err(|e| bad("/".into(), e))?;
-    serde_path_to_error::deserialize(v).map_err(|e| bad(pointer(e.path()), e.inner().to_string()))
+/// The values of a call by name, each to be taken once.
+pub struct Values {
+    pub(crate) all: Map<String, Value>,
+    /// Makes the error, of a field and a message.
+    pub(crate) error: fn(String, String) -> GlueError,
+}
+
+impl Values {
+    /// The value `name` as `T`; one that is not there is `null`, which an `Option` takes.
+    pub fn take<T: DeserializeOwned>(&mut self, name: &str) -> Result<T, GlueError> {
+        let v = self.all.remove(name).unwrap_or(Value::Null);
+        serde_path_to_error::deserialize(v).map_err(|e| {
+            let below = pointer(e.path());
+            let below = if below == "/" { "" } else { &below };
+            (self.error)(format!("/{name}{below}"), e.inner().to_string())
+        })
+    }
+}
+
+fn inputs(text: &[u8], f: &GlueFn) -> Result<Values, GlueError> {
+    let error = |field, message| GlueError::Input { field, message };
+    let whole = |message: String| error("/".into(), message);
+    let Value::Object(all) = json::read(text).map_err(whole)? else {
+        return Err(whole("the inputs are not an object".into()));
+    };
+    if let Some(k) = all.keys().find(|k| f.inputs.iter().all(|(p, _)| p != k)) {
+        return Err(error(format!("/{k}"), "there is no such input".into()));
+    }
+    Ok(Values { all, error })
 }
 
 thread_local!(static INSIDE: Cell<bool> = const { Cell::new(false) });
@@ -51,17 +77,23 @@ fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 
-pub fn call<I: DeserializeOwned, P: Params, O: Serialize>(
-    text: &[u8],
-    given: &[u8],
-    f: impl FnOnce(I, &P) -> Result<O, GlueError>,
+/// `read` takes the inputs, `run` is the function.
+pub fn call<I, P: Params, O: Serialize>(
+    (text, given): (&[u8], &[u8]),
+    f: &GlueFn,
+    read: impl FnOnce(&mut Values) -> Result<I, GlueError>,
+    run: impl FnOnce(I, &P) -> Result<O, GlueError>,
 ) -> Result<Vec<u8>, GlueError> {
     let given: P = params::read(given)?;
-    let ins = inputs(text)?;
+    let ins = read(&mut inputs(text, f)?)?;
     // the same answer in both tiers, instead of a broken page here and a broken connection there
-    let out = quiet(|| f(ins, &given));
+    let out = quiet(|| run(ins, &given));
     let out = out.map_err(|e| GlueError::failed(format!("the function panicked: {e}")))??;
     let out = serde_json::to_value(&out).map(json::sorted);
-    let out = out.and_then(|v| serde_json::to_vec(&v));
+    let out = out.and_then(|v| {
+        serde_json::to_vec(&Value::Object(
+            [(f.output.0.to_string(), v)].into_iter().collect(),
+        ))
+    });
     out.map_err(|e| GlueError::failed(format!("its output: {e}")))
 }

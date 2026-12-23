@@ -13,8 +13,6 @@ build = ["dep:sha2", "dep:toml"]
 [dependencies]
 archaic-glue-macros = { version = "0.13.0", path = "../archaic-glue-macros" }
 archaic-ports.workspace = true
-# exactly: the release after it was a week old
-linkme = "=0.3.38"
 schemars.workspace = true
 serde.workspace = true
 # exact numbers, as in archaic-ports

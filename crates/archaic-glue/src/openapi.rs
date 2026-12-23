@@ -1,22 +1,42 @@
 //! What a function takes and gives, as OpenAPI 3.1. For people and for the website; no client is generated from it.
 use crate::{GlueError, GlueFn};
+use archaic_ports::Port;
 use schemars::generate::SchemaSettings;
-use schemars::{JsonSchema, SchemaGenerator};
+use schemars::{Schema, SchemaGenerator};
 use serde_json::{Value, json};
 
 fn json_body(schema: impl Into<Value>) -> Value {
     json!({"application/json": {"schema": schema.into()}})
 }
 
-pub fn openapi<I: JsonSchema, O: JsonSchema>(f: &GlueFn) -> Value {
+/// What a type looks like.
+pub type Shape = fn(&mut SchemaGenerator) -> Schema;
+
+pub fn shape<T: Port>(g: &mut SchemaGenerator) -> Schema {
+    g.subschema_for::<T>()
+}
+
+fn object(ports: Vec<(&str, Schema, bool)>) -> Value {
+    let required: Vec<&str> = ports.iter().filter(|p| !p.2).map(|p| p.0).collect();
+    let all: serde_json::Map<String, Value> = ports
+        .into_iter()
+        .map(|(p, s, _)| (p.to_string(), s.into()))
+        .collect();
+    json!({"type": "object", "additionalProperties": false, "properties": all, "required": required})
+}
+
+/// `inputs`: each with its shape and whether it may be left out.
+pub fn openapi(f: &GlueFn, inputs: &[(&str, Shape, bool)], output: Shape) -> Value {
     let settings = SchemaSettings::draft2020_12().with(|s| {
         s.definitions_path = "/components/schemas".into();
         s.meta_schema = None;
     });
     let mut g = SchemaGenerator::new(settings);
     let error = |g: &mut SchemaGenerator, why: &str| json!({"description": why, "content": json_body(g.subschema_for::<GlueError>())});
-    let inputs = json_body(g.subschema_for::<I>());
-    let output = json_body(g.subschema_for::<O>());
+    let inputs = json_body(object(
+        inputs.iter().map(|(p, s, o)| (*p, s(&mut g), *o)).collect(),
+    ));
+    let output = json_body(object(vec![(f.output.0, output(&mut g), false)]));
     let answers = json!({
         "200": {"description": "The output, by the name of its port", "content": output},
         "413": error(&mut g, "The body is too large; nothing was run"),
