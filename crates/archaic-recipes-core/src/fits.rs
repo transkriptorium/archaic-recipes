@@ -1,0 +1,308 @@
+//! What a program that draws a recipe has to ask: which source fits an input, which step gives a type, and which one turns one type into another. The answers
+//! are `check`'s own; nothing here knows a rule.
+use crate::check::{CheckError, check, type_of};
+use crate::ports::{Catalogue, PortType, ServiceSig};
+use crate::recipe::{Each, Node, NodeKind, Recipe, Wire};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+/// A step that a recipe could have, with its ports.
+#[derive(Debug, Clone)]
+pub struct StepType<'a> {
+    /// A service, else a transform.
+    pub service: bool,
+    pub name: &'a str,
+    pub sig: &'a ServiceSig,
+}
+
+/// A wire of the recipe, and what connecting an input to it would bring about: with no problems it fits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Source {
+    pub wire: String,
+    pub problems: Vec<CheckError>,
+}
+
+/// A step that would make what an input needs out of what a wire carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Between<'a> {
+    pub service: bool,
+    pub name: &'a str,
+    /// Its output for the input that asked.
+    pub output: String,
+    /// The source of each of its inputs: the wire itself, and for the others the only one that fits. None: there is no such one, someone has to choose.
+    pub inputs: BTreeMap<String, Option<String>>,
+    /// Those of its inputs that may stay unwired. Only the wire itself goes into one of them: whether the step is to have more is for a person to say.
+    pub optional: BTreeSet<String>,
+}
+
+fn steps(cat: &Catalogue) -> impl Iterator<Item = StepType<'_>> {
+    let of = |service| move |(name, sig)| StepType { service, name, sig };
+    let services = cat.services.iter().map(|(n, s)| (n.as_str(), s));
+    let transforms = cat.transforms.iter().map(|(n, s)| (n.as_str(), s));
+    services.map(of(true)).chain(transforms.map(of(false)))
+}
+
+/// The steps with an output of this type.
+pub fn gives(cat: &Catalogue, ty: PortType) -> Vec<StepType<'_>> {
+    let has = |s: &StepType| s.sig.outputs.values().any(|t| *t == ty);
+    steps(cat).filter(has).collect()
+}
+
+/// The steps that take `from` and give `to`.
+pub fn turns(cat: &Catalogue, from: PortType, to: PortType) -> Vec<StepType<'_>> {
+    let takes = |s: &StepType| s.sig.inputs.values().any(|t| *t == from);
+    gives(cat, to).into_iter().filter(takes).collect()
+}
+
+/// `cat` with nothing that no wire depends on: reading each step's options again for every wire takes long.
+fn for_wires(cat: &Catalogue) -> Catalogue {
+    Catalogue {
+        options: BTreeMap::new(),
+        ..cat.clone()
+    }
+}
+
+/// Every wire of the recipe that could go into input `port` of step `node`, its own outputs left out. Each is tried, and `check` says what is wrong then. What is
+/// wrong without any wire, or would be with the best of wires, is not blamed on one.
+pub fn sources(r: &Recipe, cat: &Catalogue, node: &str, port: &str) -> Vec<Source> {
+    tried(r, &for_wires(cat), node, port)
+}
+
+fn step_of(wire: &str) -> &str {
+    wire.split_once('.').map_or(wire, |(step, _)| step)
+}
+
+/// The steps that read from `node`, over others too, and `node` itself.
+fn behind<'a>(r: &'a Recipe, node: &'a str) -> HashSet<&'a str> {
+    let mut readers: HashMap<&str, Vec<&str>> = HashMap::new();
+    for n in &r.nodes {
+        for w in n.inputs.values() {
+            readers.entry(step_of(&w.from)).or_default().push(&n.id);
+        }
+    }
+    let (mut all, mut next) = (HashSet::from([node]), vec![node]);
+    while let Some(n) = next.pop() {
+        for reader in readers.get(n).into_iter().flatten() {
+            if all.insert(reader) {
+                next.push(reader);
+            }
+        }
+    }
+    all
+}
+
+/// What `check` says about a step depends on the step and on those it reads from. So each wire is tried in a recipe of these alone, however long the whole one is.
+/// Only a circle can run through the rest, and that is asked of the whole.
+fn tried(r: &Recipe, cat: &Catalogue, node: &str, port: &str) -> Vec<Source> {
+    let Some(me) = r.nodes.iter().find(|n| n.id == node) else {
+        return vec![];
+    };
+    let mut me = me.clone();
+    me.inputs.remove(port);
+    let reads: HashSet<&str> = me.inputs.values().map(|w| step_of(&w.from)).collect();
+    let near = r.nodes.iter().filter(|n| reads.contains(n.id.as_str()));
+    let near: Vec<Node> = near.filter(|n| n.id != node).map(alone).collect();
+    let small = |wire: Option<&str>, more: Option<Node>| {
+        let mut me = me.clone();
+        if let Some(from) = wire.map(str::to_owned) {
+            me.inputs.insert(port.into(), Wire { from });
+        }
+        let more = more.filter(|m| near.iter().all(|n| n.id != m.id));
+        let nodes = near.iter().cloned().chain(more).chain([me]).collect();
+        let small = Recipe {
+            nodes,
+            outputs: vec![],
+            params: vec![],
+            stages: vec![],
+            service_models: BTreeMap::new(),
+            types: BTreeMap::new(),
+            ..r.clone()
+        };
+        let errs = check(&small, cat).err().unwrap_or_default();
+        let errs = errs.into_iter().filter(|e| of(e, node));
+        errs.collect::<Vec<CheckError>>()
+    };
+    let without = small(None, None);
+    // a rule of this very step, such as `window`, is broken without a wire: it is a wire's fault when a step that runs line by line would keep it
+    let best = ideal(cat, &me, port).map(|(wire, n)| small(Some(&wire), Some(n)));
+    let not_the_wires = |e: &CheckError| {
+        without.contains(e)
+            && !(matches!(e, CheckError::PerUnit { .. })
+                && best.as_ref().is_some_and(|b| !b.contains(e)))
+    };
+    let behind = behind(r, node);
+    let try_one = |wire: String, from: Option<&Node>| {
+        let mut problems = small(Some(&wire), from.map(alone));
+        problems.retain(|e| !not_the_wires(e));
+        if from.is_some_and(|n| behind.contains(n.id.as_str())) {
+            problems.push(CheckError::Cycle);
+        }
+        Source { wire, problems }
+    };
+    let inputs = r.inputs.iter().map(|d| (format!("input.{}", d.name), None));
+    let others = r.nodes.iter().filter(|n| n.id != node);
+    let outputs = others.flat_map(|n| {
+        let wires = n.outputs.keys().map(move |p| format!("{}.{p}", n.id));
+        wires.map(move |w| (w, Some(n)))
+    });
+    inputs.chain(outputs).map(|(w, n)| try_one(w, n)).collect()
+}
+
+/// A step without what it reads: enough for whoever reads from it.
+fn alone(n: &Node) -> Node {
+    Node {
+        inputs: BTreeMap::new(),
+        ..n.clone()
+    }
+}
+
+/// Whether an error is about this step.
+fn of(e: &CheckError, node: &str) -> bool {
+    match e {
+        CheckError::DanglingWire { node: n, .. }
+        | CheckError::TypeMismatch { node: n, .. }
+        | CheckError::PerUnit { node: n, .. }
+        | CheckError::Many { node: n, .. } => n == node,
+        // without a wire none of the others comes or goes
+        _ => false,
+    }
+}
+
+/// A step made up for the purpose, with the best there could be for this input: of its type, and made line by line.
+fn ideal(cat: &Catalogue, me: &Node, port: &str) -> Option<(String, Node)> {
+    let ty = sig_of(cat, me)?.inputs.get(port)?;
+    let sig = ServiceSig {
+        inputs: BTreeMap::new(),
+        outputs: [("best".to_owned(), *ty)].into(),
+    };
+    let step = StepType {
+        service: false,
+        name: "",
+        sig: &sig,
+    };
+    let mut n = new_node("", &step);
+    n.each = Some(Each::Line);
+    Some((".best".into(), n))
+}
+
+fn sig_of<'a>(cat: &'a Catalogue, n: &Node) -> Option<&'a ServiceSig> {
+    match &n.kind {
+        NodeKind::Service { service, .. } => cat.services.get(service),
+        NodeKind::Transform { name } => cat.transforms.get(name),
+    }
+}
+
+/// The steps that could stand between `wire` and input `port` of step `node`. With one of them there, `check` finds nothing new but the inputs that are left to choose.
+pub fn between<'a>(
+    r: &Recipe,
+    cat: &'a Catalogue,
+    wire: &str,
+    node: &str,
+    port: &str,
+) -> Vec<Between<'a>> {
+    let to = r.nodes.iter().find(|n| n.id == node);
+    let to = to.and_then(|n| sig_of(cat, n)?.inputs.get(port).copied());
+    let (Some(from), Some(to)) = (type_of(r, wire), to) else {
+        return vec![];
+    };
+    // a name no step of the recipe has
+    let mut id = String::from("between");
+    while r.nodes.iter().any(|n| n.id == id) {
+        id.push('_');
+    }
+    let light = for_wires(cat);
+    let wrong = |r: &Recipe| check(r, &light).err().unwrap_or_default();
+    let before = wrong(r);
+    let mut out = vec![];
+    for step in turns(cat, from, to) {
+        // of a service every input is needed
+        let optional = match step.service {
+            true => None,
+            false => cat.optional.get(step.name).cloned(),
+        };
+        let optional = optional.unwrap_or_default();
+        // an input the step needs comes first
+        let of = |ports: &BTreeMap<String, PortType>, ty| {
+            let ports = ports.iter().filter(|(_, t)| **t == ty);
+            let port = ports.min_by_key(|(p, _)| optional.contains(*p));
+            port.map(|(p, _)| p.clone())
+        };
+        let (Some(takes), Some(output)) = (of(&step.sig.inputs, from), of(&step.sig.outputs, to))
+        else {
+            continue;
+        };
+        let mut with = r.clone();
+        // the input that asked reads the new step: a circle through it shows now
+        if let Some(n) = with.nodes.iter_mut().find(|n| n.id == node) {
+            let from = format!("{id}.{output}");
+            n.inputs.insert(port.into(), Wire { from });
+        }
+        let at = with.nodes.len();
+        with.nodes.push(new_node(&id, &step));
+        let from = wire.to_owned();
+        with.nodes[at].inputs.insert(takes.clone(), Wire { from });
+        let mut inputs = BTreeMap::new();
+        for p in step.sig.inputs.keys() {
+            let only = if *p == takes {
+                Some(wire.to_owned())
+            } else if optional.contains(p) {
+                None
+            } else {
+                let all = tried(&with, &light, &id, p).into_iter();
+                let mut fit = all.filter(|s| s.problems.is_empty()).map(|s| s.wire);
+                fit.next().filter(|_| fit.next().is_none())
+            };
+            inputs.insert(p.clone(), only);
+        }
+        for (p, only) in &inputs {
+            if let Some(from) = only.clone() {
+                with.nodes[at].inputs.insert(p.clone(), Wire { from });
+            }
+        }
+        let open =
+            |e: &CheckError| matches!(e, CheckError::UnwiredInput { node: n, .. } if *n == id);
+        if wrong(&with).iter().all(|e| before.contains(e) || open(e)) {
+            out.push(Between {
+                service: step.service,
+                name: step.name,
+                output,
+                inputs,
+                optional,
+            });
+        }
+    }
+    out
+}
+
+fn new_node(id: &str, step: &StepType) -> Node {
+    let kind = match step.service {
+        true => NodeKind::Service {
+            service: step.name.into(),
+            path: "/".into(),
+        },
+        false => NodeKind::Transform {
+            name: step.name.into(),
+        },
+    };
+    Node {
+        id: id.into(),
+        title: None,
+        doc: None,
+        stage: None,
+        kind,
+        inputs: BTreeMap::new(),
+        outputs: step.sig.outputs.clone(),
+        concurrency: 1,
+        retries: 0,
+        model: None,
+        timeout_secs: None,
+        params: serde_json::Value::Null,
+        headers: BTreeMap::new(),
+        headers_when: BTreeMap::new(),
+        optional: vec![],
+        when: None,
+        each: None,
+        select: None,
+        window: 0,
+        uses: vec![],
+    }
+}

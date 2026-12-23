@@ -13,6 +13,12 @@
 - A set can say which inputs of a transform a recipe may leave unwired (`TransformSet::optional`, `Catalogue::optional`). A step that also works without the page's image then fits a recipe that starts from a document; one that needs the image is refused by `check`, as before.
 - A contract service can take an image and JSON in one request: `request: multipart` posts a form with the params first and a part for each input.
 
+- `fits` answers what a program that draws a recipe asks: which source fits an input and what is wrong with the others (`sources`), which steps give a type (`gives`), which turn one type into another (`turns`), and which could stand between a wire and an input, with the sources of their other inputs (`between`). Each source is tried with `check`, so there is no second set of rules.
+- `Recipe::resolve_all` tells everything that is wrong with a run's parameters, the defaults among them, where `resolve` stops at the first. `resolve` is as before.
+- A `json` parameter's `schema` may have no `$ref`, `$dynamicRef`, `$recursiveRef`, `pattern` or `patternProperties`, no `format` `regex` or `uri-template`, at most 32 levels and 5,000 values, and fewer with a large default. With references that double at each level 1 KB of recipe text took seconds and gigabytes, and patterns can do the same.
+- `check` of a recipe with hundreds of steps one behind the other is faster; what it says is the same.
+- The public transforms `pero.lm`, `lines.policy` and `pero.to_doc` declare their options, so that `check` finds a wrong one before the run. The words in Spanish are under `x-es`.
+
 ### archaic-glue
 
 - An input that is an `Option` says so in `GlueFn::inputs`, in the signature and in the image's label (`optional`).

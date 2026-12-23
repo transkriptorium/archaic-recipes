@@ -224,7 +224,10 @@ fn plan(set: &Units, nodes: &str) -> Plan {
         "name: t\nversion: 1\nmeter: page\ninputs: [{{name: page, type: pool}}]\nmodels: {{vllm: {{model: m}}}}\nnodes:\n{nodes}"
     ))
     .unwrap();
-    check(&r, &catalogue(set)).unwrap()
+    // what a run does with params nobody checked is tested here too
+    let mut cat = catalogue(set);
+    cat.options.clear();
+    check(&r, &cat).unwrap()
 }
 
 /// Every page's written pools, by wire.
