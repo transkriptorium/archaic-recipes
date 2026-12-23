@@ -245,6 +245,7 @@ fn facts() -> Facts {
             name: "reading_vote".into(),
             version: "0.1.0".into(),
             inputs: page(),
+            optional: Default::default(),
             outputs: page(),
             params_schema: serde_json::json!({}),
         },
@@ -266,6 +267,15 @@ fn what_is_generated_is_as_agreed() {
     assert_eq!(
         catalogue(&facts(), &image),
         include_str!("golden/catalogue.yaml")
+    );
+    // one that takes images has other walls, and may do without them
+    let mut f = facts();
+    f.signature.inputs.insert("image".into(), "image".into());
+    f.signature.optional.insert("image".into());
+    let entry = catalogue(&f, &image);
+    assert!(
+        entry.contains("closed: image_function\n") && entry.contains(r#""optional":["image"]"#),
+        "{entry}"
     );
 }
 

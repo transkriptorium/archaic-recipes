@@ -35,7 +35,7 @@ pub fn run(page: Lines, params: &Params) -> Result<Lines, GlueError> {
 
 ### Ports
 
-The types are in `archaic-ports`: `Lines`, `Regions`, `PageRef`, `Table`, `ImageRef` and `Inline`, a `Vec` of them, or a `serde_json::Value`. An `Option` is an input that need not be there.
+The types are in `archaic-ports`: `Lines`, `Regions`, `PageRef`, `Table`, `ImageRef` and `Inline`, a `Vec` of them, or a `serde_json::Value`. An `Option` is an input that need not be there. A recipe may leave it unwired: a function with an `Option<ImageRef>` also fits a recipe that starts from a document and has no image. One with an `ImageRef` is refused there when the recipe is checked.
 
 An image is a link in JSON. Whoever calls the function has fetched it before, and `image.bytes()` gives the file; the function itself has no network. Only an input that is an `ImageRef` is fetched, not one inside another value. `Inline` holds at most 64 KiB, and the whole body of a call 1 MiB.
 

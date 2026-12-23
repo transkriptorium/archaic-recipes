@@ -291,7 +291,11 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
                 name: #name,
                 version: #version,
                 krate: #krate,
-                inputs: &[#((#names, <#types as __glue::Port>::KIND),)*],
+                inputs: &[#(::archaic_glue::Input {
+                    name: #names,
+                    kind: <#types as __glue::Port>::KIND,
+                    optional: <#types as __glue::Port>::OPTIONAL,
+                },)*],
                 output: (#output, <#out as __glue::Port>::KIND),
                 params_schema: <#params as ::archaic_glue::Params>::SCHEMA,
                 call_json: __glue_call,

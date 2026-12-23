@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- `GlueFn::inputs` is a list of `Input { name, kind, optional }` and no longer of pairs.
+
+### archaic-recipes-core, archaic-recipes-run
+
+- A set can say which inputs of a transform a recipe may leave unwired (`TransformSet::optional`, `Catalogue::optional`). A step that also works without the page's image then fits a recipe that starts from a document; one that needs the image is refused by `check`, as before.
+
+### archaic-glue
+
+- An input that is an `Option` says so in `GlueFn::inputs`, in the signature and in the image's label (`optional`).
+
+### archaic-glue-cli
+
+- The catalogue entry of a function says `closed`, without which archaic-deploy starts no such image, and has the schema of its params.
+
 ## 0.15.0
 
 ### Breaking

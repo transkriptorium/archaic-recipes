@@ -4,7 +4,7 @@ use crate::walled::{Job, Stop, run};
 use crate::walls::{LIBRARIES, Walls};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,6 +16,9 @@ pub struct Signature {
     pub name: String,
     pub version: String,
     pub inputs: BTreeMap<String, String>,
+    /// Inputs a recipe may leave unwired.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub optional: BTreeSet<String>,
     pub outputs: BTreeMap<String, String>,
     pub params_schema: Json,
 }

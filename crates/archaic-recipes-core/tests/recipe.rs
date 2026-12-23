@@ -946,3 +946,39 @@ fn a_contract_service_returns_no_tsdo_and_no_files() {
         );
     }
 }
+
+/// A step can say that it does without an input. In a recipe that starts from a document there is no image to wire.
+#[test]
+fn an_input_that_need_not_be_there_may_stay_unwired() {
+    let mut c = many_cat();
+    c.many.clear();
+    let sig = ServiceSig {
+        inputs: [
+            ("image".to_string(), PortType::Image),
+            ("page".into(), PortType::Tsdo),
+        ]
+        .into(),
+        outputs: [("o".to_string(), PortType::Json)].into(),
+    };
+    c.transforms.insert("ask".into(), sig);
+    let recipe = |ins: &str| {
+        let text = format!(
+            "name: r\nversion: 1\nmeter: page\ninputs: [{{name: page, type: tsdo}}]\noutputs: [{{name: o, type: json, wire: a.o}}]\nnodes:\n  - {{id: a, name: ask, inputs: {{{ins}}}, outputs: {{o: json}}}}\n"
+        );
+        Recipe::from_yaml(&text).unwrap()
+    };
+    let unwired = |port: &str| CheckError::UnwiredInput {
+        node: "a".into(),
+        port: port.into(),
+    };
+    // demanded: refused before any page
+    let e = check(&recipe("page: input.page"), &c).unwrap_err();
+    assert_eq!(e, [unwired("image")]);
+    c.optional
+        .insert("ask".into(), ["image".to_string()].into());
+    check(&recipe("page: input.page"), &c).unwrap();
+    // the other one is still needed, and one that is wired is still held to its type
+    assert_eq!(check(&recipe(""), &c).unwrap_err(), [unwired("page")]);
+    let e = check(&recipe("page: input.page, image: input.page"), &c).unwrap_err();
+    assert!(matches!(&e[..], [CheckError::TypeMismatch { .. }]), "{e:?}");
+}
