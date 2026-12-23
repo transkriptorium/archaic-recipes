@@ -152,11 +152,21 @@ pub fn layout_client(services: &ServiceMap, client: &reqwest::Client) -> Option<
 
 /// The env var if set (one URL), else the service's entry.
 fn pool(var: &str, service: &str, services: &ServiceMap) -> Option<Pool> {
-    std::env::var(var)
-        .ok()
+    pool_at(std::env::var(var).ok(), services.0.get(service))
+}
+
+/// `url`, if there is a good one, in the place of `entry`'s: its calls are still those of the service, so its watch stays.
+fn pool_at(url: Option<String>, entry: Option<&Pool>) -> Option<Pool> {
+    let own = url
         .filter(|u| !u.is_empty())
-        .and_then(|u| Pool::single(&u).ok())
-        .or_else(|| services.0.get(service).cloned())
+        .and_then(|u| Pool::single(&u).ok());
+    match own {
+        Some(mut p) => {
+            p.watch = entry.and_then(|e| e.watch.clone());
+            Some(p)
+        }
+        None => entry.cloned(),
+    }
 }
 
 /// What a transform may call besides its inputs, built per page.
@@ -510,6 +520,30 @@ pub(crate) async fn apply_unit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Debug)]
+    struct Deaf;
+
+    impl crate::service::CallWatch for Deaf {
+        fn started(&self) -> Box<dyn Send + Sync> {
+            Box::new(())
+        }
+    }
+
+    #[test]
+    fn a_url_from_the_environment_takes_the_place_of_the_servers_and_keeps_the_watch() {
+        let mut entry = Pool::single("http://127.0.0.1:1/").unwrap();
+        entry.watch = Some(Arc::new(Deaf));
+        let at = |url: Option<&str>| pool_at(url.map(str::to_owned), Some(&entry)).unwrap();
+        let own = at(Some("http://127.0.0.1:2/"));
+        assert_eq!((own.first().port(), own.watch.is_some()), (Some(2), true));
+        for url in [None, Some(""), Some("no url")] {
+            let p = at(url);
+            assert_eq!((p.first().port(), p.watch.is_some()), (Some(1), true));
+        }
+        assert!(pool_at(None, None).is_none());
+        assert!(pool_at(Some("http://127.0.0.1:2/".into()), None).is_some());
+    }
     use serde_json::json;
 
     struct Model;

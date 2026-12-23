@@ -3,10 +3,13 @@ use archaic_recipes_core::PortType;
 use reqwest::{Client, Url};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Is told of every call to a service as it starts, failed ones and further tries included; what it returns is dropped when the call ends.
+/// It is asked on the way to the server, so it must not block. A panic in `started` is caught and that call goes on uncounted; what it returns must not
+/// panic when dropped.
 pub trait CallWatch: Send + Sync + std::fmt::Debug {
     fn started(&self) -> Box<dyn Send + Sync>;
 }
@@ -76,12 +79,15 @@ impl Pool {
             .map(|k| (start + k) % n)
             .filter(|i| !tried.contains(i))
             .min_by_key(|i| self.inflight[*i].load(Ordering::SeqCst))?;
+        // before the call counts as in flight: nothing a watch does can leave it counted for good
+        let started = |w: &Arc<dyn CallWatch>| catch_unwind(AssertUnwindSafe(|| w.started())).ok();
+        let _seen = self.watch.as_ref().and_then(started);
         self.inflight[index].fetch_add(1, Ordering::SeqCst);
         Some(Lease {
             index,
             url: self.urls[index].clone(),
             inflight: self.inflight.clone(),
-            _seen: self.watch.as_ref().map(|w| w.started()),
+            _seen,
         })
     }
 }
@@ -456,6 +462,25 @@ mod tests {
         assert!(pool.pick(&[0]).is_none());
         drop(b);
         assert_eq!(now(), (2, 2));
+    }
+
+    #[derive(Debug)]
+    struct Broken;
+
+    impl CallWatch for Broken {
+        fn started(&self) -> Box<dyn Send + Sync> {
+            panic!("a watch that fails")
+        }
+    }
+
+    #[test]
+    fn a_watch_that_panics_stops_no_call_and_leaves_none_in_flight() {
+        let mut pool = Pool::single("http://127.0.0.1:1/").unwrap();
+        pool.watch = Some(Arc::new(Broken));
+        let lease = pool.pick(&[]).expect("the call goes on");
+        assert_eq!(pool.inflight[0].load(Ordering::SeqCst), 1);
+        drop(lease);
+        assert_eq!(pool.inflight[0].load(Ordering::SeqCst), 0);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New: `Pool::watch`, an optional `CallWatch` that is told when each call to a service or a model starts and ends, for a host that counts them. Without one nothing changes.
+- New: `Pool::watch`, an optional `CallWatch` that is told when each call to a service or a model starts and ends, for a host that counts them. It also hears the calls that go to `VLLM_URL` or `LAYOUT_URL` in the place of its service. Without one nothing changes.
 
 ## 0.11.1
 
