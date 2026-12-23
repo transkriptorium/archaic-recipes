@@ -27,6 +27,10 @@ const BUILD_OUTPUT: usize = 1 << 20;
 const BINARY_MAX: u64 = 64 << 20;
 const CALL_TIME: Duration = Duration::from_secs(10);
 
+/// The system's words for a full disk.
+pub const FULL: &str = "No space left on device";
+pub const NO_ROOM: &str = "the builder has no room left in its folder: this is not about the code";
+
 pub fn hex(bytes: impl AsRef<[u8]>) -> String {
     bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -323,6 +327,15 @@ impl Compiler {
         }
     }
 
+    /// Which programs these are the makers of: the compiler, the sources it was given and this program. The fingerprint of a function covers none of them.
+    pub fn makers(&self) -> Result<String, String> {
+        let lock =
+            std::fs::read(self.vendor.join("Cargo.lock")).map_err(|e| format!("vendor: {e}"))?;
+        let own = env!("CARGO_PKG_VERSION");
+        let all = format!("{}\n{own}\n{}", self.rustc, hex(Sha256::digest(lock)));
+        Ok(hex(Sha256::digest(all)))
+    }
+
     pub fn offered(&self) -> BTreeSet<String> {
         self.workspace.offered()
     }
@@ -422,8 +435,16 @@ impl Compiler {
             .env
             .push(("RUSTC", self.glue.display().to_string()));
         let here = format!("{}/", ws.display());
-        let ended = run(run_cargo, |l| say(l.replace(&here, ""))).await;
+        let mut full = false;
+        let ended = run(run_cargo, |l| {
+            full |= l.contains(FULL);
+            say(l.replace(&here, ""));
+        });
+        let ended = ended.await;
         let (status, _) = ended.map_err(|e| e.to_string())?;
+        if !status.success() && full {
+            return Err(NO_ROOM.into());
+        }
         if !status.success() {
             return Err("it does not compile".into());
         }

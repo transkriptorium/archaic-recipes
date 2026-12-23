@@ -1,6 +1,6 @@
 //! The service that compiles and runs what people type on a website. It has no network, no token and no way to publish; every process it starts for
 //! them is behind walls (`compile`).
-use crate::compile::{Built, Compiler};
+use crate::compile::{Built, Compiler, FULL, NO_ROOM};
 use crate::program::NoAnswer;
 use crate::receipt::{Facts, Key, Receipt, now};
 use axum::extract::{DefaultBodyLimit, Path as Part, State};
@@ -38,8 +38,10 @@ type Files = BTreeMap<String, String>;
 
 pub struct Builder {
     compiler: Compiler,
-    /// `built/<fingerprint>/` has each program that is kept, `job-*` the folder of the build that runs.
+    /// `job-*` in it is the folder of the build that runs.
     work: PathBuf,
+    /// Has `<fingerprint>/` for each program that is kept. Another compiler or other sources make other programs of the same function, so its name says which.
+    built: PathBuf,
     key: Key,
     one: Arc<Semaphore>,
 }
@@ -47,16 +49,27 @@ pub struct Builder {
 impl Builder {
     pub fn new(compiler: Compiler, work: &Path, key: Key) -> Result<Self, String> {
         let of = |e: std::io::Error| format!("{}: {e}", work.display());
-        std::fs::create_dir_all(work.join("built")).map_err(of)?;
-        // what a stop in the middle of a build has left
+        let built = format!("built-{}", compiler.makers()?);
+        std::fs::create_dir_all(work.join(&built)).map_err(of)?;
+        let flags = rustix::fs::statvfs(work).map_err(|e| of(e.into()))?.f_flag;
+        if flags.contains(rustix::fs::StatVfsMountFlags::NOEXEC) {
+            return Err(format!(
+                "{}: it is mounted `noexec`, and a build runs programs it has made there",
+                work.display()
+            ));
+        }
+        // what a stop in the middle of a build has left, and what other makers made
         for e in std::fs::read_dir(work).map_err(of)?.flatten() {
-            if e.file_name().to_string_lossy().starts_with("job-") {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("job-") || name.starts_with("built") && name != built {
                 std::fs::remove_dir_all(e.path()).map_err(of)?;
             }
         }
+        let work = work.canonicalize().map_err(of)?;
         Ok(Self {
             compiler,
-            work: work.canonicalize().map_err(of)?,
+            built: work.join(built),
+            work,
             key,
             one: Arc::new(Semaphore::new(1)),
         })
@@ -75,13 +88,18 @@ impl Builder {
     fn kept(&self, fingerprint: &str) -> Option<Built> {
         let hex = fingerprint.strip_prefix("sha256:")?;
         let good = hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit());
-        let dir = good.then(|| self.work.join("built").join(hex))?;
+        let dir = good.then(|| self.built.join(hex))?;
         let facts = std::fs::read(dir.join("built.json")).ok()?;
         serde_json::from_slice(&facts).ok()
     }
 
     /// Compiles the files, or finds the program they made before.
-    async fn make(&self, files: &Files, mut say: impl FnMut(String)) -> Result<Built, String> {
+    async fn make(&self, files: &Files, say: impl FnMut(String)) -> Result<Built, String> {
+        let made = self.made(files, say).await;
+        made.map_err(|e| if e.contains(FULL) { NO_ROOM.into() } else { e })
+    }
+
+    async fn made(&self, files: &Files, mut say: impl FnMut(String)) -> Result<Built, String> {
         let of = |e: std::io::Error| format!("build: {e}");
         good_files(files)?;
         let job = tempfile::Builder::new()
@@ -107,10 +125,7 @@ impl Builder {
             .compiler
             .build(&dir, &inner, Some(&offered), say)
             .await?;
-        let to = self
-            .work
-            .join("built")
-            .join(&b.fingerprint["sha256:".len()..]);
+        let to = self.built.join(&b.fingerprint["sha256:".len()..]);
         std::fs::create_dir_all(&to).map_err(of)?;
         std::fs::copy(&b.program, to.join("svc")).map_err(of)?;
         b.program = to.join("svc");
@@ -122,7 +137,7 @@ impl Builder {
     }
 
     fn tidy(&self) {
-        let dirs = std::fs::read_dir(self.work.join("built"));
+        let dirs = std::fs::read_dir(&self.built);
         let age = |e: std::fs::DirEntry| Some((e.metadata().ok()?.modified().ok()?, e.path()));
         let mut all: Vec<_> = dirs
             .into_iter()

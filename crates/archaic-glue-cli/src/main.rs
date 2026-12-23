@@ -225,6 +225,7 @@ fn main() {
         (_, Ok(places)) => Err(rustc::inside(&args, &places)),
         _ => {
             let cli = Cli::parse();
+            archaic_glue_cli::init::split();
             let rt = tokio::runtime::Runtime::new().expect("a runtime");
             rt.block_on(run(cli.command))
         }

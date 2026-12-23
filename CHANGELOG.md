@@ -10,6 +10,12 @@
 
 - `images/glue/Dockerfile` makes two images: `builder`, which compiles functions and has nothing in it that is not public, and `publisher`. `images/tests/glue.sh` runs both closed, from the source of a function to its image answering a call.
 
+### archaic-glue-cli
+
+- As process 1 of a container `glue` collects what ends there. Compilers that were cut off stayed in the container's list of processes until it was full.
+- `glue publisher` reads the receipt before the program, takes one publication at a time (429 meanwhile) and ends it after 180 s (504). A failure of the registry is a 502 that does not name it; the log does.
+- `glue builder` says when its folder is full, does not start on one mounted `noexec`, and keeps no program of another compiler or other sources.
+
 ## 0.14.0
 
 ### archaic-recipes-cli

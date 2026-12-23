@@ -263,9 +263,9 @@ async fn a_function_is_built_once_replayed_and_can_not_get_out() {
     let work = s.work.path().join("work");
     let left: Vec<_> = std::fs::read_dir(&work)
         .unwrap()
-        .map(|e| e.unwrap().file_name())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(left, ["built"]);
+    assert!(left.len() == 1 && left[0].starts_with("built-"), "{left:?}");
     let r = c
         .get(format!("{}/program/{print}", s.url))
         .send()
@@ -660,4 +660,24 @@ async fn a_build_can_not_run_for_ever_nor_fill_the_machine() {
     let (r, _, t) = rustc(large, Duration::from_secs(120)).await;
     assert_eq!(r, Ok(false));
     assert!(std::fs::metadata(t.path().join("x")).map_or(0, |m| m.len()) <= 256 << 20);
+}
+
+/// A folder that outlives an update of the builder: what another compiler made is not given out as if this one had.
+#[tokio::test]
+async fn programs_of_other_makers_are_not_kept() {
+    use archaic_glue_cli::{builder::Builder, receipt::Key};
+    let t = tempfile::tempdir().unwrap();
+    let work = t.path().join("work");
+    let print = "0".repeat(64);
+    for d in ["built", "built-0123", "job-x"] {
+        std::fs::create_dir_all(work.join(d).join(&print)).unwrap();
+    }
+    std::fs::write(t.path().join("key"), "k".repeat(32)).unwrap();
+    let c = Compiler::new(Path::new(GLUE), &offer().vendor).await;
+    let c = c.unwrap();
+    let ours = format!("built-{}", c.makers().unwrap());
+    Builder::new(c, &work, Key::read(&t.path().join("key")).unwrap()).unwrap();
+    let left = std::fs::read_dir(&work).unwrap();
+    let left: Vec<_> = left.map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, [&*ours]);
 }
