@@ -532,6 +532,12 @@ fn a_parameters_schema_has_no_references_and_a_limit() {
     for (schema, why) in [
         (doubling, "$ref"),
         (
+            json!({"items": {"not": {"pattern": "(a|a)*$"}}}),
+            "`pattern`",
+        ),
+        (json!({"patternProperties": {"a": {}}}), "patternProperties"),
+        (json!({"properties": {"a": {"format": "regex"}}}), "format"),
+        (
             json!({"properties": {"a": {"$dynamicRef": "#x"}}}),
             "$dynamicRef",
         ),
@@ -544,6 +550,9 @@ fn a_parameters_schema_has_no_references_and_a_limit() {
         let e = with(schema).unwrap_err();
         assert!(e.contains("`p`") && e.contains(why), "{why}: {e}");
     }
+    // the same words where they are no keywords
+    let names = json!({"properties": {"pattern": {"type": "string"}, "$ref": {"const": {"pattern": "a"}}}, "default": {"$ref": 1}});
+    assert_eq!(with(names), Ok(()));
     assert_eq!(
         with(
             json!({"type": "object", "properties": {"a": {"anyOf": [{"type": "string"}, {"type": "null"}]}}})

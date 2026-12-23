@@ -177,33 +177,70 @@ fn first_error(validator: &jsonschema::Validator, v: &Value) -> Option<(String, 
     ))
 }
 
-/// Why a parameter's schema is not taken. It stands in a recipe's text: references can double at each level, so that 1 KB of it takes seconds and gigabytes.
-fn unsound(schema: &Value) -> Option<String> {
+/// Why a parameter's schema is not taken. It stands in a recipe's text, and a few keywords can make 1 KB of it cost seconds and gigabytes: references that
+/// double at each level, and patterns, which are compiled up to a size and tried up to a number of steps, each one anew.
+fn unsound(schema: &Value, default: &Value) -> Option<String> {
     const DEEP: usize = 32;
     const LARGE: usize = 5000;
-    let (mut n, mut next) = (0, vec![(schema, 0)]);
-    while let Some((v, depth)) = next.pop() {
+    const WORK: usize = 4_000_000;
+    /// What a value is: a schema, a map from names to schemas, or data, where no word is a keyword.
+    #[derive(Clone, Copy)]
+    enum Is {
+        Schema,
+        Names,
+        Data,
+    }
+    let (mut n, mut next) = (0, vec![(schema, 0, Is::Schema)]);
+    while let Some((v, depth, is)) = next.pop() {
         n += 1;
         if depth > DEEP {
-            return Some(format!("it is nested too deep: {DEEP} levels are the most"));
+            return Some(format!("it is nested too deep, {DEEP} levels are the most"));
         }
         if n > LARGE {
-            return Some(format!("it is too large: {LARGE} values are the most"));
+            return Some(format!("it is too large, {LARGE} values are the most"));
         }
-        match v {
-            Value::Object(m) => {
-                for r in ["$ref", "$dynamicRef", "$recursiveRef"] {
-                    if m.contains_key(r) {
-                        return Some(format!("`{r}` is not taken: write what it refers to"));
+        let children = match v {
+            Value::Object(m) => m.iter().map(|(k, v)| (Some(k.as_str()), v)).collect(),
+            Value::Array(a) => a.iter().map(|v| (None, v)).collect(),
+            _ => vec![],
+        };
+        for (k, v) in children {
+            let of = match (is, k) {
+                (Is::Data, _) => Is::Data,
+                (Is::Names, _) | (Is::Schema, None) => Is::Schema,
+                (Is::Schema, Some(k)) => match k {
+                    "$ref" | "$dynamicRef" | "$recursiveRef" => {
+                        return Some(format!("`{k}` is not taken, write what it refers to"));
                     }
-                }
-                next.extend(m.values().map(|v| (v, depth + 1)));
-            }
-            Value::Array(a) => next.extend(a.iter().map(|v| (v, depth + 1))),
+                    "pattern" | "patternProperties" => {
+                        return Some(format!(
+                            "`{k}` is not taken, `enum` can list what is allowed"
+                        ));
+                    }
+                    "format" if v == "regex" || v == "uri-template" => {
+                        return Some(format!("`format` {v} is not taken"));
+                    }
+                    "properties" | "$defs" | "definitions" | "dependentSchemas"
+                    | "dependencies" => Is::Names,
+                    "enum" | "const" | "default" | "examples" => Is::Data,
+                    _ => Is::Schema,
+                },
+            };
+            next.push((v, depth + 1, of));
+        }
+    }
+    // each part of the schema can be held against each value
+    let (mut held, mut next) = (0, vec![default]);
+    while let Some(v) = next.pop() {
+        held += 1;
+        match v {
+            Value::Object(m) => next.extend(m.values()),
+            Value::Array(a) => next.extend(a),
+            Value::String(s) => held += s.len() / 64,
             _ => {}
         }
     }
-    None
+    (n * held > WORK).then(|| "it is too large for a default of this size".to_owned())
 }
 
 /// The declaration's schema, compiled; a schema that is not valid JSON Schema is an error.
@@ -216,7 +253,7 @@ fn compile(d: &ParamDecl) -> Result<Option<jsonschema::Validator>, ParamError> {
     let Some(s) = &d.schema else {
         return Ok(None);
     };
-    if let Some(why) = unsound(s) {
+    if let Some(why) = unsound(s, &d.default) {
         return Err(bad(why));
     }
     let v = jsonschema::validator_for(s);
