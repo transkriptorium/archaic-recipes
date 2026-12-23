@@ -199,7 +199,9 @@ fn check_names_what_breaks_the_rules() {
         ),
     ];
     for (file, from, to, why) in cases {
-        let e = check(&changed(t.path(), file, from, &to), None).unwrap_err();
+        let e = check(&changed(t.path(), file, from, &to), None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains(why), "{to}: {e}");
     }
     let dir = changed(t.path(), toml, deps, deps).join("build.rs");
@@ -207,6 +209,7 @@ fn check_names_what_breaks_the_rules() {
     assert!(
         check(dir.parent().unwrap(), None)
             .unwrap_err()
+            .to_string()
             .contains("build.rs")
     );
 }

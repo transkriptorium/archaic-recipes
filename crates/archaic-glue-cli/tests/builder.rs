@@ -144,24 +144,33 @@ async fn build(s: &Server, files: &Files) -> (Vec<String>, Value) {
 }
 
 async fn ask(s: &Server, path: &str, body: Value) -> (Vec<String>, Value) {
-    let c = reqwest::Client::new();
-    let r = c.post(format!("{}/{path}", s.url)).json(&body);
-    let text = r.send().await.unwrap().text().await.unwrap();
-    let (mut lines, mut result) = (vec![], Value::Null);
-    for e in text.split("\n\n") {
-        let of = |k: &str| {
-            e.lines()
-                .find_map(|l| l.strip_prefix(k))
-                .unwrap_or_default()
-        };
-        let data: Value = serde_json::from_str(of("data: ")).unwrap_or_default();
-        match of("event: ") {
+    let (mut lines, mut pages, mut result) = (vec![], vec![], Value::Null);
+    for (kind, data) in events(s, path, body).await {
+        match &*kind {
             "line" => lines.push(data["text"].as_str().unwrap().to_string()),
+            "page" => pages.push(data),
             "result" => result = data,
             _ => {}
         }
     }
+    if path == "replay" {
+        result["results"] = pages.into();
+    }
     (lines, result)
+}
+
+async fn events(s: &Server, path: &str, body: Value) -> Vec<(String, Value)> {
+    let c = reqwest::Client::new();
+    let r = c.post(format!("{}/{path}", s.url)).header("x-job", "j1");
+    let text = r.json(&body).send().await.unwrap().text().await.unwrap();
+    let all = text.split("\n\n").filter_map(|e| {
+        let of = |k: &str| e.lines().find_map(|l| l.strip_prefix(k));
+        Some((
+            of("event: ")?.into(),
+            serde_json::from_str(of("data: ")?).unwrap(),
+        ))
+    });
+    all.collect()
 }
 
 fn page(wc: f64) -> Value {
@@ -223,12 +232,17 @@ async fn a_function_is_built_once_replayed_and_can_not_get_out() {
     let (_, v) = ask(&s, "replay", json!({"files": f, "captures": captures})).await;
     assert_eq!(v["ok"], true, "{v}");
     let r = &v["results"];
-    assert_eq!(r[0], json!({"equal": true, "diff": [], "error": null}));
+    let mut whole = page(0.4);
+    whole["page"]["lines"][0]["words"][0]["readings"][0]["wc"] = json!(0.4);
+    assert_eq!(
+        r[0],
+        json!({"index": 0, "equal": true, "diff": [], "diff_cut": false, "output": whole, "error": null})
+    );
     let at = "/page/lines/0/words/0/readings/0";
     assert_eq!(r[1]["equal"], false);
     assert_eq!(
         r[1]["diff"],
-        json!([{"path": format!("{at}/wc"), "was": 0.3, "now": 0.4}])
+        json!([{"path": format!("{at}/wc"), "was": 0.3, "was_cut": false, "now": 0.4, "now_cut": false}])
     );
     let why = |n: usize| {
         assert_eq!(r[n + 1]["equal"], false, "{n}: {}", r[n + 1]);
@@ -860,4 +874,280 @@ async fn an_update_gives_no_receipt_for_what_the_old_one_made() {
     drop(first);
     let second = server_in(&new, kept);
     assert_eq!(status(&second).await, 404);
+}
+
+/// An error is said with its place, for a page that marks it, and with the compiler's own proposal when that one is sure.
+#[tokio::test]
+async fn an_error_has_its_place_and_its_fix() {
+    let s = server();
+    let lib = r#"//! Ünïcode counts by character.
+use archaic_glue::GlueError;
+use archaic_ports::Lines;
+archaic_glue::params!();
+
+#[archaic_glue::function(name = "probe_fn")]
+pub fn run(page: Lines, _params: &Params) -> Result<Lines, GlueError> {
+    let _é: f64 = 0;
+    let _n: u32 = "seven";
+    Ok(page)
+}
+"#;
+    let all = events(&s, "build", json!({"files": files(lib)})).await;
+    let of = |kind: &str| -> Vec<&Value> {
+        all.iter()
+            .filter(|(k, _)| k == kind)
+            .map(|(_, v)| v)
+            .collect()
+    };
+    let p = of("problem");
+    assert_eq!(p.len(), 2, "{all:#?}");
+    assert_eq!(
+        *p[0],
+        json!({
+            "severity": "error", "source": "compiler", "code": "E0308", "values": {}, "message": "mismatched types",
+            "label": "expected `f64`, found integer", "file": "src/lib.rs", "line": 8, "column": 19, "to_line": 8, "to_column": 20,
+            "fix": {"message": "use a float literal", "changes": [
+                {"file": "src/lib.rs", "line": 8, "column": 20, "to_line": 8, "to_column": 20, "text": ".0"}]}
+        })
+    );
+    assert_eq!((&p[1]["line"], &p[1]["fix"]), (&json!(9), &Value::Null));
+    let r = of("result")[0];
+    assert_eq!(
+        (&r["ok"], &r["reason"], &r["problems_cut"]),
+        (&json!(false), &json!("compile"), &json!(false))
+    );
+    let text: String = of("line")
+        .iter()
+        .map(|l| format!("{}\n", l["text"].as_str().unwrap()))
+        .collect();
+    assert!(
+        text.contains("error[E0308]") && text.contains("^^^"),
+        "{text}"
+    );
+}
+
+/// The head is written by the page, and an error in what a macro makes is shown where the function calls it.
+#[tokio::test]
+async fn no_fix_touches_the_head_and_a_macro_is_marked_where_it_is_called() {
+    let s = server();
+    let lib = r#"use archaic_glue::GlueError;
+use archaic_ports::Lines;
+archaic_glue::params!();
+#[archaic_glue::function(name = "probe_fn")]
+pub fn run(mut page: Lines, _params: &Params) -> Result<Lines, GlueError> {
+    let _v: Vec<u8> = vec!["a"];
+    Ok(page)
+}
+"#;
+    let of = |all: Vec<(String, Value)>| -> Vec<Value> {
+        all.into_iter()
+            .filter(|(k, _)| k == "problem")
+            .map(|(_, v)| v)
+            .collect()
+    };
+    let p = of(events(&s, "build", json!({"files": files(lib)})).await);
+    assert_eq!(
+        (&p[0]["file"], &p[0]["line"]),
+        (&json!("src/lib.rs"), &json!(6)),
+        "{p:#?}"
+    );
+    // with that one gone the compiler gets as far as `mut`, and proposes to take it away
+    let p = of(events(
+        &s,
+        "build",
+        json!({"files": files(&lib.replace("\"a\"", "1"))}),
+    )
+    .await);
+    assert_eq!(
+        (&p[0]["code"], &p[0]["severity"]),
+        (&json!("unused_mut"), &json!("warning")),
+        "{p:#?}"
+    );
+    assert_eq!((&p[0]["line"], &p[0]["fix"]), (&json!(5), &Value::Null));
+}
+
+#[tokio::test]
+async fn hundreds_of_errors_are_cut_and_the_first_stay() {
+    let s = server();
+    let many: String = (0..150)
+        .map(|n| format!("const C{n}: u32 = \"x\";\n"))
+        .collect();
+    let all = events(
+        &s,
+        "build",
+        json!({"files": files(&format!("{TEMPLATE}\n{many}"))}),
+    )
+    .await;
+    assert_eq!(all.iter().filter(|(k, _)| k == "problem").count(), 100);
+    let (_, r) = all.last().unwrap();
+    assert_eq!(
+        (&r["reason"], &r["problems_cut"]),
+        (&json!("compile"), &json!(true))
+    );
+}
+
+/// Without compiling, and also while a build is on.
+#[tokio::test]
+async fn check_answers_at_once_with_codes_and_values() {
+    let s = server();
+    let c = reqwest::Client::new();
+    let post = |path: &str, f: &Files| {
+        let r = c
+            .post(format!("{}/{path}", s.url))
+            .json(&json!({"files": f}));
+        async move { r.send().await.unwrap() }
+    };
+    let good = files(TEMPLATE);
+    let running = post("build", &good).await;
+    let v: Value = post("check", &good).await.json().await.unwrap();
+    assert_eq!(
+        (&v["name"], &v["version"], &v["problems"]),
+        (&json!("probe_fn"), &json!("0.1.0"), &json!([]))
+    );
+    let built = running.text().await.unwrap();
+    assert!(
+        built.contains(v["fingerprint"].as_str().unwrap()),
+        "{built}"
+    );
+
+    let with = |path: &'static str, from: &str, to: &str| {
+        let mut f = good.clone();
+        let text = f.remove(path).unwrap_or_default();
+        f.insert(
+            path,
+            if from.is_empty() {
+                to.into()
+            } else {
+                text.replace(from, to)
+            },
+        );
+        f
+    };
+    let toml = "Cargo.toml";
+    for (f, code, values) in [
+        (
+            with(toml, "[lints", "regex.workspace = true\n[lints"),
+            "dependency_not_offered",
+            json!({"dependency": "regex", "offered": "archaic-glue, archaic-ports, helper, serde_json"}),
+        ),
+        (
+            with(toml, "[lints", "regex = \"1\"\n[lints"),
+            "dependency_not_workspace",
+            json!({"dependency": "regex"}),
+        ),
+        (
+            with(toml, "[lints", "[lib]\n[lints"),
+            "manifest_not_allowed",
+            json!({"key": "[lib]"}),
+        ),
+        (with(toml, "forbid", "allow"), "lints_missing", json!({})),
+        (
+            with(toml, "0.1.0", "1"),
+            "version_wrong",
+            json!({"version": "1"}),
+        ),
+        (
+            with(toml, "glue-probe-fn", "glue-other"),
+            "name_wrong",
+            json!({"name": "probe_fn", "expected": "other"}),
+        ),
+        (
+            with(toml, "glue-probe-fn", "glue-builder"),
+            "name_reserved",
+            json!({"name": "builder"}),
+        ),
+        (with(toml, "", "= x"), "file_unreadable", Value::Null),
+        (
+            with("src/lib.rs", "#[archaic_glue::function", "#[other"),
+            "not_one_function",
+            json!({"found": "0"}),
+        ),
+        (
+            with("build.rs", "", "fn main() {}"),
+            "file_not_allowed",
+            json!({"file": "build.rs"}),
+        ),
+        (
+            with("src/large.rs", "", &" ".repeat(256 << 10)),
+            "files_too_large",
+            json!({"limit_kib": "256"}),
+        ),
+    ] {
+        let v: Value = post("check", &f).await.json().await.unwrap();
+        let p = &v["problems"][0];
+        assert_eq!(
+            (&p["code"], &p["source"], &p["severity"]),
+            (&json!(code), &json!("gateway"), &json!("error")),
+            "{v}"
+        );
+        if !values.is_null() {
+            assert_eq!(p["values"], values, "{v}");
+        }
+        assert!(
+            v["fingerprint"].as_str().unwrap().starts_with("sha256:"),
+            "{v}"
+        );
+        // a build says the same
+        let all = events(&s, "build", json!({"files": f})).await;
+        assert_eq!((&*all[0].0, &all[0].1), ("problem", p));
+        assert_eq!(all[1].1["reason"], "check");
+    }
+}
+
+/// With nothing to compare with there is still what it gave now.
+#[tokio::test]
+async fn a_replay_needs_no_old_output() {
+    let s = server();
+    let captures = json!([{"inputs": page(0.8), "params": {"factor": 0.5}}]);
+    let all = events(
+        &s,
+        "replay",
+        json!({"files": files(TEMPLATE), "captures": captures}),
+    )
+    .await;
+    let (_, p) = all.iter().find(|(k, _)| k == "page").unwrap();
+    assert_eq!(
+        (&p["equal"], &p["diff"], &p["error"]),
+        (&Value::Null, &json!([]), &Value::Null)
+    );
+    assert_eq!(
+        p["output"]["page"]["lines"][0]["words"][0]["readings"][0]["wc"],
+        0.4
+    );
+}
+
+#[tokio::test]
+async fn a_job_can_be_ended_by_its_name() {
+    let s = server();
+    let c = reqwest::Client::new();
+    let end = |job: &str| c.delete(format!("{}/job/{job}", s.url)).send();
+    assert_eq!(end("j1").await.unwrap().status(), 404);
+    // it would spin for ten seconds a page
+    let spin = json!({"inputs": page(0.8), "params": {"factor": 0.5, "seed": 1}, "output": {}});
+    let body = json!({"files": files(TRIES), "captures": vec![spin; 20]});
+    let asked = events(&s, "replay", body);
+    let ending = async {
+        while end("other").await.unwrap().status() != 404
+            || end("j1").await.unwrap().status() != 204
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let (all, ()) = tokio::join!(asked, ending);
+    let (kind, r) = all.last().unwrap();
+    assert_eq!(
+        (&**kind, &r["ok"], &r["reason"]),
+        ("result", &json!(false), &json!("cancelled"))
+    );
+    // and the next one has its turn at once, with nothing left behind
+    assert_eq!(build(&s, &files(TEMPLATE)).await.1["ok"], true);
+    let left = std::fs::read_dir(s.work.path().join("work")).unwrap();
+    let jobs = left.filter(|e| {
+        e.as_ref()
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("job-")
+    });
+    assert_eq!(jobs.count(), 0);
 }
