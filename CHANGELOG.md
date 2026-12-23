@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Two recipes on one `--out`: a page that the first was killed on, and that a recipe with a single output then finished, counted as done for the first, though its other files were old or missing. It is now run again. A page that an older version finished in this way still counts as done: run it with `--force`.
+
 ## 0.13.0
 
 A host can see the page as it was after each step. Off by default; without it nothing changes, and with it no result does.

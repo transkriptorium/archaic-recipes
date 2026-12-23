@@ -23,8 +23,8 @@ type Files = BTreeMap<String, Vec<String>>;
 /// page's list proves that a run made it. So whoever finds it later may replace exactly these files.
 struct Record {
     run: String,
-    /// The file that marks the page as done for the recipe of that run. None if it was there already when the record was stored: then its presence proves
-    /// nothing, and the page is done only when the record is gone.
+    /// The file that marks the page as done for the recipe of that run. None if it was there already when the record was stored, or if the record passes on
+    /// files of another recipe, which may have the same marker: then its presence proves nothing, and the page is done only when the record is gone.
     marker: Option<String>,
     files: Files,
     /// Names that another recipe writes and this one does not. They are passed on, so that recipe still knows its files; this one never acts on them.
@@ -107,6 +107,8 @@ pub struct Writer {
     pages: Mutex<HashMap<String, Page>>,
     /// The `.jsonl` files that were in `--out` at the start.
     lists: std::sync::OnceLock<BTreeSet<String>>,
+    /// The records that were in `--out` at the start.
+    open: std::sync::OnceLock<HashSet<String>>,
     /// Unfinished pages of earlier runs that this one took over.
     pub taken_over: AtomicUsize,
 }
@@ -193,6 +195,7 @@ impl Writer {
             inputs: Default::default(),
             pages: Mutex::default(),
             lists: Default::default(),
+            open: Default::default(),
             taken_over: AtomicUsize::new(0),
         }
     }
@@ -239,10 +242,12 @@ impl Writer {
             .collect()
     }
 
-    /// Whether a page needs a record. One that writes a single file, its marker, does not: either the file is there or it is not.
-    fn keeps_records(&self) -> bool {
+    /// Whether a page needs a record. One that writes a single file, its marker, does not: either the file is there or it is not. Unless another recipe left
+    /// the page unfinished: its record takes the marker for its own, so it has to be replaced by one that does not.
+    fn needs_record(&self, pid: &str) -> bool {
         let files = self.outputs.iter().filter(|o| o.name != "source").count();
-        self.has_files() || self.marker().is_none() || files > 1
+        let left = self.open.get().is_some_and(|o| Self::is_open(o, pid));
+        self.has_files() || self.marker().is_none() || files > 1 || left
     }
 
     /// The pages that are done by their files: the marker is there, and the list of every `files` output. A recipe with other outputs may have taken a list away
@@ -293,9 +298,9 @@ impl Writer {
             .collect();
         for pid in doubtful {
             let finished = match self.record(&pid).await.map_err(|e| e.to_string())? {
-                // the marker was not there when this was stored, and it is written last
+                // the marker was not there when this was stored, and it is written last: all the files are whole, also those that this recipe does not have
                 Some(r) if r.marker.as_ref().is_some_and(|m| self.marks(&pid, m)) => {
-                    self.close(&pid, r.others)
+                    store::delete(&self.out, &record_name(&pid))
                         .await
                         .map_err(|e| e.to_string())?;
                     true
@@ -308,6 +313,7 @@ impl Writer {
                 done.remove(&pid);
             }
         }
+        let _ = self.open.set(open.clone());
         Ok(open)
     }
 
@@ -485,7 +491,9 @@ impl Writer {
         let own_marker = own.iter().rev().find(|n| self.marks(pid, n));
         let record = Record {
             run: self.run.clone(),
-            marker: own_marker.filter(|m| !there.contains(*m)).cloned(),
+            marker: own_marker
+                .filter(|m| others.is_empty() && !there.contains(*m))
+                .cloned(),
             files,
             others,
         };
@@ -615,7 +623,7 @@ impl Writer {
                 return Ok(());
             }
             let mut names: Vec<_> = files.keys().cloned().collect();
-            if self.keeps_records() {
+            if self.needs_record(pid) {
                 let record = Record {
                     run: self.run.clone(),
                     // it is there, and may be another recipe's too
@@ -675,7 +683,7 @@ impl Writer {
 
     async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> IoResult<()> {
         let mut bodies = self.bodies(pid, outputs)?;
-        if self.keeps_records() && !self.pages.lock().unwrap().contains_key(pid) {
+        if self.needs_record(pid) && !self.pages.lock().unwrap().contains_key(pid) {
             let plan = bodies
                 .iter()
                 .map(|(n, b)| (n.clone(), Some(fingerprint(b))));
@@ -686,7 +694,7 @@ impl Writer {
         for (n, b) in bodies {
             self.put(pid, &n, b, advice).await?;
         }
-        if self.keeps_records() {
+        if self.needs_record(pid) {
             // the page is done with the next write, so this is the last moment to see that another run has it
             if !self.is_mine(pid).await? {
                 return Err(Error::other(

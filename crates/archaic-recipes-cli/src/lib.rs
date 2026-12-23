@@ -2642,6 +2642,60 @@ mod tests {
         }
     }
 
+    /// A run is killed at any step of a page; then a recipe with one output, the marker of both, finishes the page or is killed too. The page is not done
+    /// for the first recipe, which runs it again and leaves it whole.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_another_recipe_finished_is_not_done_for_the_killed_one() {
+        let (a, b, c) = (tiles::png(40, 20), tiles::png(20, 30), tiles::png(30, 10));
+        let (both, one) = (tiles_recipe(&format!("{SIZE}, {NOTE}")), tiles_recipe(NOTE));
+        // both files, of one image: of the first run's if it had only its record left to remove
+        let mut wanted = vec![];
+        for image in [&a, &b] {
+            let out = mem();
+            assert!(tiles_run(&both, image, &out, false).await.unwrap().0);
+            wanted.push(state(&out).await);
+        }
+        let mut points = 0;
+        for (old, forced) in [(false, false), (true, false), (true, true)] {
+            for first in 0.. {
+                let mut second = 0;
+                let whole = loop {
+                    let out = mem();
+                    if old {
+                        assert!(tiles_run(&both, &c, &out, false).await.unwrap().0);
+                    }
+                    store::kill::after(&out, Some(first));
+                    let whole = tiles_run(&both, &a, &out, old).await.is_ok();
+                    let mut left = state(&out).await;
+                    let open = left.remove(".archaic-open/p1.open").is_some();
+                    // `--force` may give a page that was whole one file of another image, killed run or not
+                    let checked = open && !(forced && left == wanted[0]);
+                    store::kill::after(&out, Some(second));
+                    let other = tiles_run(&one, &b, &out, forced).await.is_ok();
+                    store::kill::after(&out, None);
+                    if checked {
+                        let at = format!(
+                            "old {old}, --force {forced}, killed after {first} and {second}"
+                        );
+                        let (ok, s) = tiles_run(&both, &b, &out, false).await.unwrap();
+                        assert!(ok, "{at}: {s}");
+                        let got = state(&out).await;
+                        assert!(wanted.contains(&got), "{at}: {s} {:?}", got.keys());
+                        points += 1;
+                    }
+                    if other {
+                        break whole;
+                    }
+                    second += 1;
+                };
+                if whole {
+                    break;
+                }
+            }
+        }
+        assert!(points > 10, "{points}");
+    }
+
     /// A shard with these pages, each as (issue, page, image).
     fn shard(rows: &[(&str, i64, Vec<u8>)]) -> PathBuf {
         use parquet::data_type::{ByteArrayType, Int64Type};
@@ -2803,6 +2857,7 @@ mod tests {
             SIZE.to_string(),
             format!("{SIZE}, {NOTE}, {LINES}"),
             LINES.replace("name: lines", "name: cuts"),
+            NOTE.to_string(),
         ];
         let (mut done, mut killed, mut corrected) = (0, 0, 0);
         for session in 0..sessions {
@@ -2827,7 +2882,7 @@ mod tests {
             }
             let mut log = vec![];
             for _ in 0..8 {
-                let (r, i, force) = (random(5) as usize, random(4) as usize, random(3) == 0);
+                let (r, i, force) = (random(6) as usize, random(4) as usize, random(3) == 0);
                 let kill = (random(4) > 0).then(|| random(24) as usize);
                 log.push(format!(
                     "{} on {:?}, force {force}, kill {kill:?}",
