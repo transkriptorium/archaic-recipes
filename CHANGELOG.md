@@ -5,10 +5,13 @@
 ### Breaking
 
 - `GlueFn::inputs` is a list of `Input { name, kind, optional }` and no longer of pairs.
+- `glue serve` fetches no images any more, and has no `--images-from` and `--image-max-mib` (`GLUE_IMAGES_FROM`, `GLUE_IMAGE_MAX_MIB`): the image comes with the call. So no function needs a way out of its network, and with `--closed` none starts with one.
+- `Request` of a contract has the new variant `Multipart`.
 
 ### archaic-recipes-core, archaic-recipes-run
 
 - A set can say which inputs of a transform a recipe may leave unwired (`TransformSet::optional`, `Catalogue::optional`). A step that also works without the page's image then fits a recipe that starts from a document; one that needs the image is refused by `check`, as before.
+- A contract service can take an image and JSON in one request: `request: multipart` posts a form with the params first and a part for each input.
 
 ### archaic-glue
 
@@ -17,6 +20,8 @@
 ### archaic-glue-cli
 
 - The catalogue entry of a function says `closed`, without which archaic-deploy starts no such image, and has the schema of its params.
+- A kept input of a replay brings the page's images (`images`, base64), as the builder has no network. The builder refuses what is too large, and whoever comes while a job is on, before it reads the body. Its container needs 18944 MiB, 512 more than before.
+- `glue check` refuses a name that leaves no room for the version behind it in the name of its service (58 characters in all).
 - The lines of a build show no folder of the builder, neither the job's nor that of the offered sources.
 
 ## 0.15.0

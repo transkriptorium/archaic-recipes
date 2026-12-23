@@ -23,6 +23,8 @@ use std::time::Duration;
 const SET_YAML: &str = "\
 segmenter: {path: /page, request: image, inputs: {image: image}, outputs: {lines: json}, headers: {X-Mode: fast}, timeout_secs: 30}
 scorer: {path: /score, request: json, inputs: {lines: json}, outputs: {score: json}}
+reader: {path: /page, request: multipart, inputs: {image: image, hint: json}, outputs: {lines: json}}
+looker: {path: /page, request: multipart, inputs: {image: image}, outputs: {lines: json}}
 ";
 
 /// A set that declares a line segmenter at /page and a scorer at /score, and one transform counting the lines it gets.
@@ -117,7 +119,10 @@ async fn serve(m: Arc<Mock>) -> ServiceMap {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-    ServiceMap::from_yaml(&format!("segmenter: {url}\nscorer: {url}\n")).unwrap()
+    ServiceMap::from_yaml(&format!(
+        "segmenter: {url}\nscorer: {url}\nreader: {url}\nlooker: {url}\n"
+    ))
+    .unwrap()
 }
 
 struct Quiet;
@@ -330,4 +335,41 @@ async fn a_4xx_is_not_retried_and_its_error_quotes_the_start_of_the_answer() {
         "{e}"
     );
     assert!(e.len() < 700, "{}", e.len());
+}
+
+/// An image and JSON in one request; and one image alone comes the same way, so that the service reads one form only.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_that_takes_a_form_gets_a_part_for_each_input() {
+    let m = Arc::new(Mock::default());
+    let recipe = "name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\n\
+         outputs: [{name: lines, type: json, wire: read.lines}]\nnodes:\n\
+         - {id: look, service: looker, params: {a: 1}, inputs: {image: input.image}, outputs: {lines: json}}\n\
+         - {id: read, service: reader, params: {a: 2}, inputs: {image: input.image, hint: look.lines}, outputs: {lines: json}}\n";
+    let (s, _) = run_one(m.clone(), "form", recipe).await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    let seen = m.seen.lock().unwrap();
+    let bodies: Vec<String> = seen
+        .iter()
+        .map(|(_, _, b)| String::from_utf8(b.clone()).unwrap())
+        .collect();
+    let part = |name: &str, data: &str| format!("form-data; name=\"{name}\"\r\n\r\n{data}\r\n--");
+    let has = |n: usize, all: &[String]| all.iter().all(|p| bodies[n].contains(p));
+    assert!(
+        has(0, &[part("params", r#"{"a":1}"#), part("image", "img")]),
+        "{}",
+        bodies[0]
+    );
+    let hint = r#"[{"id":1},{"id":2},{"id":3}]"#;
+    assert!(
+        has(
+            1,
+            &[
+                part("params", r#"{"a":2}"#),
+                part("image", "img"),
+                part("hint", hint)
+            ]
+        ),
+        "{}",
+        bodies[1]
+    );
 }

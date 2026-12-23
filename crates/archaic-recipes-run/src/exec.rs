@@ -216,7 +216,7 @@ impl Ctx<'_> {
                 _ => path.to_string(),
             },
             headers,
-            json: k.is_some_and(|k| k.request == archaic_recipes_core::Request::Json),
+            how: k.map(|k| k.request),
             // a service node reads its declared ports, a transform gets every port the contract declares
             outputs: match (&n.kind, k) {
                 (NodeKind::Transform { .. }, Some(k)) => k.outputs.clone(),

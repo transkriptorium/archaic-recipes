@@ -286,6 +286,34 @@ fn lines_are_shown_and_never_obeyed() {
     assert_eq!(clean(b"\xff\xfe"), "\u{fffd}\u{fffd}");
 }
 
+/// A function that builds and can't be placed would be found out only when it is published.
+#[test]
+fn a_name_leaves_room_for_the_version_behind_it() {
+    let t = root();
+    let with = |n: usize, version: &str| {
+        let name = "a".repeat(n);
+        let dir = changed(
+            t.path(),
+            "Cargo.toml",
+            "glue-probe-fn",
+            &format!("glue-{name}"),
+        );
+        for (f, from, to) in [
+            ("Cargo.toml", "0.1.0", version),
+            ("src/lib.rs", "probe_fn", &name),
+        ] {
+            let text = std::fs::read_to_string(dir.join(f)).unwrap();
+            std::fs::write(dir.join(f), text.replace(from, to)).unwrap();
+        }
+        check(&dir, None).map(drop).map_err(|e| e.message)
+    };
+    assert_eq!(with(47, "0.1.0"), Ok(()));
+    let e = with(48, "0.1.0").unwrap_err();
+    assert!(e.contains("it may have 47 characters"), "{e}");
+    let e = with(47, "0.10.0").unwrap_err();
+    assert!(e.contains("it may have 46 characters"), "{e}");
+}
+
 /// These say to the compiler what it is to make, where from, and what the linker gets. A function has no use for them.
 #[test]
 fn no_attribute_may_choose_what_is_compiled_or_linked() {

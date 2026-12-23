@@ -141,6 +141,13 @@ fn contract_problem(
                 "`request: json` takes no image, pool or tsdo input",
             ))
         }
+        Request::Multipart
+            if k.inputs
+                .values()
+                .any(|t| matches!(t, PortType::Pool | PortType::Tsdo)) =>
+        {
+            Some(("inputs", "`request: multipart` takes no pool or tsdo input"))
+        }
         _ => None,
     }
 }

@@ -5,12 +5,16 @@ use crate::compile::{Built, Compiler, Failure, Reason, Said, hex};
 use crate::problem::{Problem, Wrong};
 use crate::program::NoAnswer;
 use crate::receipt::{Facts, Key, Receipt, now};
+use archaic_glue::{GlueError, sent_with_the_call};
+use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path as Part, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use serde::Deserialize;
@@ -25,7 +29,9 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 
 /// All files of a function together, in bytes.
 const FILES_MAX: usize = 256 << 10;
-const BODY_MAX: usize = 32 << 20;
+/// The body of a build, and of a replay with its kept inputs and images: 20 pages of 5 MB. Only one is in memory at a time.
+const BODY_MAX: usize = 2 << 20;
+const REPLAY_MAX: usize = 160 << 20;
 const CAPTURES_MAX: usize = 20;
 const PROBLEMS_MAX: usize = 100;
 const DIFFS_MAX: usize = 50;
@@ -35,6 +41,7 @@ const SHOWN_MAX: usize = 2000;
 const KEPT: usize = 16;
 /// A gateway ends an answer in which nothing comes for a while.
 const ALIVE: Duration = Duration::from_secs(10);
+const READ_TIME: Duration = Duration::from_secs(60);
 
 /// The name whoever asks gives to a build or a replay, to end it by.
 const JOB: HeaderName = HeaderName::from_static("x-job");
@@ -92,7 +99,7 @@ impl Builder {
             .route("/job/{job}", delete(end))
             .route("/program/{fingerprint}", get(program))
             .route("/health", get(async || Json(json!({"ok": true}))))
-            .layer(DefaultBodyLimit::max(BODY_MAX))
+            .layer(DefaultBodyLimit::disable())
             .with_state(Arc::new(self))
     }
 
@@ -217,7 +224,11 @@ struct BuildAsked {
 }
 
 /// What can be said without compiling. It needs no turn, so a page can ask while somebody else builds.
-async fn checked(State(b): State<Arc<Builder>>, Json(asked): Json<BuildAsked>) -> Response {
+async fn checked(State(b): State<Arc<Builder>>, headers: HeaderMap, body: Body) -> Response {
+    let asked: BuildAsked = match asked(&headers, body, BODY_MAX).await {
+        Ok(a) => a,
+        Err(no) => return no,
+    };
     let done = tokio::task::spawn_blocking(move || b.look(&asked.files)).await;
     let done = done.map_err(|e| e.to_string()).and_then(|d| d);
     match done {
@@ -271,6 +282,36 @@ async fn end(State(b): State<Arc<Builder>>, Part(job): Part<String>) -> StatusCo
         }
         _ => StatusCode::NOT_FOUND,
     }
+}
+
+/// Reads what is asked. What is too large by its own word is refused unread, and so is, for a job, whoever comes while another is on.
+async fn asked<T: serde::de::DeserializeOwned>(
+    h: &HeaderMap,
+    body: Body,
+    most: usize,
+) -> Result<T, Response> {
+    let no = |status, e: String| (status, Json(json!({"error": e}))).into_response();
+    let large = || {
+        no(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("more than {} MiB", most >> 20),
+        )
+    };
+    let said = h
+        .get(header::CONTENT_LENGTH)
+        .and_then(|l| l.to_str().ok()?.parse().ok());
+    if said.is_some_and(|n: usize| n > most) {
+        return Err(large());
+    }
+    let read = tokio::time::timeout(READ_TIME, axum::body::to_bytes(body, most)).await;
+    let slow = |_| {
+        no(
+            StatusCode::REQUEST_TIMEOUT,
+            "it did not arrive in time".into(),
+        )
+    };
+    let body = read.map_err(slow)?.map_err(|_| large())?;
+    serde_json::from_slice(&body).map_err(|e| no(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))
 }
 
 type Events = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallible>>>>;
@@ -348,9 +389,10 @@ where
 async fn build(
     State(b): State<Arc<Builder>>,
     headers: HeaderMap,
-    Json(asked): Json<BuildAsked>,
+    body: Body,
 ) -> Result<Events, Response> {
     let turn = b.turn()?;
+    let asked: BuildAsked = asked(&headers, body, BODY_MAX).await?;
     Ok(answer(b.clone(), &headers, turn, |mut t| async move {
         let made = b.make(&asked.files, |s| t.say(s)).await;
         t.end(match made {
@@ -365,8 +407,43 @@ struct Capture {
     inputs: Value,
     #[serde(default)]
     params: Value,
+    /// The page's images by input, as base64: the builder can fetch none.
+    #[serde(default)]
+    images: BTreeMap<String, String>,
     /// What it gave before; without it there is nothing to compare with.
     output: Option<Value>,
+}
+
+impl Capture {
+    /// The inputs as the service has them from a form: a link for each image, and its bytes by that link.
+    #[allow(clippy::type_complexity)]
+    fn with_images(&self, built: &Built) -> Result<(Value, Vec<(String, Vec<u8>)>), GlueError> {
+        let no = |port: &str, message: &str| GlueError::Input {
+            field: format!("/{port}"),
+            message: message.into(),
+        };
+        let (mut inputs, mut out) = (self.inputs.clone(), vec![]);
+        for (port, text) in &self.images {
+            if built
+                .signature
+                .inputs
+                .get(port)
+                .is_none_or(|t| t != "image")
+            {
+                return Err(no(port, "there is no such image"));
+            }
+            let bytes = STANDARD
+                .decode(text)
+                .map_err(|_| no(port, "it is no base64"))?;
+            let link = sent_with_the_call(port);
+            let all = inputs
+                .as_object_mut()
+                .ok_or_else(|| no("", "the inputs are no object"))?;
+            all.insert(port.clone(), json!({"uri": link}));
+            out.push((link, bytes));
+        }
+        Ok((inputs, out))
+    }
 }
 
 #[derive(Deserialize)]
@@ -379,13 +456,14 @@ struct ReplayAsked {
 async fn replay(
     State(b): State<Arc<Builder>>,
     headers: HeaderMap,
-    Json(asked): Json<ReplayAsked>,
+    body: Body,
 ) -> Result<Events, Response> {
+    let turn = b.turn()?;
+    let asked: ReplayAsked = asked(&headers, body, REPLAY_MAX).await?;
     if asked.captures.len() > CAPTURES_MAX {
         let e = json!({"error": format!("more than {CAPTURES_MAX} captures")});
         return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(e)).into_response());
     }
-    let turn = b.turn()?;
     Ok(answer(b.clone(), &headers, turn, |mut t| async move {
         let built = match b.make(&asked.files, |s| t.say(s)).await {
             Ok(built) => built,
@@ -404,7 +482,11 @@ impl Builder {
     /// Runs a call again, and says what it gives now and where that is another thing than before.
     async fn again(&self, built: &Built, c: &Capture) -> Value {
         let failed = |e: Value| json!({"equal": null, "diff": [], "diff_cut": false, "output": null, "error": e});
-        match self.compiler.call(built, &c.inputs, &c.params).await {
+        let (inputs, images) = match c.with_images(built) {
+            Ok(all) => all,
+            Err(e) => return failed(json!(e)),
+        };
+        match self.compiler.call(built, &inputs, &c.params, &images).await {
             Ok((true, now)) => {
                 let mut diff = vec![];
                 if let Some(was) = &c.output {

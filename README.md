@@ -74,7 +74,7 @@ A host's transform set may also declare contract services: any HTTP service, nam
 ```yaml
 segmenter:                # a line segmenter at /page
   path: /page             # used when the node gives no `path`
-  request: image          # the one image input as the raw body; `json`: the inputs as one JSON object keyed by port
+  request: image          # the one image input as the raw body; `json`: the inputs as one JSON object keyed by port; `multipart`: a form with a part for each
   inputs: {image: image}
   outputs: {lines: json}  # the reply is a JSON object; each output is its field of that name
   headers: {X-Mode: fast} # optional, sent on every call (a node's own `headers` win)

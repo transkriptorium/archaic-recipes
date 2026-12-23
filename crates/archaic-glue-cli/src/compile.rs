@@ -617,9 +617,10 @@ impl Compiler {
         built: &Built,
         inputs: &Json,
         params: &Json,
+        images: &[(String, Vec<u8>)],
     ) -> Result<(bool, Json), NoAnswer> {
         let (inputs, params) = (inputs.to_string(), params.to_string());
-        let stdin = archaic_glue::pack(inputs.as_bytes(), params.as_bytes(), &[]);
+        let stdin = archaic_glue::pack(inputs.as_bytes(), params.as_bytes(), images);
         let program = self.program(&built.program, built.signature.memory_mib());
         program.ask("call", stdin).await
     }

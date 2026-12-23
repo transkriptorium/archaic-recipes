@@ -1166,3 +1166,72 @@ async fn a_job_can_be_ended_by_its_name() {
     });
     assert_eq!(jobs.count(), 0);
 }
+
+/// The builder has no network, so what is kept of a page brings the page's image.
+#[tokio::test]
+async fn a_replay_brings_the_images_it_needs() {
+    let s = server();
+    let lib = r#"use archaic_glue::GlueError;
+use archaic_ports::ImageRef;
+use serde_json::{Value, json};
+archaic_glue::params!();
+#[archaic_glue::function(name = "probe_fn")]
+pub fn run(image: ImageRef, _params: &Params) -> Result<Value, GlueError> {
+    Ok(json!([image.bytes().map_err(GlueError::failed)?.len(), image.uri]))
+}
+"#;
+    let mut f = files(lib);
+    let toml = f.get_mut("Cargo.toml").unwrap();
+    *toml = toml.replace("[lints", "serde_json.workspace = true\n\n[lints");
+    let with = |images: Value| json!({"inputs": {}, "params": {"factor": 1}, "images": images});
+    let captures = json!([
+        with(json!({"image": "AAAA"})),
+        with(json!({"other": "AAAA"})),
+        with(json!({"image": "?"})),
+        with(json!({}))
+    ]);
+    let (lines, r) = ask(&s, "replay", json!({"files": f, "captures": captures})).await;
+    let r = &r["results"];
+    assert_eq!(
+        r[0]["output"],
+        json!({"out": [3, "https://call.invalid/image"]}),
+        "{r} {lines:#?}"
+    );
+    for (n, field) in [(1, "/other"), (2, "/image"), (3, "/image")] {
+        assert_eq!(r[n]["error"]["field"], field, "{r}");
+    }
+}
+
+/// What is too large, and whoever comes while another job is on, is refused before the body is read.
+#[tokio::test]
+async fn a_large_request_is_refused_unread() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = server();
+    let at = s.url.strip_prefix("http://").unwrap().to_string();
+    let begun = async |path: &str, size: usize| {
+        let mut c = tokio::net::TcpStream::connect(&at).await.unwrap();
+        let head = format!(
+            "POST /{path} HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: {size}\r\n\r\n{{"
+        );
+        c.write_all(head.as_bytes()).await.unwrap();
+        let mut b = [0; 12];
+        let read = c.read_exact(&mut b);
+        let read = tokio::time::timeout(Duration::from_secs(5), read).await;
+        read.expect("it waits for the body").unwrap();
+        String::from_utf8_lossy(&b[9..]).to_string()
+    };
+    for (path, size) in [
+        ("check", 3 << 20),
+        ("build", 3 << 20),
+        ("replay", 161 << 20),
+    ] {
+        assert_eq!(begun(path, size).await, "413", "{path}");
+    }
+    // a build is on
+    let c = reqwest::Client::new();
+    let body = json!({"files": files(TEMPLATE)});
+    let on = c.post(format!("{}/build", s.url)).json(&body).send();
+    let on = on.await.unwrap();
+    assert_eq!(begun("replay", 100 << 20).await, "429");
+    drop(on);
+}

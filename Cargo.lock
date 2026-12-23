@@ -163,6 +163,7 @@ dependencies = [
  "hmac 0.12.1",
  "landlock",
  "libc",
+ "memchr",
  "proc-macro2",
  "reqwest",
  "rustix",
@@ -174,7 +175,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
- "url",
 ]
 
 [[package]]

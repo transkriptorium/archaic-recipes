@@ -1,0 +1,237 @@
+//! The body of a call that brings images: `multipart/form-data` as the engine writes it (`Request::Multipart`). The params first, then a part for each input, an
+//! image as its file and anything else as JSON. The function never fetches an image, so it has no use for a network.
+use crate::program::Signature;
+use archaic_glue::{GlueError, sent_with_the_call};
+use memchr::memmem;
+use serde_json::value::RawValue;
+use std::collections::BTreeMap;
+
+/// What a call has: inputs and params as JSON, and the images by their links.
+#[derive(Debug, PartialEq)]
+pub struct Call {
+    pub inputs: Vec<u8>,
+    pub params: Vec<u8>,
+    pub images: Vec<(String, Vec<u8>)>,
+}
+
+fn bad(field: &str, message: impl Into<String>) -> GlueError {
+    GlueError::Input {
+        field: format!("/{field}"),
+        message: message.into(),
+    }
+}
+
+/// `multipart/form-data; boundary=...`
+pub fn boundary(kind: &str) -> Option<&str> {
+    let (what, rest) = kind.split_once(';')?;
+    let same = what.trim().eq_ignore_ascii_case("multipart/form-data");
+    let mut words = rest.split(';').map(str::trim);
+    let b = words
+        .find_map(|w| w.strip_prefix("boundary="))?
+        .trim_matches('"');
+    (same && (1..=70).contains(&b.len())).then_some(b)
+}
+
+/// Name and content of each part. `None` for what is not written as it must be.
+fn parts<'a>(body: &'a [u8], boundary: &str) -> Option<Vec<(&'a str, &'a [u8])>> {
+    let mark = format!("\r\n--{boundary}");
+    // the first mark has no line before it
+    let mut rest = body.strip_prefix(&mark.as_bytes()[2..])?;
+    let mut out = vec![];
+    while let Some(part) = rest.strip_prefix(b"\r\n") {
+        let head = memmem::find(part, b"\r\n\r\n")?;
+        let (head, data) = (std::str::from_utf8(&part[..head]).ok()?, &part[head + 4..]);
+        let line = head.lines().find(|l| {
+            let l = l.get(..20).unwrap_or_default();
+            l.eq_ignore_ascii_case("content-disposition:")
+        })?;
+        let name = line
+            .split(';')
+            .find_map(|w| w.trim().strip_prefix("name=\""))?;
+        let end = memmem::find(data, mark.as_bytes())?;
+        out.push((name.strip_suffix('"')?, &data[..end]));
+        rest = &data[end + mark.len()..];
+    }
+    rest.starts_with(b"--").then_some(out)
+}
+
+/// Reads a form against what the function takes: a part it has no input for, or one that comes twice, is refused by its name.
+pub fn call(body: &[u8], boundary: &str, s: &Signature) -> Result<Call, GlueError> {
+    let all = parts(body, boundary).ok_or_else(|| bad("", "the form can't be read"))?;
+    let Some((("params", params), given)) = all.split_first().map(|(p, g)| (*p, g)) else {
+        return Err(bad("", "the first part must be `params`"));
+    };
+    let mut inputs: BTreeMap<&str, Box<RawValue>> = BTreeMap::new();
+    let mut images = vec![];
+    for (name, data) in given {
+        let kind = s.inputs.get(*name);
+        let kind = kind.ok_or_else(|| bad(name, "there is no such input"))?;
+        let json = if kind == "image" {
+            let link = sent_with_the_call(name);
+            let json = serde_json::json!({"uri": link}).to_string();
+            images.push((link, data.to_vec()));
+            RawValue::from_string(json)
+        } else {
+            serde_json::from_slice(data)
+        };
+        let json = json.map_err(|e| bad(name, e.to_string()))?;
+        if inputs.insert(name, json).is_some() {
+            return Err(bad(name, "it comes twice"));
+        }
+    }
+    let inputs = serde_json::to_vec(&inputs).map_err(GlueError::failed)?;
+    Ok(Call {
+        inputs,
+        params: params.to_vec(),
+        images,
+    })
+}
+
+/// A call as JSON can't bring an image, and a link in it leads nowhere.
+pub fn json(inputs: Vec<u8>, params: Vec<u8>, s: &Signature) -> Result<Call, GlueError> {
+    if s.takes_an_image() {
+        let all: BTreeMap<String, &RawValue> =
+            serde_json::from_slice(&inputs).map_err(|e| bad("", e.to_string()))?;
+        let given = all
+            .iter()
+            .filter(|(_, v)| v.get() != "null")
+            .map(|(p, _)| p);
+        if let Some(p) = given
+            .into_iter()
+            .find(|p| s.inputs.get(*p).is_some_and(|t| t == "image"))
+        {
+            return Err(bad(
+                p,
+                "an image comes with the call, as a part of multipart/form-data",
+            ));
+        }
+    }
+    Ok(Call {
+        inputs,
+        params,
+        images: vec![],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signature() -> Signature {
+        let port = |p: &str, t: &str| (p.to_string(), t.to_string());
+        Signature {
+            name: "f".into(),
+            version: "1.0.0".into(),
+            inputs: [port("image", "image"), port("page", "pool")].into(),
+            optional: Default::default(),
+            outputs: [port("out", "json")].into(),
+            params_schema: serde_json::json!({}),
+        }
+    }
+
+    fn form(all: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut out = vec![];
+        for (name, data) in all {
+            out.extend(
+                format!("--B\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n").bytes(),
+            );
+            out.extend(*data);
+            out.extend(b"\r\n");
+        }
+        out.extend(b"--B--\r\n");
+        out
+    }
+
+    fn read(all: &[(&str, &[u8])]) -> Result<Call, String> {
+        call(&form(all), "B", &signature()).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_form_is_the_inputs_with_a_link_for_each_image() {
+        // bytes that look like the end of a line, and nearly like a mark
+        let image = b"\xff\xd8\r\n\r\n--A\r\n--\x00".as_slice();
+        let all = read(&[
+            ("params", b"{\"a\": 1}"),
+            ("image", image),
+            ("page", b"{\"n\": 18446744073709551617}"),
+        ]);
+        let link = "https://call.invalid/image".to_string();
+        assert_eq!(all, Ok(Call {
+            // a number is handed on as it is written
+            inputs: br#"{"image":{"uri":"https://call.invalid/image"},"page":{"n": 18446744073709551617}}"#.to_vec(),
+            params: b"{\"a\": 1}".to_vec(),
+            images: vec![(link, image.to_vec())],
+        }));
+        // what is not there the function's own program asks for, if it needs it
+        assert_eq!(read(&[("params", b"{}")]).unwrap().inputs, b"{}");
+    }
+
+    #[test]
+    fn only_the_functions_own_inputs_come_and_each_once() {
+        let p: (&str, &[u8]) = ("params", b"{}");
+        for (all, why) in [
+            (vec![p, ("other", b"1")], "/other: there is no such input"),
+            (
+                vec![p, ("params", b"{}")],
+                "/params: there is no such input",
+            ),
+            (
+                vec![p, ("page", b"1"), ("page", b"2")],
+                "/page: it comes twice",
+            ),
+            (
+                vec![p, ("image", b"1"), ("image", b"2")],
+                "/image: it comes twice",
+            ),
+            (vec![("page", b"1"), p], "the first part must be `params`"),
+            (vec![], "the first part must be `params`"),
+            // JSON that would write a second input
+            (vec![p, ("page", b"1, \"image\": 2")], "/page: trailing"),
+            (vec![p, ("page", b"")], "/page: EOF"),
+            (vec![p, ("page", b"\xff")], "/page"),
+        ] {
+            let e = read(&all).unwrap_err();
+            assert!(e.contains(why), "{why}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_form_that_is_cut_or_damaged_is_refused() {
+        let good = form(&[("params", b"{}"), ("page", b"1")]);
+        for n in 0..good.len() - 4 {
+            assert!(call(&good[..n], "B", &signature()).is_err(), "{n}");
+        }
+        for bad in [
+            &b"--B\r\n\r\n\r\n--B--"[..],
+            b"--B\r\nX: name=\"params\"\r\n\r\n{}\r\n--B--",
+            b"--B\r\nContent-Disposition: form-data; name=params\r\n\r\n{}\r\n--B--",
+        ] {
+            assert!(call(bad, "B", &signature()).is_err());
+        }
+    }
+
+    #[test]
+    fn the_mark_is_named_in_the_kind_of_the_body() {
+        assert_eq!(boundary("multipart/form-data; boundary=abc"), Some("abc"));
+        assert_eq!(
+            boundary("Multipart/Form-Data; charset=x; boundary=\"a b\""),
+            Some("a b")
+        );
+        for no in [
+            "application/json",
+            "multipart/form-data",
+            "multipart/form-data; boundary=",
+            "text/plain; boundary=a",
+        ] {
+            assert_eq!(boundary(no), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn a_call_as_json_brings_no_image() {
+        let of = |v: &str| json(v.into(), vec![], &signature()).map_err(|e| e.to_string());
+        assert!(of(r#"{"page": 1}"#).is_ok() && of(r#"{"page": 1, "image": null}"#).is_ok());
+        let e = of(r#"{"page": 1, "image": {"uri": "https://x/y"}}"#).unwrap_err();
+        assert!(e.contains("/image: an image comes with the call"), "{e}");
+    }
+}

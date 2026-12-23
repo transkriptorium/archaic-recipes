@@ -5,7 +5,7 @@ use archaic_glue_cli::image::{BASE, Registry, catalogue};
 use archaic_glue_cli::publisher::{Publisher, router};
 use archaic_glue_cli::receipt::{Facts, Key, now};
 use archaic_glue_cli::rustc::{self, CALLED};
-use archaic_glue_cli::serve::{CALL_TIME, Images, Service};
+use archaic_glue_cli::serve::{CALL_TIME, Service};
 use archaic_glue_cli::{closed, listen, scaffold, walled};
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
@@ -74,12 +74,6 @@ enum Command {
         program: PathBuf,
         #[arg(default_value_t = 8000)]
         port: u16,
-        /// Where images may be fetched from, as https://store.example (repeatable).
-        #[arg(long, env = "GLUE_IMAGES_FROM", value_delimiter = ',')]
-        images_from: Vec<String>,
-        /// The largest image, in MiB.
-        #[arg(long, env = "GLUE_IMAGE_MAX_MIB", default_value_t = 64)]
-        image_max_mib: usize,
         /// Ends when the container it is in lacks one of its walls.
         #[arg(long)]
         closed: bool,
@@ -200,19 +194,13 @@ async fn run(c: Command) -> Result<(), String> {
         Command::Serve {
             program,
             port,
-            images_from,
-            image_max_mib,
             closed,
         } => {
             if closed {
                 closed::check()?;
-            }
-            let images = Images::new(&images_from, image_max_mib << 20)?;
-            let s = Service::new(&me()?, &program, images, CALL_TIME).await?;
-            // a function that takes images fetches them
-            if closed && !s.takes_an_image() {
                 closed::no_way_out()?;
             }
+            let s = Service::new(&me()?, &program, CALL_TIME).await?;
             listen(s.router(), port).await
         }
         Command::Builder {

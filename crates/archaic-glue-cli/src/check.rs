@@ -90,6 +90,8 @@ fn dependency(name: &str, v: &Value, offered: Option<&BTreeSet<String>>) -> Resu
     }
 }
 
+/// The longest name of a service in archaic-deploy.
+const SERVICE_MAX: usize = 58;
 const TOML: &str = "Cargo.toml";
 const LIB: &str = "src/lib.rs";
 const SCHEMA: &str = "params.schema.json";
@@ -154,6 +156,19 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
     if !good_version(version) {
         let e = format!("version `{version}` is not MAJOR.MINOR.PATCH, of its own");
         return Err(toml("version_wrong", &[("version", version)], e));
+    }
+    // the service of it is called `glue-read-it-0-1-0`, and the deployer puts `-0` behind that
+    let service = "glue-".len() + kebab.len() + 1 + version.len();
+    if service > SERVICE_MAX {
+        let most = kebab.len() - (service - SERVICE_MAX);
+        let e = format!(
+            "`{name}` is too long: with the version {version} it may have {most} characters"
+        );
+        return Err(toml(
+            "name_too_long",
+            &[("name", &name), ("most", &most.to_string())],
+            e,
+        ));
     }
     // an older one takes blocks for the linker that need no word `unsafe`
     if text("edition") != Some("2024") {
