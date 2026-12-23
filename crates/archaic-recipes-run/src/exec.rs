@@ -3,6 +3,7 @@ use crate::fanout::{Admitted, Fan, STOPPED, Trace};
 use crate::files::safe_name;
 use crate::pool::{AnyPool, LineId, RegionId, UnitNotes, window};
 use crate::service::{self, ServiceMap};
+use crate::steps::{StepEnd, StepSink, Steps};
 use crate::transform::{self, Ports, UnitId, UnitOut};
 use crate::usage::{Kind, Outcome, UsageEvent, UsageSink};
 use crate::value::Value;
@@ -123,6 +124,8 @@ pub struct RunOptions {
     pub budget: Arc<Budget>,
     /// A page with more items is refused.
     pub max_items: usize,
+    /// Hears of every step of every page, with the page as it was after it. `None`, the default, costs nothing. No result depends on it.
+    pub steps: Option<Arc<dyn StepSink>>,
 }
 
 impl Default for RunOptions {
@@ -131,6 +134,7 @@ impl Default for RunOptions {
             timeout: DEFAULT_TIMEOUT,
             budget: Budget::process(),
             max_items: 5000,
+            steps: None,
         }
     }
 }
@@ -150,6 +154,7 @@ struct Ctx<'a> {
     set: Arc<dyn transform::TransformSet>,
     contracts: BTreeMap<String, archaic_recipes_core::Contract>,
     fan: Option<Fan<'a>>,
+    steps: Option<Steps>,
 }
 
 impl Ctx<'_> {
@@ -333,9 +338,26 @@ struct UnitRun {
     tokens: Option<(u64, u64)>,
     err: Option<String>,
     finished: bool,
+    /// Its units, for a host that counts them.
+    total: usize,
+    /// When its page half way was last handed to `RunOptions::steps`.
+    shown: Instant,
 }
 
 impl UnitRun {
+    /// The pool with what is done so far; the other lines and regions are as the node read them.
+    fn so_far(&self) -> Result<Arc<dyn AnyPool>, String> {
+        let lines = self.lines.iter();
+        let lines = lines.map(|(l, (v, notes))| (l.clone(), v.clone(), notes.clone()));
+        self.root.with_units(lines.collect(), self.regions.clone())
+    }
+
+    fn inputs(&self) -> Ports {
+        let mut ins = (*self.extra).clone();
+        ins.insert("page".into(), Value::Pool(self.root.clone()));
+        ins
+    }
+
     /// `input` is the complete input pool, or the `each: line` node streamed from.
     fn new(
         n: &Node,
@@ -360,6 +382,8 @@ impl UnitRun {
             tokens: None,
             err: None,
             finished: false,
+            total: 0,
+            shown: Instant::now(),
         };
         let sel = n.select.as_deref();
         if n.each == Some(Each::Region) {
@@ -377,6 +401,7 @@ impl UnitRun {
                 .collect();
             ids.sort();
             run.todo = ids.into_iter().cloned().map(UnitId::Region).collect();
+            run.total = run.todo.len();
             return Ok(run);
         }
         let picked = match sel {
@@ -395,6 +420,7 @@ impl UnitRun {
                 run.done.insert(l.clone());
             }
         }
+        run.total = run.todo.len();
         Ok(run)
     }
 }
@@ -450,6 +476,8 @@ async fn run_page(
     // set once the page has failed: a unit that gets its permit after that does not run
     let failed = AtomicBool::new(false);
     let mut running: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
+    // what each running node read, for `steps` only
+    let mut read: BTreeMap<usize, Ports> = BTreeMap::new();
     loop {
         // Start what can start until nothing changes: a skipped node or a finished `each` node may ready others. None after a failure: what runs finishes,
         // nothing new starts.
@@ -467,17 +495,24 @@ async fn run_page(
                 if ready && n.inputs.values().any(|w| absent.contains(&w.from)) {
                     started[i] = true;
                     changed = true;
+                    let mut passed = Ports::new();
                     for port in n.outputs.keys() {
                         let out = format!("{}.{port}", n.id);
                         match n.inputs.get(port).and_then(|w| vals.get(&w.from)) {
                             Some(v) => {
                                 let v = v.clone();
+                                if cx.steps.is_some() {
+                                    passed.insert(port.clone(), v.clone());
+                                }
                                 vals.insert(out, v);
                             }
                             None => {
                                 absent.insert(out);
                             }
                         }
+                    }
+                    if let Some(s) = &cx.steps {
+                        s.say(page_id, i, StepEnd::Skipped, Ports::new(), passed);
                     }
                     continue;
                 }
@@ -533,6 +568,10 @@ async fn run_page(
                     .iter()
                     .map(|(p, w)| (p.clone(), vals[&w.from].clone()))
                     .collect();
+                // a one-to-many step's document is not held on to: its memory is counted, and goes back when the page is written
+                if cx.steps.is_some() && cx.fan.as_ref().is_none_or(|f| f.index != i) {
+                    read.insert(i, ins.clone());
+                }
                 let fan = cx.fan.as_ref().filter(|f| f.index == i);
                 let fanned = fan.and_then(|f| Some((f, admitted.take()?)));
                 let fanned = fanned.map(|(f, a)| {
@@ -650,6 +689,16 @@ async fn run_page(
                             Err(e) => Outcome::Failed(e.clone()),
                         };
                         ms.insert(n.id.clone(), record_units(cx, page_id, n, &u, outcome));
+                        if let Some(s) = &cx.steps {
+                            let (end, outs) = match &out {
+                                Ok(p) => {
+                                    let p = Value::Pool(p.clone());
+                                    (StepEnd::Done, Ports::from([("page".into(), p)]))
+                                }
+                                Err(e) => (StepEnd::Failed(e.clone()), Ports::new()),
+                            };
+                            s.say(page_id, i, end, u.inputs(), outs);
+                        }
                         match out {
                             Ok(p) => {
                                 vals.insert(format!("{}.page", n.id), Value::Pool(p));
@@ -667,6 +716,13 @@ async fn run_page(
         };
         match ev {
             Event::Node(i, (res, elapsed)) => {
+                if let Some(s) = &cx.steps {
+                    let (end, outs) = match &res {
+                        Ok(o) => (StepEnd::Done, o.clone()),
+                        Err(e) => (StepEnd::Failed(e.clone()), Ports::new()),
+                    };
+                    s.say(page_id, i, end, read.remove(&i).unwrap_or_default(), outs);
+                }
                 *ms.entry(nodes[i].id.clone()).or_insert(0) += elapsed;
                 match res {
                     Ok(outs) => {
@@ -710,6 +766,22 @@ async fn run_page(
                         _ => Err("a line unit answered for a region, or the reverse".to_string()),
                     }
                 });
+                if let Some(s) = cx.steps.as_ref().filter(|_| res.is_ok()) {
+                    s.count(page_id, i, u.total - u.todo.len() - u.running, u.total);
+                    if s.wants_part(u.shown) {
+                        u.shown = Instant::now();
+                        let done = |l: &LineId| u.done.contains(l);
+                        let open = match nodes[i].each {
+                            Some(Each::Region) => vec![],
+                            _ => u.root.order().iter().filter(|l| !done(l)).collect(),
+                        };
+                        let open = open.into_iter().map(ToString::to_string).collect();
+                        if let Ok(p) = u.so_far() {
+                            let outs = Ports::from([("page".into(), Value::Pool(p))]);
+                            s.say(page_id, i, StepEnd::Open(open), u.inputs(), outs);
+                        }
+                    }
+                }
                 if let Err(e) = res {
                     let e = format!("{}: {e}", nodes[i].id);
                     u.err.get_or_insert(e.clone());
@@ -724,6 +796,10 @@ async fn run_page(
     // an `each` node the page's failure stopped still gets its one usage line
     for (i, u) in units.iter().filter(|(_, u)| !u.finished) {
         let why = u.err.clone().unwrap_or_else(|| STOPPED.to_string());
+        if let Some(s) = &cx.steps {
+            let end = StepEnd::Failed(why.clone());
+            s.say(page_id, *i, end, u.inputs(), Ports::new());
+        }
         ms.insert(
             nodes[*i].id.clone(),
             record_units(cx, page_id, &nodes[*i], u, Outcome::Failed(why)),
@@ -824,8 +900,10 @@ pub async fn run_with(
         timeout,
         budget,
         max_items,
+        steps,
     } = options;
     let plan = &with_params(plan, &*set);
+    let steps = steps.and_then(|s| Steps::start(plan, set.clone(), s));
     let read: BTreeSet<&str> = plan
         .nodes
         .iter()
@@ -861,6 +939,7 @@ pub async fn run_with(
         services,
         chats: transform::chats(services, &plan.models, &client, timeout),
         contracts: set.services(),
+        steps,
         set,
         client,
         timeout,

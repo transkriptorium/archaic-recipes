@@ -92,7 +92,7 @@ On an `each: region` node, `select` names a region selection when the pool has o
 
 A run has no overall time limit, but each service call does: 600 s by default (`--timeout-secs`, or `timeout_secs` on a recipe node). A call that times out is retried like any transient failure, up to the node's `retries`.
 
-`--usage <file>` appends one JSON line per node call and one per service call a transform makes (timing, tokens, and for a service call the `url` that served it). A transform's chat calls, typed or raw, count toward its own line's tokens. `--stats <file>` appends one line per page per transform that reports counters: `{"page_id", "node", "stats"}`. Both files are appended to, never truncated.
+`--usage <file>` appends one JSON line per node call and one per service call a transform makes (timing, tokens, and for a service call the `url` that served it). A transform's chat calls, typed or raw, count toward its own line's tokens. `--stats <file>` appends one line per page per transform that reports counters: `{"page_id", "node", "stats"}`. Both files are appended to, never truncated. `--steps <dir>` writes the page as it was after each step to `<dir>/<page>/`, with a line for each step in `steps.jsonl`; it needs a transform set that can show every type of the recipe (`check --steps`), and changes no result.
 
 `run` writes each output a recipe declares by its type:
 
