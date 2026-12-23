@@ -35,7 +35,7 @@ pub fn run(page: Lines, params: &Params) -> Result<Lines, GlueError> {
 
 ### Ports
 
-The types are in `archaic-ports`: `Lines`, `Regions`, `PageRef`, `Table`, `ImageRef` and `Inline`, a `Vec` of them, or a `serde_json::Value`. An `Option` is an input that need not be there.
+The types are in `archaic-ports`: `Lines`, `Regions`, `PageRef`, `Table`, `ImageRef` and `Inline`, a `Vec` of them, or a `serde_json::Value`. An `Option` is an input that need not be there. A recipe may leave it unwired: a function with an `Option<ImageRef>` also fits a recipe that starts from a document and has no image. One with an `ImageRef` is refused there when the recipe is checked.
 
 An image is a link in JSON. Whoever calls the function has fetched it before, and `image.bytes()` gives the file; the function itself has no network. Only an input that is an `ImageRef` is fetched, not one inside another value. `Inline` holds at most 64 KiB, and the whole body of a call 1 MiB.
 
@@ -124,9 +124,13 @@ glue builder --vendor /opt/glue/vendor --work /work --key-file /run/key 8000
 
 | | |
 |---|---|
-| `POST /build` `{"files": {"Cargo.toml": "...", "params.schema.json": "...", "src/lib.rs": "..."}}` | events: `line` for each line of the compiler, then one `result` with `ok`, `error`, `fingerprint`, `signature` and `sha256` |
-| `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "params": {...}, "output": {...}}]}` | the same, and `result` has for each capture whether the output is equal and where it is not |
+| `POST /build` `{"files": {"Cargo.toml": "...", "params.schema.json": "...", "src/lib.rs": "..."}}` | events: `line` for each line of the compiler, `problem` for what is wrong with its place, then one `result` with `ok`, `fingerprint`, `signature` and `sha256`, or with `error` and a `reason` (`check`, `compile`, `timeout`, `refused`, `cancelled`, `builder`) |
+| `POST /check` with the same | at once, also while something is built: `fingerprint`, `name`, `version` and `problems` |
+| `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "params": {...}, "output": {...}}]}` | the same, and before `result` an event `page` for each capture: its `index`, the `output`, whether it is `equal` to the one it had and where not (`diff`), or the `error`. Without an old `output` there is only the new one |
+| `DELETE /job/{name}` | ends the build or replay that was asked for with this name in `X-Job` |
 | `GET /program/{fingerprint}` | the program, with a receipt in `X-Receipt` |
+
+A problem is of the compiler (`source: compiler`, with its `code` and its words) or of `glue check` (`source: gateway`, with a stable `code` and the `values` its sentence needs). Lines and columns count from 1, a column is a character. A `fix` is there only when the compiler is sure of it, and never for the head of the function, up to the line that opens its body.
 
 `glue vendor` does not offer a crate with a macro that could write unsafe code around what a function gives it, and names the macro.
 
@@ -155,7 +159,7 @@ A compiler can read whatever is in its image, so the builder's holds Debian, the
 | publisher | 512 MiB | 128 | 1 | nothing | the registry |
 | a function | what its label says: 2304 MiB, with an image 4736 | 256 | 1 | nothing | an internal one |
 
-The images have `--closed` in their entry point: started without one of these walls they name it and end, also under a deployer that knows nothing of them. The builder, and a function without images, end on a network that leads out. Outside of a container `glue serve` and `glue builder` run without `--closed`.
+The images have `--closed` in their entry point: started without one of these walls they name it and end, also under a deployer that knows nothing of them. The builder, and a function without images, end on a network that leads out. They look once, when they start: a network that is added to a running container is not noticed. The limits are read from cgroup v2, and a machine without it can't run them. Outside of a container `glue serve` and `glue builder` run without `--closed`.
 
 The machine itself is on its internal networks too. A function can open no connection at all, but the builder's own process could reach whatever listens on every address of the machine. A rule closes that, for the subnet `docker network inspect` shows:
 

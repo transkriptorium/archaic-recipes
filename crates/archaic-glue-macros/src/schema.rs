@@ -53,6 +53,30 @@ impl<'de> Visitor<'de> for Once {
     }
 }
 
+/// Words for people: a title, what it is for, and the same in Spanish under `x-es`, as every step declares its parameters.
+const WORDS: [&str; 3] = ["title", "description", "x-es"];
+
+fn words(m: &Map<String, Value>) -> Result<(), String> {
+    for (k, most) in [("title", 200), ("description", 2000)] {
+        match m.get(k) {
+            Some(Value::String(t)) if t.chars().count() > most => {
+                return Err(format!("`{k}` has more than {most} characters"));
+            }
+            None | Some(Value::String(_)) => {}
+            Some(_) => return Err(format!("`{k}` is not a text")),
+        }
+    }
+    match m.get("x-es") {
+        None => Ok(()),
+        Some(Value::Object(es)) => {
+            let named = |e| format!("`x-es`: {e}");
+            only(es, &WORDS[..2]).map_err(named)?;
+            words(es).map_err(named)
+        }
+        Some(_) => Err("`x-es` is not an object".into()),
+    }
+}
+
 fn only(m: &Map<String, Value>, known: &[&str]) -> Result<(), String> {
     match m.keys().find(|k| !known.contains(&k.as_str())) {
         Some(k) => Err(format!("`{k}` is not one of {}", known.join(", "))),
@@ -67,14 +91,16 @@ pub fn read(text: &str) -> Result<Vec<Param>, String> {
     let all = all.as_object().ok_or("it is not an object")?;
     let known = [
         "$schema",
-        "title",
-        "description",
+        WORDS[0],
+        WORDS[1],
+        WORDS[2],
         "type",
         "additionalProperties",
         "properties",
         "required",
     ];
     only(all, &known)?;
+    words(all)?;
     if all.get("type") != Some(&"object".into()) {
         return Err("it needs \"type\": \"object\"".into());
     }
@@ -118,8 +144,9 @@ fn param(name: &str, p: &Value, required: bool) -> Result<Param, String> {
         Some("boolean") => &[],
         _ => return Err("its `type` must be number, integer, string or boolean".into()),
     };
-    let known = [&["type", "title", "description", "default"], more].concat();
+    let known = [&["type", "default"], &WORDS[..], more].concat();
     only(p, &known)?;
+    words(p)?;
     let default = p.get("default");
     let kind = match ty {
         Some("number") => {
@@ -220,6 +247,46 @@ mod tests {
     fn one(p: Value) -> Result<Vec<Param>, String> {
         let s = json!({"type": "object", "additionalProperties": false, "properties": {"a": p}});
         read(&s.to_string())
+    }
+
+    #[test]
+    fn words_for_people_are_texts_in_two_languages() {
+        let es = json!({"title": "Límite", "description": "Lo que no llega se quita."});
+        let p = json!({"type": "number", "title": "Limit", "description": "What is below is taken away.", "x-es": es});
+        assert_eq!(
+            one(p.clone()).unwrap()[0].doc,
+            "What is below is taken away."
+        );
+        let whole =
+            json!({"type": "object", "additionalProperties": false, "title": "t", "x-es": es});
+        assert_eq!(read(&whole.to_string()), Ok(vec![]));
+        for (key, bad, why) in [
+            ("title", json!(1), "`title` is not a text"),
+            ("title", json!("x".repeat(201)), "`title` has more than 200"),
+            (
+                "description",
+                json!("é".repeat(2001)),
+                "`description` has more than 2000",
+            ),
+            ("x-es", json!("t"), "`x-es` is not an object"),
+            (
+                "x-es",
+                json!({"title": ["t"]}),
+                "`x-es`: `title` is not a text",
+            ),
+            ("x-es", json!({"x-es": {}}), "`x-es`: `x-es` is not one of"),
+            (
+                "x-es",
+                json!({"default": 1}),
+                "`x-es`: `default` is not one of",
+            ),
+            ("x-fr", json!({}), "`x-fr` is not one of"),
+        ] {
+            let mut p = p.clone();
+            p[key] = bad;
+            let e = one(p).unwrap_err();
+            assert!(e.contains(why), "{key}: {e}");
+        }
     }
 
     #[test]

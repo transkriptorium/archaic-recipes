@@ -8,6 +8,7 @@ pub mod compile;
 pub mod image;
 pub mod init;
 pub mod loaded;
+pub mod problem;
 pub mod program;
 pub mod publisher;
 pub mod receipt;

@@ -64,6 +64,10 @@ fn registry() -> Registry {
     Registry::new(&all).unwrap()
 }
 
+fn ports(f: &GlueFn) -> Vec<(&'static str, &'static str)> {
+    f.inputs.iter().map(|i| (i.name, i.kind)).collect()
+}
+
 fn find(name: &str, version: &str) -> Option<&'static GlueFn> {
     registry().find(name, version)
 }
@@ -88,8 +92,8 @@ fn expands_to_a_registered_entry() {
         ("scale", VERSION, "archaic-glue")
     );
     assert_eq!(
-        (f.inputs, f.output),
-        (&[("page", "pool")][..], ("page", "pool"))
+        (ports(f), f.output),
+        (vec![("page", "pool")], ("page", "pool"))
     );
     assert!(std::ptr::eq(
         f,
@@ -97,7 +101,7 @@ fn expands_to_a_registered_entry() {
     ));
     assert!(find("scale", "9.9.9").is_none());
     let e = find("echo_all", VERSION).unwrap();
-    assert_eq!(e.inputs, [("tables", "json"), ("extra", "json")]);
+    assert_eq!(ports(e), [("tables", "json"), ("extra", "json")]);
     assert_eq!(e.output, ("out", "json"));
 }
 
@@ -207,7 +211,7 @@ fn a_whole_number_may_be_written_as_a_float() {
 #[test]
 fn an_optional_input_may_be_missing() {
     let f = find("looks", VERSION).unwrap();
-    assert_eq!(f.inputs, [("image", "image")]);
+    assert_eq!(ports(f), [("image", "image")]);
     let uri = "https://store.example/a.jpg";
     for (ins, out) in [
         (json!({}), json!(null)),
@@ -341,7 +345,7 @@ fn a_function_that_fails_or_panics_gives_an_error() {
 }
 
 #[test]
-fn openapi_keeps_param_bounds() {
+fn openapi_keeps_what_the_params_say() {
     let v = (find("scale", VERSION).unwrap().openapi)();
     assert_eq!(v["openapi"], "3.1.0");
     for p in ["/run", "/health", "/openapi.json"] {
@@ -353,6 +357,7 @@ fn openapi_keeps_param_bounds() {
     let props = &p["content"]["application/json"]["schema"]["properties"];
     assert_eq!(props["factor"]["maximum"], 1);
     assert_eq!(props["seed"]["minimum"], 0);
+    assert_eq!(props["seed"]["x-es"]["title"], "Semilla");
     let error = "/components/schemas/GlueError";
     let schema = &run["responses"]["422"]["content"]["application/json"]["schema"];
     assert_eq!(schema["$ref"], format!("#{error}"));
@@ -365,4 +370,14 @@ fn openapi_keeps_param_bounds() {
         let at = r.split('"').next().unwrap();
         assert!(v.pointer(at).is_some(), "{at}");
     }
+}
+
+/// Whoever checks a recipe must know which inputs it may leave out.
+#[test]
+fn an_option_is_an_input_that_need_not_be_there() {
+    let looks = find("looks", VERSION).unwrap();
+    assert!(looks.inputs[0].optional);
+    assert_eq!(looks.signature()["optional"], json!(["image"]));
+    let scale = find("scale", VERSION).unwrap();
+    assert!(!scale.inputs[0].optional && scale.signature().get("optional").is_none());
 }

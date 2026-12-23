@@ -46,6 +46,10 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
         if !many.is_empty() {
             c.many.insert(n.clone(), many);
         }
+        let optional = set.optional(n);
+        if !optional.is_empty() {
+            c.optional.insert(n.clone(), optional);
+        }
         if let Some(schema) = set.options(n) {
             c.options.insert(n.clone(), schema);
         }

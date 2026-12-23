@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.14.0.
+Status: v0.15.0.
 
 ## Install
 

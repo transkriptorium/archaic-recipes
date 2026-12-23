@@ -2,9 +2,10 @@
 //! fetched before, and so does the program it makes.
 use crate::audit::Finding;
 use crate::check::check;
+use crate::problem::{Problem, Reader, head_of};
 use crate::program::{NoAnswer, Program, Signature};
 use crate::rustc::{CALLED, Places};
-use crate::walled::{Job, run};
+use crate::walled::{Job, Stop, run};
 use crate::walls::{LIBRARIES, Walls};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -22,10 +23,64 @@ const JOBS: u64 = 4;
 /// the function's code, and it fails or hangs when it gets no thread. The exact limit is the container's.
 const PROCESSES: u64 = 4096;
 const BUILD_FILE: u64 = 256 << 20;
-const BUILD_OUTPUT: usize = 1 << 20;
+/// The compiler says everything twice, for people and for programs.
+const BUILD_OUTPUT: usize = 4 << 20;
 /// The largest program that is kept.
 const BINARY_MAX: u64 = 64 << 20;
 const CALL_TIME: Duration = Duration::from_secs(10);
+
+/// Why nothing came of a build, for whoever says it in another language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// A rule of `check` is broken.
+    Check,
+    Compile,
+    Timeout,
+    /// It compiles and is not allowed: too large, or with something in it that is in none of its files.
+    Refused,
+    Cancelled,
+    /// Not because of the function.
+    Builder,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failure {
+    pub reason: Reason,
+    pub message: String,
+}
+
+impl Failure {
+    pub fn new(reason: Reason, message: impl Into<String>) -> Self {
+        let message = message.into();
+        match message.contains(FULL) {
+            true => Self {
+                reason: Reason::Builder,
+                message: NO_ROOM.into(),
+            },
+            false => Self { reason, message },
+        }
+    }
+}
+
+/// What has no reason of its own is the builder's.
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self::new(Reason::Builder, message)
+    }
+}
+
+impl From<Failure> for String {
+    fn from(f: Failure) -> Self {
+        f.message
+    }
+}
+
+/// What a build says while it goes on.
+pub enum Said {
+    Line(String),
+    Problem(Box<Problem>),
+}
 
 /// The system's words for a full disk.
 pub const FULL: &str = "No space left on device";
@@ -389,10 +444,11 @@ impl Compiler {
         dir: &Path,
         job: &Path,
         offered: Option<&BTreeSet<String>>,
-        mut say: impl FnMut(String),
-    ) -> Result<Built, String> {
-        let c = &check(dir, offered)?;
-        let of = |e: std::io::Error| format!("build: {e}");
+        mut say: impl FnMut(Said),
+    ) -> Result<Built, Failure> {
+        let c = check(dir, offered).map_err(|w| Failure::new(Reason::Check, w))?;
+        let c = &c;
+        let of = |e: std::io::Error| Failure::from(format!("build: {e}"));
         let job = &job.canonicalize().map_err(of)?;
         let fingerprint = archaic_glue::fingerprint(dir).map_err(of)?;
         for d in ["home", "tmp", "cargo"] {
@@ -416,6 +472,7 @@ impl Compiler {
         let args = [
             "rustc",
             "--release",
+            "--message-format=json",
             "--offline",
             "-p",
             "svc",
@@ -441,26 +498,55 @@ impl Compiler {
             .push(("RUSTC", self.glue.display().to_string()));
         let here = format!("{}/", ws.display());
         let mut full = false;
-        let ended = run(run_cargo, |l| {
+        let mut line = |l: &str| {
             full |= l.contains(FULL);
-            say(l.replace(&here, ""));
-        });
-        let ended = ended.await;
-        let (status, _) = ended.map_err(|e| e.to_string())?;
-        if !status.success() && full {
-            return Err(NO_ROOM.into());
+            say(Said::Line(l.replace(&here, "")));
+        };
+        let ended = run(run_cargo, |l| line(&l)).await;
+        let (status, out) = ended.map_err(|e| match e {
+            Stop::Timeout => Failure::new(Reason::Timeout, "it took too long to compile"),
+            Stop::TooMuchOutput => {
+                Failure::new(Reason::Compile, "the compiler says too much about it")
+            }
+            e => e.to_string().into(),
+        })?;
+        // cargo says one thing a line
+        let messages = out
+            .split(|b| *b == b'\n')
+            .filter_map(|l| serde_json::from_slice::<Json>(l).ok());
+        let messages: Vec<Json> = messages
+            .filter(|m| m["reason"] == "compiler-message")
+            .collect();
+        for m in &messages {
+            let text = m["message"]["rendered"].as_str().unwrap_or_default();
+            text.lines()
+                .for_each(|l| line(&crate::walled::clean(l.as_bytes())));
         }
+        let lib = std::fs::read_to_string(dir.join("src/lib.rs")).map_err(of)?;
+        let reader = Reader {
+            krate: &c.krate,
+            head: head_of(&lib),
+        };
+        let problems = messages
+            .iter()
+            .filter_map(|m| reader.problem(&m["message"]));
+        let mut problems: Vec<Problem> = problems.collect();
+        problems.sort_by_key(|p| p.severity != "error");
+        problems
+            .into_iter()
+            .for_each(|p| say(Said::Problem(Box::new(p))));
         if !status.success() {
-            return Err("it does not compile".into());
+            return Err(match full {
+                true => NO_ROOM.to_string().into(),
+                false => Failure::new(Reason::Compile, "it does not compile"),
+            });
         }
         let program = job.join("svc");
         let made = job.join("target/release/svc");
         let size = std::fs::symlink_metadata(&made).map_err(of)?;
         if !size.is_file() || size.len() > BINARY_MAX {
-            return Err(format!(
-                "the program is larger than {} MiB",
-                BINARY_MAX >> 20
-            ));
+            let e = format!("the program is larger than {} MiB", BINARY_MAX >> 20);
+            return Err(Failure::new(Reason::Refused, e));
         }
         // what the fingerprint does not cover must not be in it, however the source asked for it
         let ident = c.krate.replace('-', "_");
@@ -469,9 +555,7 @@ impl Compiler {
         dep_info(&target, &ident, &mut accounts).map_err(of)?;
         let [account] = &accounts[..] else {
             let n = accounts.len();
-            return Err(format!(
-                "build: {n} accounts of what the compiler read, not one"
-            ));
+            return Err(format!("build: {n} accounts of what the compiler read, not one").into());
         };
         let mut more = archaic_glue::brought_in(account, &ws, &ws.join(&c.krate)).map_err(of)?;
         let list = std::fs::read(&map).map_err(of)?;
@@ -480,7 +564,8 @@ impl Compiler {
         if !more.is_empty() {
             let more = more.join(", ").replace(&job.display().to_string(), "");
             let more = crate::walled::clean(more.as_bytes());
-            return Err(format!("it brings in what is in none of its files: {more}"));
+            let e = format!("it brings in what is in none of its files: {more}");
+            return Err(Failure::new(Reason::Refused, e));
         }
         // nor what the linker only names, for the system to load
         crate::loaded::nothing_else(&std::fs::read(&made).map_err(of)?)?;
@@ -488,7 +573,8 @@ impl Compiler {
         let sha256 = hex(Sha256::digest(std::fs::read(&program).map_err(of)?));
         let signature = self.program(&program, 512).signature().await?;
         if signature.name != c.name || signature.version != c.version {
-            return Err("its signature is not that of this function".into());
+            let e = "its signature is not that of this function";
+            return Err(Failure::new(Reason::Refused, e));
         }
         let lock = std::fs::read(self.vendor.join("Cargo.lock")).map_err(of)?;
         Ok(Built {

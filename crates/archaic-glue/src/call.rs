@@ -45,7 +45,7 @@ fn inputs(text: &[u8], f: &GlueFn) -> Result<Values, GlueError> {
     let Value::Object(all) = json::read(text).map_err(whole)? else {
         return Err(whole("the inputs are not an object".into()));
     };
-    if let Some(k) = all.keys().find(|k| f.inputs.iter().all(|(p, _)| p != k)) {
+    if let Some(k) = all.keys().find(|k| f.inputs.iter().all(|i| i.name != *k)) {
         return Err(error(format!("/{k}"), "there is no such input".into()));
     }
     Ok(Values { all, error })

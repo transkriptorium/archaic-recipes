@@ -199,7 +199,9 @@ fn check_names_what_breaks_the_rules() {
         ),
     ];
     for (file, from, to, why) in cases {
-        let e = check(&changed(t.path(), file, from, &to), None).unwrap_err();
+        let e = check(&changed(t.path(), file, from, &to), None)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains(why), "{to}: {e}");
     }
     let dir = changed(t.path(), toml, deps, deps).join("build.rs");
@@ -207,6 +209,7 @@ fn check_names_what_breaks_the_rules() {
     assert!(
         check(dir.parent().unwrap(), None)
             .unwrap_err()
+            .to_string()
             .contains("build.rs")
     );
 }
@@ -230,6 +233,7 @@ fn code_from_a_website_takes_only_what_is_offered() {
     assert!(
         with("regex.workspace = true")
             .unwrap_err()
+            .message
             .contains("`regex` is not offered here; there are archaic-glue, ")
     );
 }
@@ -241,6 +245,7 @@ fn facts() -> Facts {
             name: "reading_vote".into(),
             version: "0.1.0".into(),
             inputs: page(),
+            optional: Default::default(),
             outputs: page(),
             params_schema: serde_json::json!({}),
         },
@@ -262,6 +267,15 @@ fn what_is_generated_is_as_agreed() {
     assert_eq!(
         catalogue(&facts(), &image),
         include_str!("golden/catalogue.yaml")
+    );
+    // one that takes images has other walls, and may do without them
+    let mut f = facts();
+    f.signature.inputs.insert("image".into(), "image".into());
+    f.signature.optional.insert("image".into());
+    let entry = catalogue(&f, &image);
+    assert!(
+        entry.contains("closed: image_function\n") && entry.contains(r#""optional":["image"]"#),
+        "{entry}"
     );
 }
 
@@ -297,7 +311,7 @@ fn no_attribute_may_choose_what_is_compiled_or_linked() {
         ),
     ] {
         let e = with(what).unwrap_err();
-        assert!(e.contains(&format!("`{name}`")), "{what}: {e}");
+        assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
     }
     // the words themselves are ordinary ones
     with("/// `#[path]`\nfn path(link: &str) -> &str { let crate_name = \"#[link]\"; if link.is_empty() { crate_name } else { link } }").unwrap();

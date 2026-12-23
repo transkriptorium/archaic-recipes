@@ -1,6 +1,6 @@
 use archaic_glue_cli::builder::Builder;
 use archaic_glue_cli::check::check;
-use archaic_glue_cli::compile::{Compiler, vendor};
+use archaic_glue_cli::compile::{Compiler, Said, vendor};
 use archaic_glue_cli::image::{BASE, Registry, catalogue};
 use archaic_glue_cli::publisher::{Publisher, router};
 use archaic_glue_cli::receipt::{Facts, Key, now};
@@ -21,16 +21,17 @@ struct Cli {
 #[derive(Args)]
 struct Push {
     /// Where the images go, `<registry>/<path>`; each function has its repository `glue-<name>` under it.
-    #[arg(long)]
+    // asked for when one of these is given, and by `publisher` always; `required` would ask every `build` for it
+    #[arg(long, required = false)]
     registry: String,
     /// The image under every service, by digest.
     #[arg(long, default_value = BASE)]
     base: String,
     /// A file with `user:password`.
-    #[arg(long)]
+    #[arg(long, requires = "registry")]
     registry_auth_file: Option<PathBuf>,
     /// Speak http to the registry: for one on this machine.
-    #[arg(long)]
+    #[arg(long, requires = "registry")]
     plain_http: bool,
 }
 
@@ -151,7 +152,11 @@ async fn build(
     let compiler = Compiler::new(&me()?, sources.path()).await?;
     let job = tempfile::tempdir().map_err(|e| e.to_string())?;
     let built = compiler
-        .build(dir, job.path(), None, |l| eprintln!("{l}"))
+        .build(dir, job.path(), None, |s| {
+            if let Said::Line(l) = s {
+                eprintln!("{l}");
+            }
+        })
         .await?;
     println!("{}@{} {}", c.name, c.version, built.fingerprint);
     let Some(push) = push else {
@@ -259,5 +264,30 @@ fn main() {
     if let Err(e) = done {
         eprintln!("glue: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_pushes_only_when_it_is_told_where() {
+        let push = |more: &[&str]| {
+            let all = ["glue", "build", "glue/x"].iter().chain(more);
+            match Cli::try_parse_from(all).map(|c| c.command) {
+                Ok(Command::Build { push, .. }) => Ok(push.map(|p| p.registry)),
+                Ok(_) => unreachable!(),
+                Err(e) => Err(e.to_string()),
+            }
+        };
+        assert_eq!(push(&[]), Ok(None));
+        let to = "registry.example/archaic";
+        assert_eq!(push(&["--registry", to]), Ok(Some(to.into())));
+        for alone in [&["--plain-http"][..], &["--catalogue", "c.yaml"]] {
+            assert!(push(alone).unwrap_err().contains("--registry"), "{alone:?}");
+        }
+        let publisher = Cli::try_parse_from(["glue", "publisher", "--key-file", "k"]);
+        assert!(publisher.err().unwrap().to_string().contains("registry"));
     }
 }
