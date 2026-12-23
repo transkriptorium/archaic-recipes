@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Glue functions: a step of a recipe written as one plain Rust function. New crates; the engine does not depend on them yet.
+
+- `archaic-ports`: the types such a function takes and gives (`Lines`, `Regions`, `PageRef`, `Table`, `AltoRef`, `ImageRef`, `Inline`). Images and documents travel as https links, never as bytes.
+
 ## 0.13.0
 
 A host can see the page as it was after each step. Off by default; without it nothing changes, and with it no result does.

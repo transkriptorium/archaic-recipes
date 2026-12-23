@@ -1,0 +1,13 @@
+[package]
+name = "archaic-ports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The types glue functions take and give"
+
+[dependencies]
+base64.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
