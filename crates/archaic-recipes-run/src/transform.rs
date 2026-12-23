@@ -216,7 +216,7 @@ pub fn chat(
     chats(services, models, client, timeout).remove("vllm")
 }
 
-/// One chat client per run and model key (`vllm` and every `models:` key): the services entry of that name (`VLLM_URL` first for `vllm`), sending its
+/// One chat client per run and model key (`vllm` and every `models:` key of a model server): the services entry of that name (`VLLM_URL` first for `vllm`), sending its
 /// `served_as`, else the declared model. A key without a server or without either name gets none. Must be called inside the runtime.
 pub fn chats(
     services: &ServiceMap,
@@ -224,7 +224,10 @@ pub fn chats(
     client: &reqwest::Client,
     timeout: Duration,
 ) -> BTreeMap<String, Arc<HttpChat>> {
-    let keys = models.keys().map(String::as_str).chain(["vllm"]);
+    let served =
+        |m: &archaic_recipes_core::ModelReq| m.service.as_deref().is_none_or(|s| s == "vllm");
+    let keys = models.iter().filter(|(_, m)| served(m));
+    let keys = keys.map(|(k, _)| k.as_str()).chain(["vllm"]);
     keys.filter_map(|k| {
         let p = match k {
             "vllm" => vllm_pool(services),

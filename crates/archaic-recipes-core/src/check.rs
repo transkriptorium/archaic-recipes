@@ -36,6 +36,12 @@ pub enum CheckError {
     DuplicateNode(String),
     /// A node naming a model (`model:`, else `vllm` for a model-calling transform) the recipe's `models:` lacks.
     UndeclaredModel(String),
+    /// A node naming a `models:` entry that is served by another service than the one the node calls.
+    ModelService {
+        node: String,
+        model: String,
+        why: &'static str,
+    },
     /// A recipe output of a type that only flows between nodes.
     NotAnOutput {
         output: String,
@@ -258,6 +264,23 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         );
         if model.is_some_and(|m| !r.models.contains_key(m)) {
             errs.push(CheckError::UndeclaredModel(n.id.clone()));
+        }
+        if let Some((key, m)) = model.and_then(|k| r.models.get_key_value(k)) {
+            let of = m.service.as_deref();
+            let why = match &n.kind {
+                NodeKind::Service { service, .. } if of != Some(service) => {
+                    Some("the entry's `service` is not the one this step calls")
+                }
+                NodeKind::Transform { .. } if of.is_some_and(|s| s != "vllm") => Some(
+                    "this step asks a model server, `vllm`, and the entry's `service` is another",
+                ),
+                _ => None,
+            };
+            errs.extend(why.map(|why| CheckError::ModelService {
+                node: n.id.clone(),
+                model: key.clone(),
+                why,
+            }));
         }
         // `layout` is no contract: a transform that calls it has its client from the engine, and names it for whoever reads the recipe
         for s in n

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A service step can name the model it works with (`model:`), as a model-calling transform does. The `models:` entry says for which `service` it is and, for the deployer, its `source` and `version`. Two models of one service are two servers, each under the entry's name in the services file. Recipes without it read, check, run and serialise as before.
+
+API changes: `ModelReq` has the fields `service`, `source` and `version`, `CheckError` the variant `ModelService`. A service step with `model:` was accepted and the model ignored until now; its entry needs `service:`.
+
 ## 0.13.0
 
 A host can see the page as it was after each step. Off by default; without it nothing changes, and with it no result does.

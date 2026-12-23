@@ -299,6 +299,9 @@ async fn sent_model(services: &str, declared: Option<&str>) -> String {
                 licence: None,
                 kind: None,
                 min_context: None,
+                service: None,
+                source: None,
+                version: None,
             };
             [("vllm".to_string(), r)].into()
         })
