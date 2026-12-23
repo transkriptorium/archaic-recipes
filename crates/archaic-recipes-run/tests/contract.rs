@@ -76,6 +76,15 @@ struct Mock {
     scored: Mutex<Vec<serde_json::Value>>,
 }
 
+/// Refuses what it gets, as a service that checks its params does.
+async fn refuse(State(m): State<Arc<Mock>>) -> (StatusCode, Vec<u8>) {
+    m.calls.fetch_add(1, SeqCst);
+    let mut body = br#"{"error": "params", "field": "/factor", "message": ""#.to_vec();
+    body.extend([b'x'; 5000]);
+    body.push(0xff);
+    (StatusCode::UNPROCESSABLE_ENTITY, body)
+}
+
 async fn page(State(m): State<Arc<Mock>>, h: HeaderMap, body: Bytes) -> (StatusCode, String) {
     if m.calls.fetch_add(1, SeqCst) < m.fail_first.load(SeqCst) {
         return (StatusCode::BAD_GATEWAY, String::new());
@@ -103,6 +112,7 @@ async fn serve(m: Arc<Mock>) -> ServiceMap {
     let app = Router::new()
         .route("/page", post(page))
         .route("/score", post(score))
+        .route("/refuse", post(refuse))
         .with_state(m);
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", l.local_addr().unwrap());
@@ -118,9 +128,10 @@ impl UsageSink for Quiet {
 async fn run_one(
     m: Arc<Mock>,
     name: &str,
+    recipe: &str,
 ) -> (archaic_recipes_run::RunSummary, std::path::PathBuf) {
     let svc = serve(m).await;
-    let plan = check(&Recipe::from_yaml(RECIPE).unwrap(), &catalogue(&Set)).unwrap();
+    let plan = check(&Recipe::from_yaml(recipe).unwrap(), &catalogue(&Set)).unwrap();
     let dir = std::env::temp_dir().join(format!(
         "archaic-recipes-contract-{}-{name}",
         std::process::id()
@@ -186,7 +197,7 @@ fn check_refuses_a_wrong_input_type_and_an_unknown_service() {
 #[tokio::test]
 async fn a_run_calls_the_service_and_feeds_its_json_to_the_transform() {
     let m = Arc::new(Mock::default());
-    let (s, dir) = run_one(m.clone(), "run").await;
+    let (s, dir) = run_one(m.clone(), "run", RECIPE).await;
     assert_eq!(
         (s.pages_ok, s.pages_failed.len()),
         (1, 0),
@@ -292,7 +303,7 @@ async fn a_step_calls_the_server_of_its_model() {
 async fn a_5xx_is_retried() {
     let m = Arc::new(Mock::default());
     m.fail_first.store(1, SeqCst);
-    let (s, dir) = run_one(m.clone(), "retry").await;
+    let (s, dir) = run_one(m.clone(), "retry", RECIPE).await;
     assert_eq!(
         (s.pages_ok, s.pages_failed.len()),
         (1, 0),
@@ -304,4 +315,19 @@ async fn a_5xx_is_retried() {
         std::fs::read_to_string(dir.join("p1.count.n.txt")).unwrap(),
         "3"
     );
+}
+
+/// What the service says is the only thing that tells whoever runs the recipe what is wrong.
+#[tokio::test]
+async fn a_4xx_is_not_retried_and_its_error_quotes_the_start_of_the_answer() {
+    let m = Arc::new(Mock::default());
+    let recipe = RECIPE.replace("service: segmenter,", "service: segmenter, path: /refuse,");
+    let (s, _) = run_one(m.clone(), "refused", &recipe).await;
+    assert_eq!((s.pages_ok, m.calls.load(SeqCst)), (0, 1));
+    let e = &s.pages_failed[0].1;
+    assert!(
+        e.contains("service returned 422 Unprocessable Entity: {\"error\": \"params\", \"field\": \"/factor\""),
+        "{e}"
+    );
+    assert!(e.len() < 700, "{}", e.len());
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 ### archaic-recipes-cli
 
@@ -16,12 +16,17 @@
 
 API changes: `ModelReq` has the fields `service`, `source` and `version`, `CheckError` the variants `ModelService` and `ModelName`. A service step with `model:` was accepted and the model ignored until now; its entry needs `service:`.
 
+### archaic-recipes-run
+
+- An error of a service quotes the start of what it answered, up to 512 bytes: `service returned 422 Unprocessable Entity: {"error": ...`. The text is the service's own and can quote a page, so a host that shows errors to others must not pass it on.
+- Floats in JSON are read with every digit (serde_json's `float_roundtrip`): one of many digits could change in its last one. It holds for the whole program that links this crate.
+
 ### archaic-ports, archaic-glue and archaic-glue-cli
 
-Glue functions: a step of a recipe written as one plain Rust function. New crates; the engine does not depend on them yet.
+Glue functions: a step of a recipe written as one plain Rust function. New crates; the engine does not depend on them. `docs/glue.md` describes them.
 
 - `archaic-ports` has the types such a function takes and gives (`Lines`, `Regions`, `PageRef`, `Table`, `ImageRef`, `Inline`). An image travels as an https link; the host fetches it and hands the function its bytes. They can grow: each is made with `new`, and a function that changes the values it got gives back the fields it does not know.
-- `archaic-glue` has the attribute: `#[archaic_glue::function]` registers a function under its name and the version of its crate; a host lists its functions in a `Registry`, where the same name twice is an error. `params!` makes the type of its params from `params.schema.json`, which may declare numbers, whole numbers, texts, one of some texts, and yes or no; every call is held against it. An error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes and get the same, every digit and the order of keys included.
+- `archaic-glue` has the attribute: `#[archaic_glue::function]` registers a function under its name and the version of its crate; a host lists its functions in a `Registry`, where the same name twice is an error. (A build of main between #41 and #44 had `find`, `registry` and `check_registry` instead, and linked `linkme`: list the functions in `Registry::new`.) `params!` makes the type of its params from `params.schema.json`, which may declare numbers, whole numbers, texts, one of some texts, and yes or no; every call is held against it. An error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes and get the same, every digit and the order of keys included.
 - `archaic-glue-cli` is the program `glue`: `new`, `sync`, `check`, `vendor` and `build`, and three services. `serve` answers for one function: it starts the function's own program for each call, behind walls, with nothing but its input and its output, and fetches the images it needs from the places it was told. `builder` compiles and replays functions that people type on a website behind the same walls: no network, no files but its own, limits on time, memory, output and size. `publisher` takes only a program with the builder's receipt and pushes it as an image over the registry's API; no Docker is needed anywhere. Needs Linux 6.2 or newer, and does not start without it.
 
 ## 0.13.0

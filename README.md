@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.13.0.
+Status: v0.14.0.
 
 ## Install
 
@@ -33,6 +33,10 @@ R=/srv/models VLLM_MODEL=<model> SERVICES_DIR=services/models/pipeline/services 
 Ports and vLLM settings are environment variables listed at the top of `supervise.sh`.
 
 Request priorities: a transform that calls the model server may accept an optional integer node param `priority`, sent as `"priority": <n>` in its chat requests (lower is served first); run vLLM with `--scheduling-policy priority` for it to have an effect (vLLM rejects any value but 0 otherwise). Unset, nothing is sent, so any vLLM works.
+
+### Glue functions
+
+A step can be one plain Rust function in a crate of its own, called in the host's process or as a small service, with the same output. [docs/glue.md](docs/glue.md) says how to write, build and publish one.
 
 ## Quick start
 

@@ -201,6 +201,19 @@ pub(crate) fn multipart_body(params: &Json, ins: &BTreeMap<String, Value>) -> (V
     (body, boundary)
 }
 
+/// The start of what a service says about its error.
+async fn start_of(mut r: reqwest::Response) -> String {
+    const MOST: usize = 512;
+    let mut b = vec![];
+    while b.len() < MOST
+        && let Ok(Some(c)) = r.chunk().await
+    {
+        b.extend_from_slice(&c);
+    }
+    b.truncate(MOST);
+    String::from_utf8_lossy(&b).trim().into()
+}
+
 /// One attempt. `json` posts the inputs as one JSON object keyed by port (a contract service's `request: json`); otherwise one image input
 /// is the raw body and anything else goes as multipart. An error string covers transport errors, non-2xx and undecodable replies.
 /// `Err((message, retryable))`: transport errors and 5xx are retryable, the rest are not.
@@ -269,8 +282,10 @@ pub async fn call(
         ));
     }
     if !status.is_success() {
+        let said = start_of(resp).await;
+        let colon = if said.is_empty() { "" } else { ": " };
         return Err((
-            format!("service returned {status}"),
+            format!("service returned {status}{colon}{said}"),
             status.is_server_error(),
         ));
     }
