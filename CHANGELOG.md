@@ -12,6 +12,7 @@
 ### archaic-recipes-core
 
 - A service step can name the model it works with (`model:`), as a model-calling transform does. The `models:` entry says for which `service` it is and, for the deployer, its `source` and `version`. Two models of one service are two servers, each under the entry's name in the services file. Recipes without it read, check, run and serialise as before.
+- `check` refuses a `models:` entry that has the name of another service, as its server would be looked up as that service's. An empty `version` is refused when the recipe is read.
 
 API changes: `ModelReq` has the fields `service`, `source` and `version`, `CheckError` the variant `ModelService`. A service step with `model:` was accepted and the model ignored until now; its entry needs `service:`.
 

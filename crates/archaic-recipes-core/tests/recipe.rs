@@ -579,6 +579,61 @@ fn a_model_of_another_service_is_refused() {
     );
 }
 
+/// The entry's name is where its server is looked up: `pero` for a model of `lines` would call the PERO server.
+#[test]
+fn a_models_entry_may_not_have_the_name_of_another_service() {
+    let why = "the entry has the name of another service, and would be looked up as that one";
+    let mut both = cat();
+    both.services
+        .insert("pero".into(), both.services["layout"].clone());
+    let refused = |r: &Recipe| check(r, &both).unwrap_err();
+    assert_eq!(
+        refused(&with_model("  pero: {service: layout, model: x}\n", "pero")),
+        [CheckError::ModelService {
+            node: "lay".into(),
+            model: "pero".into(),
+            why
+        }]
+    );
+    // its own service's name is fine: one model, and one server for it
+    assert!(
+        check(
+            &with_model("  layout: {service: layout, model: x}\n", "layout"),
+            &cat()
+        )
+        .is_ok()
+    );
+    // and a model server's entry called like a service is as wrong
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: i, type: text}}]\n\
+         models:\n  pero: {{model: x}}\nnodes:\n{}",
+        MODEL_NODE.replace("name: one", "name: one, model: pero")
+    ))
+    .unwrap();
+    let mut c = model_cat();
+    c.services = both.services.clone();
+    assert_eq!(
+        check(&r, &c).unwrap_err(),
+        [CheckError::ModelService {
+            node: "a".into(),
+            model: "pero".into(),
+            why
+        }]
+    );
+}
+
+#[test]
+fn an_empty_version_is_refused() {
+    for v in ["\"\"", "\" \"", "\"@\""] {
+        let y = OK.replace(
+            "nodes:\n",
+            &format!("models:\n  m: {{service: layout, model: x, version: {v}}}\nnodes:\n"),
+        );
+        let e = Recipe::from_yaml(&y).unwrap_err().to_string();
+        assert!(e.contains("version"), "{v}: {e}");
+    }
+}
+
 #[test]
 fn a_transform_node_lists_the_services_it_uses() {
     let r = Recipe::from_yaml(

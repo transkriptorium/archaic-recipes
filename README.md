@@ -303,7 +303,7 @@ nodes:
   - {id: second, service: lines, model: new, inputs: {image: input.page}, outputs: {lines: json}}
 ```
 
-Each model is a server of its own, so the services file has `old` and `new`, not `lines`; a step never falls back to another model's server. `source` and `version` are for the deployer: the engine passes them on and reads neither. `requirements` lists such a service under `models` only.
+An entry may not have the name of another service. Each model is a server of its own, so the services file has `old` and `new`, not `lines`; a step never falls back to another model's server. `source` and `version` are for the deployer: the engine passes them on and reads neither. `requirements` lists such a service under `models` only.
 
 ### Raw chat calls
 
