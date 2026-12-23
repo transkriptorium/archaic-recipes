@@ -139,3 +139,18 @@ glue publisher --registry registry.example/archaic --registry-auth-file /run/aut
 ```
 
 `POST /publish` with the program as the body and its `X-Receipt` answers `{"image": "<repository>@sha256:...", "catalogue": "...", "fingerprint": "..."}`.
+
+Both have an image, built from this repository:
+
+```
+docker build -f images/glue/Dockerfile --target builder -t glue-builder .
+docker build -f images/glue/Dockerfile --target publisher -t glue-publisher .
+```
+
+A compiler can read whatever is in its image, so the builder's holds Debian, the toolchain, `glue` and the sources a function can use, and `images/tests/glue.sh` fails on any other file. What a function can use is in `images/glue/offered/Cargo.toml`. Start each with `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, a user of its own, `--memory-swap` the same as `--memory`, and
+
+| | memory | processes | processors | writes to | network |
+|---|---|---|---|---|---|
+| builder | 18432 MiB | 2048 | 4 | `/work` | an internal one, with no way out |
+| publisher | 512 MiB | 128 | 1 | nothing | the registry |
+| a function | what its label says: 2304 MiB, with an image 4736 | 256 | 1 | nothing | an internal one |

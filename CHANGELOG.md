@@ -6,6 +6,10 @@
 
 - `check` refuses a `models:` entry with the name of another service also when no step names the entry. Once per entry, as the new variant `CheckError::ModelName`; until now it was `ModelService`, once per step.
 
+### Images
+
+- `images/glue/Dockerfile` makes two images: `builder`, which compiles functions and has nothing in it that is not public, and `publisher`. `images/tests/glue.sh` runs both closed, from the source of a function to its image answering a call.
+
 ## 0.14.0
 
 ### archaic-recipes-cli
