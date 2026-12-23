@@ -493,6 +493,92 @@ fn a_node_model_must_be_declared_and_replaces_vllm() {
     );
 }
 
+/// A recipe with `models:` as given and one step, `lay`, that calls the service `layout` with this `model:`.
+fn with_model(models: &str, model: &str) -> Recipe {
+    let y = OK
+        .replace("nodes:\n", &format!("models:\n{models}nodes:\n"))
+        .replace(
+            "service: layout\n",
+            &format!("service: layout\n    model: {model}\n"),
+        );
+    Recipe::from_yaml(&y).unwrap()
+}
+
+#[test]
+fn a_service_step_names_its_model() {
+    let r = with_model(
+        "  blocks: {service: layout, source: mlflow, model: layout-det, version: 3}\n",
+        "blocks",
+    );
+    let plan = check(&r, &cat()).unwrap();
+    let m = &plan.models["blocks"];
+    assert_eq!(
+        (
+            m.service.as_deref(),
+            m.source.as_deref(),
+            m.version.as_deref()
+        ),
+        (Some("layout"), Some("mlflow"), Some("3"))
+    );
+    // an alias is a text, and a number is one too
+    for (written, read) in [("\"3\"", "3"), ("\"@inference\"", "@inference")] {
+        let r = with_model(
+            &format!("  blocks: {{service: layout, model: m, version: {written}}}\n"),
+            "blocks",
+        );
+        assert_eq!(r.models["blocks"].version.as_deref(), Some(read));
+    }
+    // it asks for the model, and that names the service: the service without one is not asked for beside it
+    assert!(r.service_requirements().is_empty());
+    let json = serde_json::to_value(r.model_requirements()).unwrap();
+    assert_eq!(
+        json["blocks"],
+        serde_json::json!({"model": "layout-det", "service": "layout", "source": "mlflow", "version": "3"})
+    );
+}
+
+#[test]
+fn a_model_of_another_service_is_refused() {
+    let wrong = |node: &str, model: &str, why| CheckError::ModelService {
+        node: node.into(),
+        model: model.into(),
+        why,
+    };
+    for models in ["  m: {service: pero, model: x}\n", "  m: {model: x}\n"] {
+        assert_eq!(
+            check(&with_model(models, "m"), &cat()).unwrap_err(),
+            [wrong(
+                "lay",
+                "m",
+                "the entry's `service` is not the one this step calls"
+            )],
+            "{models}"
+        );
+    }
+    assert_eq!(
+        check(
+            &with_model("  m: {service: layout, model: x}\n", "ghost"),
+            &cat()
+        )
+        .unwrap_err(),
+        [CheckError::UndeclaredModel("lay".into())]
+    );
+    // a step that asks a model server cannot ask a service of another kind
+    let r = Recipe::from_yaml(&format!(
+        "name: t\nversion: 1\nmeter: page\ninputs: [{{name: i, type: text}}]\n\
+         models:\n  vllm: {{service: lines, model: x}}\nnodes:\n{MODEL_NODE}"
+    ))
+    .unwrap();
+    assert_eq!(
+        check(&r, &model_cat()).unwrap_err(),
+        [wrong(
+            "a",
+            "vllm",
+            "this step asks a model server, `vllm`, and the entry's `service` is another"
+        )]
+    );
+}
+
 #[test]
 fn a_transform_node_lists_the_services_it_uses() {
     let r = Recipe::from_yaml(

@@ -2,15 +2,25 @@
 
 ## Unreleased
 
+### archaic-recipes-cli
+
 - Two recipes on one `--out`: a page that the first was killed on, and that a recipe with a single output then finished, counted as done for the first, though its other files were old or missing. It no longer counts as done, and is run again. If the second recipe's result differs from the first's, as is normal with two recipes, the page then does all its work and fails with "... is already there with other content", in every run, until you remove that file or use `--force`. Nothing is overwritten. Pages that an older version finished in this way still count as done. To find them, look **before the first run with this version**, for a recipe that writes `<page>.alto.xml` and, say, `<page>.regions.json`:
   - A page with an ALTO and no JSON is one of them: `for f in *.alto.xml; do [ -e "${f%.alto.xml}.regions.json" ] || echo "$f"; done` in the output folder.
   - A page with a record in `.archaic-open/` and an ALTO may be one, with a JSON of an older run. The next run removes these records, so note the names first. Such a JSON is much older than its ALTO: one run writes both within seconds.
   - Delete the ALTO of these pages, and their old JSON, and run the recipe again; `--force` would run every page again.
 
+### archaic-recipes-core
+
+- A service step can name the model it works with (`model:`), as a model-calling transform does. The `models:` entry says for which `service` it is and, for the deployer, its `source` and `version`. Two models of one service are two servers, each under the entry's name in the services file. Recipes without it read, check, run and serialise as before.
+
+API changes: `ModelReq` has the fields `service`, `source` and `version`, `CheckError` the variant `ModelService`. A service step with `model:` was accepted and the model ignored until now; its entry needs `service:`.
+
+### archaic-ports and archaic-glue
+
 Glue functions: a step of a recipe written as one plain Rust function. New crates; the engine does not depend on them yet.
 
-- `archaic-ports`: the types such a function takes and gives (`Lines`, `Regions`, `PageRef`, `Table`, `ImageRef`, `Inline`). An image travels as an https link; the host fetches it and hands the function its bytes. They can grow: each is made with `new`, and a function that changes the values it got gives back the fields it does not know.
-- `archaic-glue`: `#[archaic_glue::function]` registers a function under its name and the version of its crate; the same name twice in one program is an error (`find`, and `check_registry` for a host that starts). `params!` makes the type of its params from `params.schema.json`, which may declare numbers, whole numbers, texts, one of some texts, and yes or no; every call is held against it. An error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes and get the same, every digit and the order of keys included.
+- The types such a function takes and gives (`Lines`, `Regions`, `PageRef`, `Table`, `ImageRef`, `Inline`). An image travels as an https link; the host fetches it and hands the function its bytes. They can grow: each is made with `new`, and a function that changes the values it got gives back the fields it does not know.
+- `#[archaic_glue::function]` registers a function under its name and the version of its crate; the same name twice in one program is an error (`find`, and `check_registry` for a host that starts). `params!` makes the type of its params from `params.schema.json`, which may declare numbers, whole numbers, texts, one of some texts, and yes or no; every call is held against it. An error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes and get the same, every digit and the order of keys included.
 
 ## 0.13.0
 
