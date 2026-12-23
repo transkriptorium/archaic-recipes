@@ -341,7 +341,7 @@ fn a_function_that_fails_or_panics_gives_an_error() {
 }
 
 #[test]
-fn openapi_keeps_param_bounds() {
+fn openapi_keeps_what_the_params_say() {
     let v = (find("scale", VERSION).unwrap().openapi)();
     assert_eq!(v["openapi"], "3.1.0");
     for p in ["/run", "/health", "/openapi.json"] {
@@ -353,6 +353,7 @@ fn openapi_keeps_param_bounds() {
     let props = &p["content"]["application/json"]["schema"]["properties"];
     assert_eq!(props["factor"]["maximum"], 1);
     assert_eq!(props["seed"]["minimum"], 0);
+    assert_eq!(props["seed"]["x-es"]["title"], "Semilla");
     let error = "/components/schemas/GlueError";
     let schema = &run["responses"]["422"]["content"]["application/json"]["schema"];
     assert_eq!(schema["$ref"], format!("#{error}"));

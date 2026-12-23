@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "properties": {
     "factor": {"type": "number", "minimum": 0, "maximum": 1, "description": "What each probability is multiplied by."},
-    "seed": {"type": "integer", "minimum": 0},
+    "seed": {"type": "integer", "minimum": 0, "title": "Seed", "x-es": {"title": "Semilla", "description": "Con la misma, el resultado es el mismo."}},
     "mode": {"type": "string", "enum": ["plain", "loud"], "default": "plain"},
     "type": {"type": "boolean", "default": false}
   },
