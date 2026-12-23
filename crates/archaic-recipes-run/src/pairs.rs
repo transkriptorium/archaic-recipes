@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `s` with each accented letter as one character: one disk stores `á` so, another as a letter and its accent, and both are the same name.
-fn nfc(s: &str) -> String {
+pub fn nfc(s: &str) -> String {
     icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
         .normalize(s)
         .into_owned()

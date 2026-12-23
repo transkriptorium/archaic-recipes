@@ -10,6 +10,10 @@
 
 - A set can say which inputs of a transform a recipe may leave unwired (`TransformSet::optional`, `Catalogue::optional`). A step that also works without the page's image then fits a recipe that starts from a document; one that needs the image is refused by `check`, as before.
 
+### archaic-recipes-run
+
+- `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
+
 ### archaic-glue
 
 - An input that is an `Option` says so in `GlueFn::inputs`, in the signature and in the image's label (`optional`).
