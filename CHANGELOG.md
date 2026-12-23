@@ -1,12 +1,10 @@
 # Changelog
 
-## 0.15.0
+## Unreleased
 
 ### Breaking
 
-- `CheckError` has the new variant `ModelName`: a host that matches on all of them has to name it (see archaic-recipes-core).
-- `glue check` asks for `edition = "2024"`: a function of an older one has to change its `Cargo.toml`.
-- `glue builder`: the `result` of a replay has no `results` any more, each capture comes as an event `page`.
+- `GlueFn::inputs` is a list of `Input { name, kind, optional }` and no longer of pairs.
 
 ### archaic-recipes-core, archaic-recipes-run
 
@@ -14,9 +12,15 @@
 
 ### archaic-glue
 
-- An input that is an `Option` says so: `GlueFn::inputs` is a list of `Input { name, kind, optional }`, and the signature and the image's label have `optional`.
+- An input that is an `Option` says so in `GlueFn::inputs`, in the signature and in the image's label (`optional`).
 
-## Unreleased
+## 0.15.0
+
+### Breaking
+
+- `CheckError` has the new variant `ModelName`: a host that matches on all of them has to name it (see archaic-recipes-core).
+- `glue check` asks for `edition = "2024"`: a function of an older one has to change its `Cargo.toml`.
+- `glue builder`: the `result` of a replay has no `results` any more, each capture comes as an event `page`.
 
 ### archaic-recipes-core
 
