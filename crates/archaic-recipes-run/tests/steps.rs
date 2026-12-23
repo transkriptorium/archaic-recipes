@@ -506,17 +506,17 @@ async fn a_step_the_host_panicked_on_is_named() {
     assert_eq!(lost, [("p0".into(), "count".into(), Lost::Panicked)]);
 }
 
-/// Not only how many wait is bounded, also how much they hold: here about 40 MiB each.
+/// Not only how many wait is bounded, also how much they hold: here about 20 MiB each.
 #[tokio::test(flavor = "multi_thread")]
 async fn large_pages_do_not_pile_up() {
     let p = plan(&Set::default(), EACH);
-    let (to, from) = ear(Duration::from_secs(1));
-    let (s, _) = run(Set::default(), &p, 8, 5000, Some(to)).await;
-    assert_eq!(s.pages_ok, 8);
+    let (to, from) = ear(Duration::from_millis(400));
+    let (s, _) = run(Set::default(), &p, 24, 5000, Some(to)).await;
+    assert_eq!(s.pages_ok, 24);
     let (steps, _, lost) = all(&from);
     let done = steps.iter().filter(|s| s.end == StepEnd::Done).count();
     assert!(
-        !lost.is_empty() && done + lost.len() == 8,
+        !lost.is_empty() && done + lost.len() == 24,
         "{done} {lost:?}"
     );
 }

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 /// Steps that may wait for the host, and the memory they may hold together by a rough count. A run that is faster than its host loses the steps over
 /// this, never time. One step alone may be larger.
 const WAITING: usize = 256;
-const WAITING_BYTES: u64 = 128 << 20;
+const WAITING_BYTES: u64 = 256 << 20;
 /// How often the page of a step that is still working through its units is handed over, and its counts are told.
 const PARTIAL_EVERY: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(500);
@@ -214,7 +214,7 @@ fn light(v: &Value) -> Option<Value> {
     })
 }
 
-/// About how much memory a value holds. Lines that two pools share count for both.
+/// About how much memory a value holds.
 fn weight(v: &Value) -> u64 {
     fn json(v: &serde_json::Value) -> u64 {
         use serde_json::Value as J;
@@ -367,8 +367,12 @@ impl Steps {
         let outputs: Ports = outputs
             .filter_map(|(p, v)| Some((p.clone(), light(v)?)))
             .collect();
-        let weight = before.page.values().chain(outputs.values()).map(weight);
-        let weight = weight.sum();
+        let read = before.page.values().map(|v| match v {
+            // its lines are the ones the step gave on, and are counted there
+            Value::Pool(p) => 512 * p.order().len() as u64,
+            v => weight(v),
+        });
+        let weight = read.chain(outputs.values().map(weight)).sum();
         let said = Said {
             page_id: page_id.to_string(),
             node,

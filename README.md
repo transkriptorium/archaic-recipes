@@ -186,7 +186,7 @@ A step that makes many files keeps a page in memory while it works on it. So tha
 
 - the program itself, and every step of the recipe that does not make many files;
 - the files of the one page that waits for its turn;
-- with `--steps`, the pages that wait to be written: about 128 MiB at most;
+- with `--steps`, the pages that wait to be written: about 256 MiB at most;
 - what the system keeps back after memory was freed.
 
 So leave room above the budget, and look at the end of the run:
