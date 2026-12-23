@@ -21,6 +21,7 @@
 - A program that would load a library beside the C library and those that belong to it, from another place or by another loader, is refused: when it is built, when it is pushed and when `glue serve` starts it.
 - `glue vendor` also refuses crates with macros that write one of the attributes above, and names the procedural macros that use files, programs, connections or the environment.
 - `glue builder` says what is wrong with a place (`problem`), why nothing came of a build (`reason`), what a function gives now for each capture (`page`), and answers `POST /check` at once. A build or replay can be ended by its name. `result` of a replay has no `results` any more.
+- Fixed: `glue build` without `--registry` builds and pushes nothing, as documented; it ended with an error.
 - `glue check` reads `params.schema.json` as the macro does. No function can be called `builder` or `publisher`.
 
 ### archaic-glue-macros
