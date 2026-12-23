@@ -60,15 +60,18 @@ fn a_link_or_a_build_script_is_refused() {
         std::fs::remove_file(dir.join(link)).unwrap();
     }
     put(dir, "build.rs", "fn main() {}");
-    assert!(now(dir).unwrap_err().contains("build.rs"));
+    assert!(now(dir).unwrap_err().contains("no build script"));
     std::fs::remove_file(dir.join("build.rs")).unwrap();
+    put(dir, "Cargo.toml", "[package]\nbuild = \"elsewhere/b.rs\"\n");
+    assert!(now(dir).unwrap_err().contains("no build script"));
+    put(dir, "Cargo.toml", "[package]\n");
     std::fs::rename(dir.join("src"), dir.join("other")).unwrap();
     std::os::unix::fs::symlink(dir.join("other"), dir.join("src")).unwrap();
     assert!(now(dir).unwrap_err().contains("src is a link"));
 }
 
 /// Compiles `root` of the crate as cargo would, and says what came in from outside.
-fn compiled(dir: &Path, root: &str) -> Vec<String> {
+fn compiled(dir: &Path, root: &str) -> Result<Vec<String>, String> {
     std::fs::create_dir_all(dir.join("out")).unwrap();
     let out = Command::new("rustc")
         .args(["--crate-type=lib", "--crate-name=x", "--edition=2024"])
@@ -80,7 +83,7 @@ fn compiled(dir: &Path, root: &str) -> Vec<String> {
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}");
     let dep_info = std::fs::read_to_string(dir.join("out/x.d")).unwrap();
-    archaic_glue::brought_in(&dep_info, dir, dir).unwrap()
+    archaic_glue::brought_in(&dep_info, dir, dir).map_err(|e| e.to_string())
 }
 
 /// By the compiler's account, so that no disguise in the source helps.
@@ -93,7 +96,7 @@ fn whatever_comes_in_from_outside_is_named() {
     put(dir, "src/data.txt", "x");
     let brings = |code: &str| {
         put(dir, "src/lib.rs", code);
-        compiled(dir, "src/lib.rs")
+        compiled(dir, "src/lib.rs").unwrap()
     };
     let cases = [
         ("const _: &str = include_str!(\"../x.txt\");", "x.txt"),
@@ -132,6 +135,39 @@ fn whatever_comes_in_from_outside_is_named() {
     put(dir, "src/sub/mod.rs", "pub mod deep;");
     put(dir, "src/sub/deep.rs", "");
     assert_eq!(brings(fine), Vec::<String>::new());
-    // `[lib] path = "../y.rs"` in Cargo.toml
-    assert_eq!(compiled(dir, "y.rs"), ["y.rs"]);
+    // `[lib] path = "../y.rs"` in Cargo.toml: what was compiled is not this crate
+    assert!(
+        compiled(dir, "y.rs")
+            .unwrap_err()
+            .contains("does not name src/lib.rs")
+    );
+}
+
+#[test]
+fn an_account_of_something_else_is_no_account() {
+    let t = a_crate();
+    let dir = t.path();
+    let lib = dir
+        .join("src/lib.rs")
+        .display()
+        .to_string()
+        .replace(' ', "\\ ");
+    // the form of cargo's own file, one rule and no line per file
+    let cargos = format!(
+        "{}/target/release/libx.rlib: {lib} /etc/passwd\n",
+        dir.display()
+    );
+    for nothing in [
+        "",
+        "\n",
+        "# env-dep:HOME=/\n",
+        &cargos,
+        "x.d: src/lib.rs\n\nother/src/lib.rs:\n",
+    ] {
+        let e = archaic_glue::brought_in(nothing, dir, dir).unwrap_err();
+        assert!(
+            e.to_string().contains("does not name src/lib.rs"),
+            "{nothing}"
+        );
+    }
 }

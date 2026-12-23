@@ -37,7 +37,9 @@ fn text_of(v: Value, _: &Params) -> Result<Value, GlueError> {
 /// An input that need not be there.
 #[archaic_glue::function(name = "looks")]
 fn looks(image: Option<ImageRef>, _: &Params) -> Result<Value, GlueError> {
-    Ok(json!(image.map(|i| i.uri)))
+    Ok(json!(
+        image.map(|i| (i.uri.clone(), i.bytes().ok().map(<[u8]>::len)))
+    ))
 }
 
 /// Two inputs of which it gives one, and what it does when `factor` is 0 or 1.
@@ -45,10 +47,6 @@ fn looks(image: Option<ImageRef>, _: &Params) -> Result<Value, GlueError> {
 pub fn echo(tables: Vec<Table>, extra: Value, params: &Params) -> Result<Value, GlueError> {
     if params.factor == 0.0 {
         return Err(GlueError::failed("nothing to do"));
-    }
-    if params.factor > 0.9 && params.factor < 1.0 {
-        let t = std::thread::spawn(|| panic!("a page's words"));
-        assert!(t.join().is_err());
     }
     assert!(params.factor < 1.0, "one is too much");
     Ok(json!({"n": tables.len(), "extra": extra}))
@@ -204,10 +202,14 @@ fn an_optional_input_may_be_missing() {
     for (ins, out) in [
         (json!({}), json!(null)),
         (json!({"image": null}), json!(null)),
-        (json!({"image": {"uri": uri}}), json!(uri)),
+        (json!({"image": {"uri": uri}}), json!([uri, null])),
     ] {
         assert_eq!(call("looks", ins, r#"{"factor": 1}"#).unwrap()["out"], out);
     }
+    let fetched = [(uri.to_string(), [1, 2, 3][..].into())].into();
+    let ins = json!({"image": {"uri": uri}});
+    let out = archaic_ports::with_images(fetched, || call("looks", ins, r#"{"factor": 1}"#));
+    assert_eq!(out.unwrap()["out"], json!([uri, 3]));
 }
 
 #[test]
@@ -267,13 +269,6 @@ fn a_panic_is_not_quoted_in_the_log() {
             r#"{"factor": 1}"#,
         );
         assert!(e.unwrap_err().to_string().contains("one is too much"));
-        // a thread of the function's own
-        call(
-            "echo_all",
-            json!({"tables": [], "extra": null}),
-            r#"{"factor": 0.95}"#,
-        )
-        .unwrap();
         // the host's own panics are told as ever
         assert!(std::panic::catch_unwind(|| panic!("the host's words")).is_err());
         return;
@@ -285,13 +280,10 @@ fn a_panic_is_not_quoted_in_the_log() {
         .unwrap();
     let log = String::from_utf8(me.stderr).unwrap();
     assert!(
-        me.status.success() && log.matches("while a glue function ran").count() == 2,
+        me.status.success() && log.contains("a glue function panicked at "),
         "{log}"
     );
-    assert!(
-        !log.contains("one is too much") && !log.contains("a page's words"),
-        "{log}"
-    );
+    assert!(!log.contains("one is too much"), "{log}");
     assert!(log.contains("the host's words"), "{log}");
 }
 

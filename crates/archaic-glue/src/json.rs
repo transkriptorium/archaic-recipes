@@ -109,6 +109,17 @@ pub fn read(json: &[u8]) -> Result<Value, String> {
     v.map(|v| v.0).map_err(|e| e.to_string())
 }
 
+/// With serde_json's `arbitrary_precision` a number keeps the text it came with, `1.50`: in this program and not in the other tier.
+pub fn check_numbers() -> Result<(), String> {
+    let v = serde_json::from_str("1.50")
+        .unwrap_or(Value::Null)
+        .to_string();
+    match v.as_str() == "1.5" {
+        true => Ok(()),
+        false => Err("a crate of this program switches on `arbitrary_precision` of serde_json: glue functions can't be used with it".into()),
+    }
+}
+
 /// The keys of all objects in order.
 pub fn sorted(v: Value) -> Value {
     match v {
@@ -194,14 +205,9 @@ mod tests {
         assert!(read(b"{} x").is_err() && read(b"").is_err());
     }
 
-    /// With this feature of serde_json `1.50` stays `1.50`, in this program and not in the other tier.
+    /// Fails when a crate of this workspace switches it on.
     #[test]
     fn arbitrary_precision_is_off() {
-        let v: Value = serde_json::from_str("1.50").unwrap();
-        assert_eq!(
-            v.to_string(),
-            "1.5",
-            "a crate of this workspace switches it on: glue can't be used with it"
-        );
+        assert_eq!(check_numbers(), Ok(()));
     }
 }

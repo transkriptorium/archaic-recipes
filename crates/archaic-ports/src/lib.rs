@@ -11,6 +11,9 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// A type that may stand at a port of a glue function. `KIND` is the type of the port as a recipe names it.
 ///
@@ -314,72 +317,75 @@ struct Link {
     uri: String,
     #[serde(default)]
     sha256: Option<String>,
-    /// Set by the host only.
-    #[serde(default)]
-    bytes: Option<String>,
     #[serde(flatten)]
     rest: Rest,
 }
 
-/// An image. It travels as a link; the host fetches it before the function is called, which has no network, and lays its bytes in.
+/// An image. In JSON it is a link, going in and coming out, and never bytes. The host fetches the images of a call's own inputs before the function runs,
+/// which has no network, and `bytes` gives them.
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "Link")]
 #[non_exhaustive]
 pub struct ImageRef {
     pub uri: String,
     pub sha256: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "base64")]
-    bytes: Option<Vec<u8>>,
+    #[serde(skip)]
+    bytes: Option<Arc<[u8]>>,
     #[serde(flatten, serialize_with = "rest::link")]
     pub rest: Rest,
 }
 
-fn base64<S: Serializer>(b: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
-    b.as_ref().map(|b| STANDARD.encode(b)).serialize(s)
+/// What a host has fetched, by link.
+pub type Fetched = BTreeMap<String, Arc<[u8]>>;
+
+thread_local!(static FETCHED: RefCell<Fetched> = const { RefCell::new(Fetched::new()) });
+
+/// For a host: every `ImageRef` that `f` reads from JSON on this thread has its bytes from `images`, if they are there.
+pub fn with_images<T>(images: Fetched, f: impl FnOnce() -> T) -> T {
+    struct Back(Fetched);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            FETCHED.set(std::mem::take(&mut self.0));
+        }
+    }
+    let _back = Back(FETCHED.replace(images));
+    f()
 }
 
 impl std::fmt::Debug for ImageRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let n = self.bytes.as_ref().map(Vec::len);
+        let n = self.bytes.as_ref().map(|b| b.len());
         write!(f, "ImageRef({}, bytes: {n:?})", self.uri)
     }
 }
 
 impl ImageRef {
-    pub fn new(uri: impl Into<String>) -> Result<Self, String> {
-        Link {
-            uri: uri.into(),
-            sha256: None,
-            bytes: None,
-            rest: Rest::new(),
-        }
-        .try_into()
+    pub fn new(uri: impl Into<String>) -> Result<Self, &'static str> {
+        let (uri, sha256, rest) = (uri.into(), None, Rest::new());
+        Link { uri, sha256, rest }.try_into()
     }
 
-    /// The file as it is stored, JPEG or PNG for example.
+    /// The file as it is stored, JPEG or PNG for example. Only an image that is an input of its own is fetched: one inside another value is not.
     pub fn bytes(&self) -> Result<&[u8], &'static str> {
         let b = self.bytes.as_deref();
-        b.ok_or("the image was not fetched: that is for the host to do")
-    }
-
-    /// For a host.
-    pub fn with_bytes(mut self, bytes: Vec<u8>) -> Self {
-        self.bytes = Some(bytes);
-        self
+        b.ok_or("this image was not fetched: only an input that is an image is")
     }
 }
 
 impl TryFrom<Link> for ImageRef {
-    type Error = String;
-    fn try_from(l: Link) -> Result<Self, String> {
+    type Error = &'static str;
+    fn try_from(l: Link) -> Result<Self, Self::Error> {
         if l.uri.strip_prefix("https://").is_none_or(str::is_empty) {
-            return Err("a link must start with https://".into());
+            return Err("a link must start with https://");
         }
-        let bytes = l.bytes.map(|b| STANDARD.decode(b)).transpose();
+        if l.rest.contains_key("bytes") {
+            return Err("an image is sent as a link, without `bytes`");
+        }
+        let bytes = FETCHED.with_borrow(|f| f.get(&l.uri).cloned());
         Ok(Self {
             uri: l.uri,
             sha256: l.sha256,
-            bytes: bytes.map_err(|e| format!("base64: {e}"))?,
+            bytes,
             rest: l.rest,
         })
     }

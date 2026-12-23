@@ -56,8 +56,10 @@ pub fn registry() -> &'static [GlueFn] {
     &REGISTRY
 }
 
-/// Whether no function is linked twice under one name and version: for a host to ask when it starts. The error names both crates.
+/// For a host to ask when it starts: whether a function is linked twice under one name and version (the error names both crates), and whether numbers stay
+/// as they are in the other tier.
 pub fn check_registry() -> Result<(), String> {
+    json::check_numbers()?;
     let mut all = registry().iter();
     all.try_for_each(|f| find(f.name, f.version).map(drop))
 }

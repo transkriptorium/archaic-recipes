@@ -1,5 +1,6 @@
 //! `params.schema.json`: the few forms a param can have. What is not here is refused when the function is compiled, so that no call can meet a schema
 //! that says more than is checked.
+use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, Visitor};
 use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -20,33 +21,35 @@ pub struct Param {
     pub default: Option<String>,
 }
 
-/// A value in which no key stands twice.
-struct Once(Value);
+/// An object in which no key stands twice, nor in the objects this many levels below it.
+struct Once(u8);
 
-impl<'de> serde::Deserialize<'de> for Once {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Keys;
-        impl<'de> serde::de::Visitor<'de> for Keys {
-            type Value = Value;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                write!(f, "an object")
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
-                let mut out = Map::new();
-                while let Some(k) = a.next_key::<String>()? {
-                    let v = match k.as_str() {
-                        // each param by its name, and what it says of itself
-                        "properties" => a.next_value::<Once>()?.0,
-                        _ => a.next_value()?,
-                    };
-                    if out.insert(k.clone(), v).is_some() {
-                        return Err(serde::de::Error::custom(format!("`{k}` is there twice")));
-                    }
-                }
-                Ok(out.into())
+impl<'de> DeserializeSeed<'de> for Once {
+    type Value = Value;
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Once {
+    type Value = Value;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "an object")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+        let mut out = Map::new();
+        while let Some(k) = a.next_key::<String>()? {
+            // the schema, its `properties`, and each of them
+            let v = match self.0 {
+                2 if k == "properties" => a.next_value_seed(Once(1))?,
+                1 => a.next_value_seed(Once(0))?,
+                _ => a.next_value()?,
+            };
+            if out.insert(k.clone(), v).is_some() {
+                return Err(A::Error::custom(format!("`{k}` is there twice")));
             }
         }
-        d.deserialize_map(Keys).map(Once)
+        Ok(out.into())
     }
 }
 
@@ -58,7 +61,9 @@ fn only(m: &Map<String, Value>, known: &[&str]) -> Result<(), String> {
 }
 
 pub fn read(text: &str) -> Result<Vec<Param>, String> {
-    let Once(all) = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut json = serde_json::Deserializer::from_str(text);
+    let all = Once(2).deserialize(&mut json).map_err(|e| e.to_string())?;
+    json.end().map_err(|e| e.to_string())?;
     let all = all.as_object().ok_or("it is not an object")?;
     let known = [
         "$schema",
@@ -289,6 +294,14 @@ mod tests {
         for (bad, why) in [
             ("{", "EOF"),
             ("[]", "an object"),
+            (
+                r#"{"type": "object", "additionalProperties": false, "properties": {"a": {"type": "number", "minimum": 0, "minimum": 5}}}"#,
+                "`minimum` is there twice",
+            ),
+            (
+                r#"{"type": "object", "additionalProperties": false} x"#,
+                "trailing",
+            ),
             (
                 r#"{"type": "object", "type": "object"}"#,
                 "`type` is there twice",

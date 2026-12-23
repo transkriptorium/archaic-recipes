@@ -25,6 +25,14 @@ fn sources(dir: &Path, at: &str, out: &mut Vec<String>) -> io::Result<()> {
     Ok(())
 }
 
+/// `build = "other.rs"`: a script by another name, which the compiler's account of the function would not name.
+fn has_build_script(dir: &Path) -> io::Result<bool> {
+    let text = std::fs::read_to_string(dir.join("Cargo.toml"))?;
+    let all = text.parse::<toml::Table>();
+    let all = all.map_err(|e| no(format!("Cargo.toml: {}", e.message())))?;
+    Ok(all.get("package").is_some_and(|p| p.get("build").is_some()))
+}
+
 fn counted(dir: &Path) -> io::Result<Vec<String>> {
     let mut files = vec!["Cargo.toml".to_string(), "params.schema.json".into()];
     for f in files.iter().map(String::as_str).chain(["src"]) {
@@ -34,8 +42,8 @@ fn counted(dir: &Path) -> io::Result<Vec<String>> {
             return Err(no(format!("{f} is a link: put the file itself there")));
         }
     }
-    if dir.join("build.rs").exists() {
-        return Err(no("build.rs: a glue function has no build script".into()));
+    if dir.join("build.rs").exists() || has_build_script(dir)? {
+        return Err(no("a glue function has no build script".into()));
     }
     sources(&dir.join("src"), "src", &mut files)?;
     files.sort();
@@ -74,20 +82,28 @@ fn plain(p: &Path) -> PathBuf {
 }
 
 /// What went into the compiled crate of `dir` that its fingerprint does not cover, by the compiler's own account: `dep_info` is the text of the `.d` file
-/// rustc wrote for it, with paths from `base`. Files it read, however they were asked for, and `$NAME` for what it read of the environment.
+/// rustc itself wrote for it (`target/**/deps/<crate>-<hash>.d`; the one cargo writes beside the result has another form), with paths from `base`. Files it
+/// read, however they were asked for, and `$NAME` for what it read of the environment. An account that does not name the crate's own `src/lib.rs` is an
+/// error: it is of something else. Libraries that are linked are not in it.
 pub fn brought_in(dep_info: &str, base: &Path, dir: &Path) -> io::Result<Vec<String>> {
     let known: Vec<PathBuf> = counted(dir)?.iter().map(|f| plain(&dir.join(f))).collect();
-    let mut out = vec![];
+    let root = plain(&dir.join("src/lib.rs"));
+    let (mut out, mut own) = (vec![], false);
     for line in dep_info.lines() {
         if let Some(e) = line.strip_prefix("# env-dep:") {
             out.push(format!("${}", e.split('=').next().unwrap_or(e)));
         } else if let Some(f) = line.strip_suffix(':').filter(|l| !l.starts_with('#')) {
             // each file it read has a line of its own, with nothing after the colon
             let f = f.replace("\\ ", " ");
-            if !known.contains(&plain(&base.join(&f))) {
+            let path = plain(&base.join(&f));
+            own |= path == root;
+            if !known.contains(&path) {
                 out.push(f);
             }
         }
     }
-    Ok(out)
+    match own {
+        true => Ok(out),
+        false => Err(no("the compiler's account does not name src/lib.rs".into())),
+    }
 }

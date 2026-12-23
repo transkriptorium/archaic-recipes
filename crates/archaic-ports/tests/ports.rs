@@ -57,16 +57,40 @@ fn unknown_fields_are_kept_everywhere() {
 }
 
 #[test]
-fn an_image_has_its_bytes_from_the_host_or_says_so() {
-    let i = ImageRef::new("https://store.example/a.jpg").unwrap();
-    assert!(i.bytes().unwrap_err().contains("not fetched"));
-    assert_eq!(to_value(&i).unwrap().get("bytes"), None);
-    let i = i.with_bytes(vec![0xff, 0xd8, 0]);
-    let back: ImageRef = from_value(to_value(&i).unwrap()).unwrap();
-    assert_eq!(back.bytes(), Ok(&[0xff, 0xd8, 0][..]));
-    assert!(!format!("{back:?}").contains("/9gA"));
-    let bad = json!({"uri": "https://store.example/a.jpg", "bytes": "?"});
-    assert!(from_value::<ImageRef>(bad).is_err());
+fn an_image_is_a_link_in_json_and_has_its_bytes_from_the_host() {
+    let link = json!({"uri": "https://store.example/a.jpg", "sha256": null});
+    let page = json!({"page_id": "p", "width": 1, "height": 1, "image": link});
+    let read = || {
+        (
+            from_value::<ImageRef>(link.clone()).unwrap(),
+            from_value::<PageRef>(page.clone()).unwrap(),
+        )
+    };
+    let none = |i: &ImageRef| assert!(i.bytes().unwrap_err().contains("not fetched"));
+    none(&read().0);
+    none(&read().1.image.unwrap());
+    let fetched: Fetched = [(
+        "https://store.example/a.jpg".to_string(),
+        [0xff, 0xd8, 0][..].into(),
+    )]
+    .into();
+    let (image, _) = with_images(fetched.clone(), read);
+    assert_eq!(image.bytes(), Ok(&[0xff, 0xd8, 0][..]));
+    // never in what is written or shown
+    assert_eq!(to_value(&image).unwrap(), link);
+    assert_eq!(
+        format!("{image:?}"),
+        "ImageRef(https://store.example/a.jpg, bytes: Some(3))"
+    );
+    // the next call starts without them, also after a panic
+    none(&read().0);
+    let panics = std::panic::catch_unwind(|| with_images(fetched, || panic!("x")));
+    assert!(panics.is_err());
+    none(&read().0);
+    let e = from_value::<ImageRef>(json!({"uri": "https://store.example/a.jpg", "bytes": "AAAA"}));
+    assert!(e.unwrap_err().to_string().contains("sent as a link"));
+    let schema = serde_json::to_string(&schemars::schema_for!(ImageRef)).unwrap();
+    assert!(!schema.contains("bytes\""), "{schema}");
 }
 
 /// Two fields of one name: some readers take the first and some the last.

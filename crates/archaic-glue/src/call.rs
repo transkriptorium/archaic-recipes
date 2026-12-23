@@ -2,9 +2,9 @@
 use crate::{GlueError, Params, json, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Once;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `a.b[0].c` as serde_path_to_error counts it, as a JSON pointer.
 fn pointer(path: &serde_path_to_error::Path) -> String {
@@ -25,34 +25,26 @@ fn inputs<T: DeserializeOwned>(text: &[u8]) -> Result<T, GlueError> {
     serde_path_to_error::deserialize(v).map_err(|e| bad(pointer(e.path()), e.inner().to_string()))
 }
 
-/// The calls that run now, on any thread.
-static RUNNING: AtomicUsize = AtomicUsize::new(0);
+thread_local!(static INSIDE: Cell<bool> = const { Cell::new(false) });
 
-struct Runs;
-
-impl Drop for Runs {
-    fn drop(&mut self) {
-        RUNNING.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-/// Runs `f` and gives the text of its panic. That text can quote a page, so while a function runs the log of the program gets only the place of a panic, on
-/// every thread: one that the function started is not known from one of the host.
+/// Runs `f` and gives the text of its panic. That text can quote a page, so the log of the program gets only the place. Only on this thread: the host's others
+/// keep theirs, and so do threads a function starts, which nothing tells from them.
 fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            if RUNNING.load(Ordering::SeqCst) == 0 {
-                return before(info);
+            match (INSIDE.get(), info.location()) {
+                (true, Some(at)) => eprintln!("a glue function panicked at {at}"),
+                (true, None) => eprintln!("a glue function panicked"),
+                (false, _) => before(info),
             }
-            let at = info.location().map_or(String::new(), |l| format!(" at {l}"));
-            eprintln!("panicked{at}, while a glue function ran: its text is not shown, it can quote a page");
         }));
     });
-    RUNNING.fetch_add(1, Ordering::SeqCst);
-    let _runs = Runs;
-    catch_unwind(AssertUnwindSafe(f)).map_err(|p| {
+    INSIDE.set(true);
+    let r = catch_unwind(AssertUnwindSafe(f));
+    INSIDE.set(false);
+    r.map_err(|p| {
         let text = p.downcast_ref::<&str>().map(|s| s.to_string());
         let text = text.or_else(|| p.downcast_ref::<String>().cloned());
         text.unwrap_or_else(|| "without a text".into())
