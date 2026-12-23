@@ -130,8 +130,18 @@ impl Repo {
         Ok(Some(out))
     }
 
-    /// A manifest or a blob by its digest, and exactly that.
+    /// A manifest or a blob by its digest, and exactly that. The base comes from a registry far away, so one broken connection is not the end.
     async fn exact(&self, kind: &str, d: &str) -> Result<Vec<u8>, PushError> {
+        for wait in [1, 3] {
+            match self.once(kind, d).await {
+                Ok(b) => return Ok(b),
+                Err(_) => tokio::time::sleep(Duration::from_secs(wait)).await,
+            }
+        }
+        self.once(kind, d).await
+    }
+
+    async fn once(&self, kind: &str, d: &str) -> Result<Vec<u8>, PushError> {
         let path = format!("{kind}/{d}");
         let b = self.get(&path).await?;
         let b = b.ok_or_else(|| bad(format!("{path}: not there")))?;
@@ -365,7 +375,10 @@ fn configured(base: &[u8], f: &Facts, unpacked: Vec<String>) -> Result<Vec<u8>, 
     let env = env.get_or_insert_default();
     env.push(format!("GLUE_FINGERPRINT={}", f.fingerprint).into());
     config.insert("Env".into(), env.clone().into());
-    config.insert("Entrypoint".into(), json!(["/glue", "serve", "/svc"]));
+    config.insert(
+        "Entrypoint".into(),
+        json!(["/glue", "serve", "--closed", "/svc"]),
+    );
     config.remove("Cmd");
     config.insert("User".into(), USER.into());
     config.insert("ExposedPorts".into(), json!({"8000/tcp": {}}));

@@ -6,7 +6,7 @@ use archaic_glue_cli::publisher::{Publisher, router};
 use archaic_glue_cli::receipt::{Facts, Key, now};
 use archaic_glue_cli::rustc::{self, CALLED};
 use archaic_glue_cli::serve::{CALL_TIME, Images, Service};
-use archaic_glue_cli::{listen, scaffold, walled};
+use archaic_glue_cli::{closed, listen, scaffold, walled};
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
 
@@ -79,6 +79,9 @@ enum Command {
         /// The largest image, in MiB.
         #[arg(long, env = "GLUE_IMAGE_MAX_MIB", default_value_t = 64)]
         image_max_mib: usize,
+        /// Ends when the container it is in lacks one of its walls.
+        #[arg(long)]
+        closed: bool,
     },
     /// A service that compiles and replays functions typed on a website.
     Builder {
@@ -93,6 +96,9 @@ enum Command {
         key_file: PathBuf,
         #[arg(default_value_t = 8000)]
         port: u16,
+        /// Ends when the container it is in lacks one of its walls.
+        #[arg(long)]
+        closed: bool,
     },
     /// A service that pushes the programs of the builder as images.
     Publisher {
@@ -103,6 +109,9 @@ enum Command {
         key_file: PathBuf,
         #[arg(default_value_t = 8000)]
         port: u16,
+        /// Ends when the container it is in lacks one of its walls.
+        #[arg(long)]
+        closed: bool,
     },
 }
 
@@ -188,9 +197,17 @@ async fn run(c: Command) -> Result<(), String> {
             port,
             images_from,
             image_max_mib,
+            closed,
         } => {
+            if closed {
+                closed::check()?;
+            }
             let images = Images::new(&images_from, image_max_mib << 20)?;
             let s = Service::new(&me()?, &program, images, CALL_TIME).await?;
+            // a function that takes images fetches them
+            if closed && !s.takes_an_image() {
+                closed::no_way_out()?;
+            }
             listen(s.router(), port).await
         }
         Command::Builder {
@@ -198,7 +215,12 @@ async fn run(c: Command) -> Result<(), String> {
             work,
             key_file,
             port,
+            closed,
         } => {
+            if closed {
+                closed::check()?;
+                closed::no_way_out()?;
+            }
             let compiler = Compiler::new(&me()?, &vendor).await?;
             let b = Builder::new(compiler, &work, Key::read(&key_file)?)?;
             listen(b.router(), port).await
@@ -207,7 +229,11 @@ async fn run(c: Command) -> Result<(), String> {
             push,
             key_file,
             port,
+            closed,
         } => {
+            if closed {
+                closed::check()?;
+            }
             let p = Publisher {
                 registry: registry(&push)?,
                 key: Key::read(&key_file)?,
@@ -225,6 +251,7 @@ fn main() {
         (_, Ok(places)) => Err(rustc::inside(&args, &places)),
         _ => {
             let cli = Cli::parse();
+            archaic_glue_cli::init::split();
             let rt = tokio::runtime::Runtime::new().expect("a runtime");
             rt.block_on(run(cli.command))
         }

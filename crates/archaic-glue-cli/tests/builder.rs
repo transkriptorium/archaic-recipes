@@ -91,7 +91,11 @@ fn server() -> Server {
 }
 
 fn server_of(vendor: &Path) -> Server {
-    let work = tempfile::tempdir().unwrap();
+    server_in(vendor, tempfile::tempdir().unwrap())
+}
+
+/// `work` may have been another server's.
+fn server_in(vendor: &Path, work: tempfile::TempDir) -> Server {
     let key = work.path().join("key");
     std::fs::write(&key, "k".repeat(32)).unwrap();
     let mut c = Command::new(GLUE);
@@ -263,9 +267,9 @@ async fn a_function_is_built_once_replayed_and_can_not_get_out() {
     let work = s.work.path().join("work");
     let left: Vec<_> = std::fs::read_dir(&work)
         .unwrap()
-        .map(|e| e.unwrap().file_name())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(left, ["built"]);
+    assert!(left.len() == 1 && left[0].starts_with("built-"), "{left:?}");
     let r = c
         .get(format!("{}/program/{print}", s.url))
         .send()
@@ -698,6 +702,18 @@ pub fn vandal(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
         changed += fs::write(p.with_extension("new"), "x").is_ok() as usize;
     }
     changed += fs::write(target.join("release/svc"), "x").is_ok() as usize;
+    // by another name, in the folder where it may write
+    let args: Vec<String> = std::env::args().collect();
+    let own = PathBuf::from(&args[args.iter().position(|a| a == "--out-dir").unwrap() + 1]);
+    assert!(fs::write(own.join("mine"), "x").is_ok());
+    for (n, p) in theirs.iter().enumerate() {
+        let (hard, soft) = (own.join(format!("h{n}")), own.join(format!("s{n}")));
+        changed += fs::hard_link(p, &hard).is_ok() as usize;
+        changed += fs::rename(p, own.join(format!("r{n}"))).is_ok() as usize;
+        assert!(std::os::unix::fs::symlink(p, &soft).is_ok());
+        changed += fs::OpenOptions::new().append(true).open(&soft).is_ok() as usize;
+        let _ = fs::remove_file(&soft);
+    }
     format!("[{found}usize, {changed}usize]").parse().unwrap()
 }
 "#;
@@ -785,4 +801,63 @@ async fn a_function_that_loads_another_library_is_refused() {
         r["error"].as_str().unwrap().contains("libresolv.so.2"),
         "{r} {lines:#?}"
     );
+}
+
+/// A folder that outlives an update of the builder: what another compiler made is not given out as if this one had.
+#[tokio::test]
+async fn programs_of_other_makers_are_not_kept() {
+    use archaic_glue_cli::{builder::Builder, receipt::Key};
+    let t = tempfile::tempdir().unwrap();
+    let work = t.path().join("work");
+    let print = "0".repeat(64);
+    for d in ["built", "built-0123", "job-x"] {
+        std::fs::create_dir_all(work.join(d).join(&print)).unwrap();
+    }
+    std::fs::write(t.path().join("key"), "k".repeat(32)).unwrap();
+    let c = Compiler::new(Path::new(GLUE), &offer().vendor).await;
+    let c = c.unwrap();
+    let ours = format!("built-{}", c.makers().unwrap());
+    Builder::new(c, &work, Key::read(&t.path().join("key")).unwrap()).unwrap();
+    let left = std::fs::read_dir(&work).unwrap();
+    let left: Vec<_> = left.map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, [&*ours]);
+}
+
+/// The image is changed for one with another lock file, and the folder stays: the program is made again before a receipt names it.
+#[tokio::test]
+async fn an_update_gives_no_receipt_for_what_the_old_one_made() {
+    let t = tempfile::tempdir().unwrap();
+    let (old, new) = (&offer().vendor, t.path().join("v"));
+    let copied = Command::new("cp").arg("-a").arg(old).arg(&new).status();
+    assert!(copied.unwrap().success());
+    let lock = std::fs::read_to_string(new.join("Cargo.lock")).unwrap();
+    std::fs::write(new.join("Cargo.lock"), format!("# newer\n{lock}")).unwrap();
+    // cargo finds the sources by this file
+    let config = std::fs::read_to_string(new.join("config.toml")).unwrap();
+    let place = |p: &Path| p.canonicalize().unwrap().display().to_string();
+    std::fs::write(
+        new.join("config.toml"),
+        config.replace(&place(old), &place(&new)),
+    )
+    .unwrap();
+
+    let first = server();
+    let (_, r) = build(&first, &files(TEMPLATE)).await;
+    let print = r["fingerprint"].as_str().unwrap().to_string();
+    let status = async |s: &Server| {
+        let r = reqwest::get(format!("{}/program/{print}", s.url)).await;
+        r.unwrap().status().as_u16()
+    };
+    assert_eq!(status(&first).await, 200);
+    // the folder without the one who made it
+    let kept = tempfile::tempdir().unwrap();
+    let copied = Command::new("cp")
+        .arg("-a")
+        .arg(first.work.path().join("work"))
+        .arg(kept.path())
+        .status();
+    assert!(copied.unwrap().success());
+    drop(first);
+    let second = server_in(&new, kept);
+    assert_eq!(status(&second).await, 404);
 }
