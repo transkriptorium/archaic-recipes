@@ -582,18 +582,19 @@ fn a_model_of_another_service_is_refused() {
 /// The entry's name is where its server is looked up: `pero` for a model of `lines` would call the PERO server.
 #[test]
 fn a_models_entry_may_not_have_the_name_of_another_service() {
-    let why = "the entry has the name of another service, and would be looked up as that one";
     let mut both = cat();
     both.services
         .insert("pero".into(), both.services["layout"].clone());
     let refused = |r: &Recipe| check(r, &both).unwrap_err();
     assert_eq!(
         refused(&with_model("  pero: {service: layout, model: x}\n", "pero")),
-        [CheckError::ModelService {
-            node: "lay".into(),
-            model: "pero".into(),
-            why
-        }]
+        [CheckError::ModelName("pero".into())]
+    );
+    // no step names the entry, and still both it and a real `pero` step would claim the name
+    let unused = "  m: {service: layout, model: x}\n  pero: {service: layout, model: y}\n";
+    assert_eq!(
+        refused(&with_model(unused, "m")),
+        [CheckError::ModelName("pero".into())]
     );
     // its own service's name is fine: one model, and one server for it
     assert!(
@@ -614,11 +615,7 @@ fn a_models_entry_may_not_have_the_name_of_another_service() {
     c.services = both.services.clone();
     assert_eq!(
         check(&r, &c).unwrap_err(),
-        [CheckError::ModelService {
-            node: "a".into(),
-            model: "pero".into(),
-            why
-        }]
+        [CheckError::ModelName("pero".into())]
     );
 }
 

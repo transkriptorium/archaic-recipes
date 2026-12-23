@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### archaic-recipes-core
+
+- `check` refuses a `models:` entry with the name of another service also when no step names the entry. Once per entry, as the new variant `CheckError::ModelName`; until now it was `ModelService`, once per step.
+
 ## 0.14.0
 
 ### archaic-recipes-cli
