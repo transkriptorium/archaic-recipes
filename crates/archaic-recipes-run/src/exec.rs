@@ -195,11 +195,16 @@ impl Ctx<'_> {
         path: &str,
         page_id: &str,
     ) -> Result<service::ServiceClient, String> {
+        // a service step with a model goes to that model's server, never to another one of the service
+        let entry = match (&n.kind, &n.model) {
+            (NodeKind::Service { .. }, Some(m)) => m,
+            _ => service,
+        };
         let pool = self
             .services
             .0
-            .get(service)
-            .ok_or(format!("service `{service}` is not in services.yaml"))?;
+            .get(entry)
+            .ok_or(format!("service `{entry}` is not in services.yaml"))?;
         let k = self.contracts.get(service);
         let mut headers = k.map(|k| k.headers.clone()).unwrap_or_default();
         headers.extend(n.headers.clone());
@@ -1256,6 +1261,9 @@ mod tests {
                 licence: None,
                 kind: None,
                 min_context: None,
+                service: None,
+                source: None,
+                version: None,
             },
         );
         struct Keep(Mutex<Vec<UsageEvent>>);

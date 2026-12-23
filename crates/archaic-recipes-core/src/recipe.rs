@@ -85,7 +85,8 @@ pub struct Node {
     pub concurrency: u32,
     #[serde(default)]
     pub retries: u32,
-    /// The `models:` entry a model-calling transform calls (its served name and its services entry); `vllm` when absent.
+    /// The `models:` entry this step works with: a model-calling transform sends its calls there (`vllm` when absent), a service step calls
+    /// the server that serves it. Both find it in the services file under the entry's own name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Total time one service call may take; the run's default applies when absent.
@@ -121,16 +122,43 @@ pub struct Node {
     pub uses: Vec<String>,
 }
 
+/// `version: 3` is what people write, and a version is a text.
+fn number_or_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "a version: a whole number or a text")]
+    enum Version {
+        Number(u64),
+        Text(String),
+    }
+    Ok(Option::<Version>::deserialize(d)?.map(|v| match v {
+        Version::Number(n) => n.to_string(),
+        Version::Text(t) => t,
+    }))
+}
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-/// A model a recipe needs from a service (`models: vllm: {model: ...}`). The deployer reads it (`Recipe::model_requirements`); the runtime sends `model`
+/// A model a recipe needs from a service (`models: vllm: {model: ...}`, or `models: lines_19c: {service: lines, model: ...}`). The deployer reads it (`Recipe::model_requirements`); the runtime sends `model`
 /// unless the deployment says the server serves it as something else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelReq {
     pub model: String,
+    /// The service that serves it, for a service step to name it. A model server (`vllm`) when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// Where its files come from, as the deployer calls it, e.g. `mlflow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The version there, or `@alias` for the one the alias means when it is deployed.
+    #[serde(
+        default,
+        deserialize_with = "number_or_text",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub version: Option<String>,
     /// The licence of its weights, for people.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub licence: Option<String>,
@@ -204,12 +232,13 @@ pub struct ServiceReq {
 }
 
 impl Recipe {
-    /// Every distinct service a node calls, as a service node or through `uses`; `when` is ignored, so a conditional node counts.
+    /// Every distinct service a node calls, as a service node or through `uses`; `when` is ignored, so a conditional node counts. A service
+    /// node that names its model is left out: `model_requirements` asks for that service with that model.
     pub fn service_requirements(&self) -> BTreeMap<String, ServiceReq> {
         let mut out: BTreeMap<String, ServiceReq> = BTreeMap::new();
         for n in &self.nodes {
             let own = match &n.kind {
-                NodeKind::Service { service, .. } => Some(service),
+                NodeKind::Service { service, .. } => n.model.is_none().then_some(service),
                 NodeKind::Transform { .. } => None,
             };
             for service in own.into_iter().chain(&n.uses) {

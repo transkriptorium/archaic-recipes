@@ -292,6 +292,19 @@ nodes:
 
 with `reader: {urls: [...], served_as: ...}` beside `vllm` in the services file. Each model has its own servers, spread, failover, retries and request gate. `check` refuses a node naming a model the recipe does not declare.
 
+A service that serves one of several models works the same way. The entry says which service it is for, and the service step names the entry:
+
+```yaml
+models:
+  old: {service: lines, source: mlflow, model: lines-htr, version: 3}
+  new: {service: lines, source: mlflow, model: lines-htr, version: "@inference"}
+nodes:
+  - {id: first, service: lines, model: old, inputs: {image: input.page}, outputs: {lines: json}}
+  - {id: second, service: lines, model: new, inputs: {image: input.page}, outputs: {lines: json}}
+```
+
+Each model is a server of its own, so the services file has `old` and `new`, not `lines`; a step never falls back to another model's server. `source` and `version` are for the deployer: the engine passes them on and reads neither. `requirements` lists such a service under `models` only.
+
 ### Raw chat calls
 
 Besides the typed request (`ChatClient::chat`), a transform may send a whole OpenAI-compatible chat-completions body with `ChatClient::chat_raw` (or `chat_raw_many`) and gets the server's reply JSON back unchanged: image data URLs of any type, `logprobs`/`top_logprobs`, `response_format`, `seed`, `chat_template_kwargs` and anything else the server accepts. The engine only sets `model` (the node's model) and `priority` (when the node asks for one); the call goes through the same servers, failover, retries and timeout as the typed path, and its `usage` counts toward the node's tokens.
