@@ -390,6 +390,7 @@ async fn go(
         timeout: Duration::from_secs(5),
         budget: budget.clone(),
         max_items: 5000,
+        ..Default::default()
     };
     let set = Arc::new(Tiles(seen.clone()));
     let map = ServiceMap::default();

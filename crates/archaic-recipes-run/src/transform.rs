@@ -5,7 +5,7 @@ use crate::service::{Pool, ServiceMap};
 use crate::value::Value;
 use crate::vllm_http::{Conc, HttpChat};
 use archaic_recipes_core::chat::{ChatClient, ChatReply, ChatRequest};
-use archaic_recipes_core::{Contract, TransformSig};
+use archaic_recipes_core::{Contract, PortType, TransformSig};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -74,6 +74,19 @@ pub trait TransformSet: Send + Sync {
         _chat: Option<&dyn ChatClient>,
     ) -> Result<(UnitOut, Option<(u64, u64)>), String> {
         Err(format!("`{name}` is not a per-unit transform"))
+    }
+    /// How a value of this type is shown when a host asks for the page after each step (`RunOptions::steps`). `None`: nobody can show it, and
+    /// `steps::check` refuses a recipe with such an output. A set that says `Page` for a type makes the page in `page_state`.
+    fn shown(&self, t: PortType) -> Option<crate::steps::Shown> {
+        crate::steps::Shown::of(t)
+    }
+    /// The page after a step, made of the value it gave. It changes nothing the run goes on with, and is asked on a thread that is not the run's.
+    fn page_state(
+        &self,
+        of: &crate::steps::StateOf<'_>,
+    ) -> Result<crate::steps::PageState, String> {
+        let _ = of;
+        Err("this set makes no pages".into())
     }
     /// The ports of transform `name` that carry many values; one with such an output is a one-to-many step, run through `needs` and `start`.
     fn many(&self, _name: &str) -> BTreeSet<String> {

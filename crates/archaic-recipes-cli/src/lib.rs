@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 mod pairs;
+mod steps;
 mod store;
 #[cfg(test)]
 #[path = "../tests/common/tiles.rs"]
@@ -68,6 +69,14 @@ enum Cmd {
         /// Append one JSON line per page per transform with that transform's stats (guard and fallback counters, ...), keyed by page_id and node.
         #[arg(long)]
         stats: Option<PathBuf>,
+        /// Write the page as it was after each step to this folder, `<page>/<number>-<step>.tsdo.json`, and what each step was to
+        /// `<page>/steps.jsonl`; `....half.tsdo.json` is the page of a step that is not done. It changes no result, and a file that can't be written fails no
+        /// page. The folder must be empty or new. Needs a set that can show every type of the recipe.
+        #[arg(long)]
+        steps: Option<PathBuf>,
+        /// For tests: wait so long before each of these files.
+        #[arg(long, hide = true, default_value_t = 0, requires = "steps")]
+        steps_delay_ms: u64,
         /// Memory the pages of a step that makes many files may need together: bytes, or a number with K, M or G. Without it, half of the machine's memory or
         /// of the container's limit.
         #[arg(long, value_parser = size)]
@@ -125,6 +134,9 @@ enum Cmd {
         /// A recipe parameter, `name=value`; repeatable.
         #[arg(long = "param")]
         params: Vec<String>,
+        /// Also refuse an output of a type that `run --steps` could not show, and say which page is shown of a step that gives several.
+        #[arg(long)]
+        steps: bool,
     },
 }
 
@@ -136,6 +148,12 @@ fn say(e: &CheckError) -> String {
             format!("node `{node}`, params at `{path}`: {why}")
         }
         CheckError::BadText { at, why } => format!("{at}: {why}"),
+        CheckError::NoState { node, port, ty } => {
+            format!(
+                "`{node}.{port}`: nothing says how to show a `{}` after a step",
+                ty.name()
+            )
+        }
         CheckError::BadParamWhen { param, why } => format!("param `{param}`, when: {why}"),
         e => format!("{e:?}"),
     }
@@ -322,6 +340,19 @@ fn open_places(
 ) -> Result<(Input, Option<Place>, Operator), String> {
     let docs = tsdo.map(open_docs).transpose()?;
     Ok((open_input(input)?, docs, store::open(out, true)?))
+}
+
+/// Whether the page can be shown after every step; of a step with several, which one is said.
+fn shows_all(plan: &archaic_recipes_core::Plan, set: &dyn TransformSet) -> Result<(), String> {
+    let errs = archaic_recipes_run::steps::check(plan, set);
+    if errs.is_empty() {
+        for (node, shown, not) in archaic_recipes_run::steps::one_of_many(plan, set) {
+            let not = not.join("`, `");
+            eprintln!("step `{node}`: `{shown}` is shown, not `{not}`");
+        }
+        return Ok(());
+    }
+    Err(errs.iter().map(say).collect::<Vec<_>>().join("\n"))
 }
 
 fn load(
@@ -803,8 +834,15 @@ async fn run_cmd(
     timeout_secs: u64,
     params: &[String],
     memory_budget: Option<u64>,
+    steps: Option<(&Path, u64)>,
 ) -> Result<bool, String> {
     let (r, plan, map) = load(&*set, recipe, services, params)?;
+    if steps.is_some() {
+        shows_all(&plan, &*set)?;
+    }
+    if let Some((dir, _)) = steps {
+        steps::free(dir)?;
+    }
     let (image_input, doc_input) = inputs_of(&r)?;
     if tsdo.is_some() && (doc_input.is_none() || image_input.is_none()) {
         return Err(
@@ -1047,8 +1085,14 @@ async fn run_cmd(
             StatsSink::new(p).map_err(|e| format!("{}: {e}", p.display()))?,
         ));
     }
-    let sink: Arc<dyn UsageSink> = Arc::new(Both(sinks));
     let budget = memory_budget.map_or_else(Budget::process, Budget::new);
+    let (tell, told) = std::sync::mpsc::channel();
+    let steps = steps.map(|(dir, delay)| {
+        let delay = std::time::Duration::from_millis(delay);
+        Arc::new(steps::StepDir::new(dir.into(), &plan, delay, tell))
+    });
+    sinks.extend(steps.iter().map(|s| s.clone() as Arc<dyn UsageSink>));
+    let sink: Arc<dyn UsageSink> = Arc::new(Both(sinks));
     let mut s = run_with(
         set,
         &plan,
@@ -1059,6 +1103,9 @@ async fn run_cmd(
         RunOptions {
             timeout: std::time::Duration::from_secs(timeout_secs),
             budget: budget.clone(),
+            steps: steps
+                .clone()
+                .map(|s| s as Arc<dyn archaic_recipes_run::StepSink>),
             ..Default::default()
         },
     )
@@ -1143,6 +1190,10 @@ async fn run_cmd(
         eprintln!("{memory}");
     }
     store::remove_empty(&out, OPEN).await;
+    // the run is written; only its steps may still be on their way to the disk
+    if let Some(said) = steps.and_then(|s| s.finish(&told, steps::PATIENCE)) {
+        eprintln!("{said}");
+    }
     // a run that did nothing is a success only if all there was to do is done
     let ran = s.pages_ok + degenerate.lock().unwrap().len() > 0;
     let lost = !unread.lock().unwrap().is_empty() || !skipped.lock().unwrap().is_empty();
@@ -1194,8 +1245,15 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             recipe,
             services,
             params,
+            steps,
         } => read_recipe(&recipe)
             .and_then(|r| load(&*set, &r, services.as_deref(), &params))
+            .and_then(|l| {
+                if steps {
+                    shows_all(&l.1, &*set)?;
+                }
+                Ok(l)
+            })
             .map(|(r, plan, map)| {
             println!(
                 "ok: {} v{}, {} nodes, {} services",
@@ -1219,6 +1277,8 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             timeout_secs,
             params,
             memory_budget,
+            steps,
+            steps_delay_ms,
         } => {
             async {
                 let (input, docs, out) = open_places(&input, tsdo.as_deref(), &out)?;
@@ -1236,6 +1296,7 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
                     timeout_secs,
                     &params,
                     memory_budget,
+                    steps.as_deref().map(|d| (d, steps_delay_ms)),
                 )
                 .await
             }
@@ -1279,6 +1340,7 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
                     TIMEOUT_SECS,
                     &[],
                     memory_budget,
+                    None,
                 )
                 .await
             }
@@ -1365,6 +1427,7 @@ mod tests {
             None,
             60,
             &[],
+            None,
             None,
         )
         .await
@@ -1478,6 +1541,7 @@ mod tests {
                     None,
                     60,
                     &[],
+                    None,
                     None,
                 )
             };
@@ -1768,6 +1832,7 @@ mod tests {
             only,
             60,
             &[],
+            None,
             None,
         )
         .await?;
@@ -2341,6 +2406,7 @@ mod tests {
             60,
             &[],
             None,
+            None,
         )
         .await;
         assert!(e.unwrap_err().contains("parquet"));
@@ -2454,6 +2520,7 @@ mod tests {
             None,
             60,
             &[],
+            None,
             None,
         )
         .await;
@@ -2639,6 +2706,7 @@ mod tests {
                     None,
                     60,
                     &[],
+                    None,
                     None,
                 );
                 assert!(!run.await.unwrap());
@@ -2941,6 +3009,7 @@ mod tests {
                 None,
                 60,
                 &[],
+                None,
                 None,
             )
             .await;

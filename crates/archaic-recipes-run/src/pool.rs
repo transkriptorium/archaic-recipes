@@ -320,6 +320,8 @@ pub trait AnyPool: Send + Sync + std::fmt::Debug {
         lines: Vec<(LineId, Arc<dyn Any + Send + Sync>, Arc<UnitNotes>)>,
         regions: Vec<(RegionId, Arc<UnitNotes>)>,
     ) -> Result<Arc<dyn AnyPool>, String>;
+    /// The pool without the model answers obtained ahead (`UnitNotes::prefetched`), whose requests hold images.
+    fn without_requests(&self) -> Arc<dyn AnyPool>;
     fn as_any(&self) -> &dyn Any;
 }
 
@@ -380,6 +382,17 @@ where
             p.results.insert(id, notes);
         }
         Ok(Arc::new(p))
+    }
+    fn without_requests(&self) -> Arc<dyn AnyPool> {
+        let mut p = self.clone();
+        let all = p.line_notes.values_mut().chain(p.results.values_mut());
+        for n in all.filter(|n| !n.prefetched.is_empty()) {
+            *n = Arc::new(UnitNotes {
+                notes: n.notes.clone(),
+                prefetched: vec![],
+            });
+        }
+        Arc::new(p)
     }
     fn as_any(&self) -> &dyn Any {
         self

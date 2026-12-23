@@ -8,6 +8,12 @@ pub enum CheckError {
     /// A service node with no `path`, calling a service that declares none.
     NoPath(String),
     UnknownTransform(String),
+    /// An output of a type nobody says how to show, in a recipe that is to give the page after each step.
+    NoState {
+        node: String,
+        port: String,
+        ty: crate::PortType,
+    },
     UnwiredInput {
         node: String,
         port: String,

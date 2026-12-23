@@ -3,6 +3,7 @@ use crate::fanout::{Admitted, Fan, STOPPED, Trace};
 use crate::files::safe_name;
 use crate::pool::{AnyPool, LineId, RegionId, UnitNotes, window};
 use crate::service::{self, ServiceMap};
+use crate::steps::{Before, StepEnd, StepSink, Steps};
 use crate::transform::{self, Ports, UnitId, UnitOut};
 use crate::usage::{Kind, Outcome, UsageEvent, UsageSink};
 use crate::value::Value;
@@ -123,6 +124,8 @@ pub struct RunOptions {
     pub budget: Arc<Budget>,
     /// A page with more items is refused.
     pub max_items: usize,
+    /// Hears of every step of every page, with the page as it was after it. `None`, the default, costs nothing. No result depends on it.
+    pub steps: Option<Arc<dyn StepSink>>,
 }
 
 impl Default for RunOptions {
@@ -131,6 +134,7 @@ impl Default for RunOptions {
             timeout: DEFAULT_TIMEOUT,
             budget: Budget::process(),
             max_items: 5000,
+            steps: None,
         }
     }
 }
@@ -150,6 +154,7 @@ struct Ctx<'a> {
     set: Arc<dyn transform::TransformSet>,
     contracts: BTreeMap<String, archaic_recipes_core::Contract>,
     fan: Option<Fan<'a>>,
+    steps: Option<Steps>,
 }
 
 impl Ctx<'_> {
@@ -328,14 +333,48 @@ struct UnitRun {
     lines: HashMap<LineId, LineOut>,
     done: HashSet<LineId>,
     regions: Vec<(RegionId, Arc<UnitNotes>)>,
+    open_regions: Vec<RegionId>,
     running: usize,
     span: Option<(Instant, Instant)>,
     tokens: Option<(u64, u64)>,
     err: Option<String>,
     finished: bool,
+    /// Its units, for a host that counts them.
+    total: usize,
+    /// When its page half way was last handed to `RunOptions::steps`.
+    shown: Instant,
 }
 
 impl UnitRun {
+    /// The pool with what is done so far. The other lines are as this node gets them, also from the node it streams from, which is one of `all`.
+    fn so_far(&self, all: &BTreeMap<usize, UnitRun>) -> Result<Arc<dyn AnyPool>, String> {
+        let (mut chain, mut u) = (vec![self], self);
+        while let Some(f) = u.from.and_then(|f| all.get(&f)) {
+            chain.push(f);
+            u = f;
+        }
+        let mut lines = HashMap::new();
+        for u in chain.into_iter().rev() {
+            lines.extend(u.lines.iter());
+        }
+        let lines = lines.into_iter();
+        let lines = lines.map(|(l, (v, notes))| (l.clone(), v.clone(), notes.clone()));
+        self.root.with_units(lines.collect(), self.regions.clone())
+    }
+
+    /// Its units that are not done.
+    fn open(&self) -> Vec<String> {
+        let open = |l: &&LineId| !self.done.contains(*l) && !self.passing.contains(*l);
+        let lines = match self.open_regions.is_empty() && self.regions.is_empty() {
+            true => self.root.order().iter().filter(open).collect(),
+            false => vec![],
+        };
+        let regions = self.open_regions.iter().map(ToString::to_string);
+        regions
+            .chain(lines.into_iter().map(ToString::to_string))
+            .collect()
+    }
+
     /// `input` is the complete input pool, or the `each: line` node streamed from.
     fn new(
         n: &Node,
@@ -355,11 +394,14 @@ impl UnitRun {
             lines: HashMap::new(),
             done: HashSet::new(),
             regions: vec![],
+            open_regions: vec![],
             running: 0,
             span: None,
             tokens: None,
             err: None,
             finished: false,
+            total: 0,
+            shown: Instant::now(),
         };
         let sel = n.select.as_deref();
         if n.each == Some(Each::Region) {
@@ -376,7 +418,10 @@ impl UnitRun {
                 .map(|(id, _)| id)
                 .collect();
             ids.sort();
-            run.todo = ids.into_iter().cloned().map(UnitId::Region).collect();
+            run.open_regions = ids.into_iter().cloned().collect();
+            let ids = run.open_regions.iter().cloned();
+            run.todo = ids.map(UnitId::Region).collect();
+            run.total = run.todo.len();
             return Ok(run);
         }
         let picked = match sel {
@@ -395,8 +440,15 @@ impl UnitRun {
                 run.done.insert(l.clone());
             }
         }
+        run.total = run.todo.len();
         Ok(run)
     }
+}
+
+/// What an `each` node read, for `steps`.
+fn before_of(s: &Steps, node: usize, page: Result<Arc<dyn AnyPool>, String>) -> Before {
+    let page = page.ok().map(|p| ("page".to_string(), Value::Pool(p)));
+    s.before(node, &page.into_iter().collect())
 }
 
 /// The usage line of an `each` node on a page: its units' span, their tokens summed. A node whose setup failed (an unknown selection) has no `UnitRun`
@@ -450,6 +502,8 @@ async fn run_page(
     // set once the page has failed: a unit that gets its permit after that does not run
     let failed = AtomicBool::new(false);
     let mut running: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
+    // what each running node read, for `steps` only
+    let mut read: BTreeMap<usize, Before> = BTreeMap::new();
     loop {
         // Start what can start until nothing changes: a skipped node or a finished `each` node may ready others. None after a failure: what runs finishes,
         // nothing new starts.
@@ -467,17 +521,24 @@ async fn run_page(
                 if ready && n.inputs.values().any(|w| absent.contains(&w.from)) {
                     started[i] = true;
                     changed = true;
+                    let mut passed = Ports::new();
                     for port in n.outputs.keys() {
                         let out = format!("{}.{port}", n.id);
                         match n.inputs.get(port).and_then(|w| vals.get(&w.from)) {
                             Some(v) => {
                                 let v = v.clone();
+                                if cx.steps.is_some() {
+                                    passed.insert(port.clone(), v.clone());
+                                }
                                 vals.insert(out, v);
                             }
                             None => {
                                 absent.insert(out);
                             }
                         }
+                    }
+                    if let Some(s) = &cx.steps {
+                        s.say(page_id, i, StepEnd::Skipped, Before::default(), &passed);
                     }
                     continue;
                 }
@@ -533,6 +594,12 @@ async fn run_page(
                     .iter()
                     .map(|(p, w)| (p.clone(), vals[&w.from].clone()))
                     .collect();
+                // a one-to-many step's document is not held on to: its memory is counted, and goes back when the page is written
+                if let Some(s) = &cx.steps
+                    && cx.fan.as_ref().is_none_or(|f| f.index != i)
+                {
+                    read.insert(i, s.before(i, &ins));
+                }
                 let fan = cx.fan.as_ref().filter(|f| f.index == i);
                 let fanned = fan.and_then(|f| Some((f, admitted.take()?)));
                 let fanned = fanned.map(|(f, a)| {
@@ -650,6 +717,18 @@ async fn run_page(
                             Err(e) => Outcome::Failed(e.clone()),
                         };
                         ms.insert(n.id.clone(), record_units(cx, page_id, n, &u, outcome));
+                        if let Some(s) = &cx.steps {
+                            let (end, outs) = match &out {
+                                Ok(p) => {
+                                    let p = Value::Pool(p.clone());
+                                    (StepEnd::Done, Ports::from([("page".into(), p)]))
+                                }
+                                Err(e) => (StepEnd::Failed(e.clone()), Ports::new()),
+                            };
+                            let from = u.from.map(|p| &units[&p]);
+                            let before = from.map_or(Ok(u.root.clone()), |f| f.so_far(&units));
+                            s.say(page_id, i, end, before_of(s, i, before), &outs);
+                        }
                         match out {
                             Ok(p) => {
                                 vals.insert(format!("{}.page", n.id), Value::Pool(p));
@@ -667,6 +746,14 @@ async fn run_page(
         };
         match ev {
             Event::Node(i, (res, elapsed)) => {
+                if let Some(s) = &cx.steps {
+                    let none = Ports::new();
+                    let (end, outs) = match &res {
+                        Ok(o) => (StepEnd::Done, o),
+                        Err(e) => (StepEnd::Failed(e.clone()), &none),
+                    };
+                    s.say(page_id, i, end, read.remove(&i).unwrap_or_default(), outs);
+                }
                 *ms.entry(nodes[i].id.clone()).or_insert(0) += elapsed;
                 match res {
                     Ok(outs) => {
@@ -704,14 +791,38 @@ async fn run_page(
                             Ok(())
                         }
                         (UnitId::Region(r), UnitOut::Region(notes)) => {
+                            u.open_regions.retain(|o| *o != r);
                             u.regions.push((r, Arc::new(notes)));
                             Ok(())
                         }
                         _ => Err("a line unit answered for a region, or the reverse".to_string()),
                     }
                 });
+                if let Some(s) = cx.steps.as_ref().filter(|_| res.is_ok()) {
+                    s.count(page_id, i, u.total - u.todo.len() - u.running, u.total);
+                    if s.wants_part(u.shown) {
+                        // the steps it streams from first, as they are now: this one's page is told against theirs
+                        let mut chain = vec![i];
+                        while let Some(f) = units[&chain[chain.len() - 1]].from {
+                            chain.push(f);
+                        }
+                        chain.retain(|i| !units[i].finished);
+                        for i in chain.into_iter().rev() {
+                            let u = &units[&i];
+                            let from = u.from.map(|p| &units[&p]);
+                            let before = from.map_or(Ok(u.root.clone()), |f| f.so_far(&units));
+                            if let Ok(p) = u.so_far(&units) {
+                                let outs = Ports::from([("page".into(), Value::Pool(p))]);
+                                let end = StepEnd::Open(u.open());
+                                s.say(page_id, i, end, before_of(s, i, before), &outs);
+                            }
+                            units.get_mut(&i).expect("listed").shown = Instant::now();
+                        }
+                    }
+                }
                 if let Err(e) = res {
                     let e = format!("{}: {e}", nodes[i].id);
+                    let u = units.get_mut(&i).expect("a unit's node is listed");
                     u.err.get_or_insert(e.clone());
                     if result.is_ok() {
                         result = Err(e);
@@ -724,6 +835,10 @@ async fn run_page(
     // an `each` node the page's failure stopped still gets its one usage line
     for (i, u) in units.iter().filter(|(_, u)| !u.finished) {
         let why = u.err.clone().unwrap_or_else(|| STOPPED.to_string());
+        if let Some(s) = &cx.steps {
+            let end = StepEnd::Failed(why.clone());
+            s.say(page_id, *i, end, Before::default(), &Ports::new());
+        }
         ms.insert(
             nodes[*i].id.clone(),
             record_units(cx, page_id, &nodes[*i], u, Outcome::Failed(why)),
@@ -824,8 +939,10 @@ pub async fn run_with(
         timeout,
         budget,
         max_items,
+        steps,
     } = options;
     let plan = &with_params(plan, &*set);
+    let steps = steps.and_then(|s| Steps::start(plan, set.clone(), s));
     let read: BTreeSet<&str> = plan
         .nodes
         .iter()
@@ -861,6 +978,7 @@ pub async fn run_with(
         services,
         chats: transform::chats(services, &plan.models, &client, timeout),
         contracts: set.services(),
+        steps,
         set,
         client,
         timeout,
@@ -966,6 +1084,9 @@ pub async fn run_with(
             }
             else => break,
         }
+    }
+    if let Some(s) = &cx.steps {
+        s.ended();
     }
     if let Some(f) = &cx.fan {
         summary.waited_ms = f.waited_ms.load(Ordering::Relaxed);

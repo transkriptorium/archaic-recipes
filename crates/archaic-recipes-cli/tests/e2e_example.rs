@@ -64,3 +64,38 @@ fn requirements_for_pero_basic_lists_pero_and_the_recipe_name() {
         serde_json::json!({"recipe":"pero-basic","models":{},"services":{"pero":{"concurrency":2}}})
     );
 }
+
+/// The public set makes no pages: a recipe with one is refused by name before any page runs, and only when the steps are asked for.
+#[test]
+fn a_type_nobody_can_show_is_refused_only_with_steps() {
+    let work = std::env::temp_dir().join(format!("ar-steps-{}", std::process::id()));
+    std::fs::create_dir_all(&work).unwrap();
+    let services = work.join("services.yaml");
+    std::fs::write(&services, "pero: http://127.0.0.1:9\n").unwrap();
+    let cli = |args: &[&str]| {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_archaic-recipes"));
+        c.arg(args[0]).arg(example().join("recipe.yaml"));
+        c.arg("--services").arg(&services).args(&args[1..]);
+        c.output().unwrap()
+    };
+    assert!(cli(&["check"]).status.success());
+    let (input, out) = (example().join("fixtures"), work.join("out"));
+    let run = [
+        "run",
+        "--input",
+        input.to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+        "--steps",
+        work.to_str().unwrap(),
+    ];
+    for args in [&["check", "--steps"][..], &run[..]] {
+        let o = cli(args);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            !o.status.success() && err.contains("how to show a `"),
+            "{err}"
+        );
+    }
+    std::fs::remove_dir_all(&work).ok();
+}

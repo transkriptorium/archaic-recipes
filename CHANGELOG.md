@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+
+A host can see the page as it was after each step. Off by default; without it nothing changes, and with it no result does.
+
+- New: `RunOptions::steps`, a `StepSink` that is told of every step of every page: how it ended, what it gave, the page after it, and the wire it worked on, which is what its changes are measured against. It is asked on a thread of its own. A slow host loses steps: at most 256 wait for it, and about 256 MiB of them. They hold no images, no recognition matrix and no requests made ahead. The run never waits for the host, and does not fail when it does.
+- `StepSink::end` names every step the host did not get, and why: it was too slow, it panicked, or the run was dropped, which drops at once what still waits. It is also told when no thread could be had.
+- A step that works line by line or region by region (`each:`) also tells how many of its units are done, and every two seconds the page half way with the ids that are still open. When it streams from another such step, that one is told first, as it was at the same moment.
+- New: `TransformSet::shown` and `TransformSet::page_state`. The set that knows a type says whether a value of it is shown as a page or beside one, and makes the page, with the ids the step gave and the ids they came from. `steps::check` names every output of a recipe whose type nobody can show, `steps::one_of_many` the steps that give several pages and which one is shown.
+- `run --steps <dir>` writes the pages to an empty or new folder. The run and its `summary.json` are finished first; then it waits for the last pages, a minute at most without a new one, and names those that are missing. `check --steps` refuses a recipe they can't be written for.
+
+API changes: `RunOptions` has the field `steps`, `CheckError` the variant `NoState`, and `AnyPool` the method `without_requests`.
+
 ## 0.12.0
 
 A recipe can say what travels between its steps and which models its services run. All new fields are optional and change no run and no output; a recipe without them serialises as before.
