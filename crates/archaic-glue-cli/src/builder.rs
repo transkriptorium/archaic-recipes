@@ -1,29 +1,33 @@
 //! The service that compiles and runs what people type on a website. It has no network, no token and no way to publish; every process it starts for
 //! them is behind walls (`compile`).
-use crate::compile::{Built, Compiler, FULL, NO_ROOM};
+use crate::check::check;
+use crate::compile::{Built, Compiler, Failure, Reason, Said, hex};
+use crate::problem::{Problem, Wrong};
 use crate::program::NoAnswer;
 use crate::receipt::{Facts, Key, Receipt, now};
 use axum::extract::{DefaultBodyLimit, Path as Part, State};
-use axum::http::{HeaderName, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, KeepAliveStream, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 
 /// All files of a function together, in bytes.
 const FILES_MAX: usize = 256 << 10;
 const BODY_MAX: usize = 32 << 20;
 const CAPTURES_MAX: usize = 20;
+const PROBLEMS_MAX: usize = 100;
 const DIFFS_MAX: usize = 50;
 /// Characters of a value in a diff.
 const SHOWN_MAX: usize = 2000;
@@ -32,6 +36,8 @@ const KEPT: usize = 16;
 /// A gateway ends an answer in which nothing comes for a while.
 const ALIVE: Duration = Duration::from_secs(10);
 
+/// The name whoever asks gives to a build or a replay, to end it by.
+const JOB: HeaderName = HeaderName::from_static("x-job");
 pub const RECEIPT: HeaderName = HeaderName::from_static("x-receipt");
 
 type Files = BTreeMap<String, String>;
@@ -44,6 +50,8 @@ pub struct Builder {
     built: PathBuf,
     key: Key,
     one: Arc<Semaphore>,
+    /// What is on, by its name, and how it is told to end.
+    on: Mutex<Option<(String, Arc<Notify>)>>,
 }
 
 impl Builder {
@@ -72,13 +80,16 @@ impl Builder {
             work,
             key,
             one: Arc::new(Semaphore::new(1)),
+            on: Mutex::default(),
         })
     }
 
     pub fn router(self) -> Router {
         Router::new()
+            .route("/check", post(checked))
             .route("/build", post(build))
             .route("/replay", post(replay))
+            .route("/job/{job}", delete(end))
             .route("/program/{fingerprint}", get(program))
             .route("/health", get(async || Json(json!({"ok": true}))))
             .layer(DefaultBodyLimit::max(BODY_MAX))
@@ -93,30 +104,37 @@ impl Builder {
         serde_json::from_slice(&facts).ok()
     }
 
-    /// Compiles the files, or finds the program they made before.
-    async fn make(&self, files: &Files, say: impl FnMut(String)) -> Result<Built, String> {
-        let made = self.made(files, say).await;
-        made.map_err(|e| if e.contains(FULL) { NO_ROOM.into() } else { e })
-    }
-
-    async fn made(&self, files: &Files, mut say: impl FnMut(String)) -> Result<Built, String> {
-        let of = |e: std::io::Error| format!("build: {e}");
-        good_files(files)?;
+    /// A folder with a job's files in `crate`.
+    fn unpacked(&self, files: &Files) -> std::io::Result<tempfile::TempDir> {
         let job = tempfile::Builder::new()
             .prefix("job-")
-            .tempdir_in(&self.work);
-        let job = job.map_err(of)?;
+            .tempdir_in(&self.work)?;
         let dir = job.path().join("crate");
         for (path, text) in files {
             let path = dir.join(path);
-            std::fs::create_dir_all(path.parent().unwrap_or(&dir)).map_err(of)?;
-            std::fs::write(path, text).map_err(of)?;
+            std::fs::create_dir_all(path.parent().unwrap_or(&dir))?;
+            std::fs::write(path, text)?;
         }
+        Ok(job)
+    }
+
+    /// Compiles the files, or finds the program they made before.
+    async fn make(&self, files: &Files, mut say: impl FnMut(Said)) -> Result<Built, Failure> {
+        let of = |e: std::io::Error| Failure::from(format!("build: {e}"));
+        let mut broken = |w: Wrong| {
+            say(Said::Problem(Box::new(Problem::from(&w))));
+            Failure::new(Reason::Check, w)
+        };
+        good_files(files).map_err(&mut broken)?;
+        let job = self.unpacked(files).map_err(of)?;
+        let dir = job.path().join("crate");
         let offered = self.compiler.offered();
-        crate::check::check(&dir, Some(&offered))?;
+        check(&dir, Some(&offered)).map_err(&mut broken)?;
         let fingerprint = archaic_glue::fingerprint(&dir).map_err(of)?;
         if let Some(b) = self.kept(&fingerprint) {
-            say("nothing has changed since it was last built".into());
+            say(Said::Line(
+                "nothing has changed since it was last built".into(),
+            ));
             return Ok(b);
         }
         let inner = job.path().join("job");
@@ -130,7 +148,7 @@ impl Builder {
         std::fs::copy(&b.program, to.join("svc")).map_err(of)?;
         b.program = to.join("svc");
         // last, so that a folder with it is whole
-        let facts = serde_json::to_vec(&b).map_err(|e| e.to_string())?;
+        let facts = serde_json::to_vec(&b).map_err(|e| Failure::from(e.to_string()))?;
         std::fs::write(to.join("built.json"), facts).map_err(of)?;
         self.tidy();
         Ok(b)
@@ -164,7 +182,7 @@ impl Builder {
     }
 }
 
-fn good_files(files: &Files) -> Result<(), String> {
+fn good_files(files: &Files) -> Result<(), Wrong> {
     let word = |w: &str| {
         let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
         !w.is_empty() && w.len() <= 64 && w.chars().all(ok)
@@ -176,36 +194,83 @@ fn good_files(files: &Files) -> Result<(), String> {
     let known = |p: &str| p == "Cargo.toml" || p == "params.schema.json" || source(p);
     if let Some(p) = files.keys().find(|p| !known(p)) {
         let p = crate::walled::clean(p.as_bytes());
-        return Err(format!(
-            "`{p}`: a function has only Cargo.toml, params.schema.json and src/*.rs"
-        ));
+        let e = format!("`{p}`: a function has only Cargo.toml, params.schema.json and src/*.rs");
+        return Err(Wrong::new("file_not_allowed", "", &[("file", &p)], e));
     }
     let size: usize = files.iter().map(|(p, t)| p.len() + t.len()).sum();
     if size > FILES_MAX {
-        return Err(format!("the files have more than {} KiB", FILES_MAX >> 10));
+        let kib = (FILES_MAX >> 10).to_string();
+        let e = format!("the files have more than {kib} KiB");
+        return Err(Wrong::new("files_too_large", "", &[("limit_kib", &kib)], e));
     }
     Ok(())
 }
 
-fn result(r: &Result<Built, String>) -> Value {
-    match r {
-        Ok(b) => json!({
-            "ok": true,
-            "fingerprint": b.fingerprint,
-            "signature": b.signature,
-            "sha256": b.sha256,
-            "error": null,
-        }),
-        Err(e) => {
-            json!({"ok": false, "fingerprint": null, "signature": null, "sha256": null, "error": e})
-        }
-    }
+fn failed(f: &Failure) -> Value {
+    json!({"ok": false, "error": f.message, "reason": f.reason})
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BuildAsked {
     files: Files,
+}
+
+/// What can be said without compiling. It needs no turn, so a page can ask while somebody else builds.
+async fn checked(State(b): State<Arc<Builder>>, Json(asked): Json<BuildAsked>) -> Response {
+    let done = tokio::task::spawn_blocking(move || b.look(&asked.files)).await;
+    let done = done.map_err(|e| e.to_string()).and_then(|d| d);
+    match done {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+impl Builder {
+    fn look(&self, files: &Files) -> Result<Value, String> {
+        let of = |e: std::io::Error| String::from(Failure::from(format!("check: {e}")));
+        let say = |print: &str, wrong: Option<&Wrong>| {
+            let toml = files
+                .get("Cargo.toml")
+                .and_then(|t| t.parse::<toml::Table>().ok());
+            let text = |k: &str| {
+                toml.as_ref()?
+                    .get("package")?
+                    .get(k)?
+                    .as_str()
+                    .map(String::from)
+            };
+            let name = text("name").and_then(|n| Some(n.strip_prefix("glue-")?.replace('-', "_")));
+            let problems: Vec<_> = wrong.map(Problem::from).into_iter().collect();
+            json!({"fingerprint": print, "name": name, "version": text("version"), "problems": problems})
+        };
+        // where a function can't be told apart, these files still can
+        let all = serde_json::to_vec(files).map_err(|e| e.to_string())?;
+        let of_files = format!("sha256:{}", hex(Sha256::digest(all)));
+        if let Err(w) = good_files(files) {
+            return Ok(say(&of_files, Some(&w)));
+        }
+        let job = self.unpacked(files).map_err(of)?;
+        let dir = job.path().join("crate");
+        let print = archaic_glue::fingerprint(&dir).unwrap_or(of_files);
+        let wrong = check(&dir, Some(&self.compiler.offered())).err();
+        Ok(say(&print, wrong.as_ref()))
+    }
+
+    fn on(&self) -> MutexGuard<'_, Option<(String, Arc<Notify>)>> {
+        self.on.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Ends the build or replay of this name, with all it has started.
+async fn end(State(b): State<Arc<Builder>>, Part(job): Part<String>) -> StatusCode {
+    match &*b.on() {
+        Some((on, stop)) if *on == job => {
+            stop.notify_one();
+            StatusCode::NO_CONTENT
+        }
+        _ => StatusCode::NOT_FOUND,
+    }
 }
 
 type Events = Sse<KeepAliveStream<BoxStream<'static, Result<Event, Infallible>>>>;
@@ -215,24 +280,63 @@ fn event(name: &str, v: Value) -> Event {
     Event::default().event(name).data(v.to_string())
 }
 
-/// The compiler's words as events `line`.
-fn lines(to: &Say) -> impl FnMut(String) {
-    |l| {
-        let _ = to.send(event("line", json!({"stream": "stderr", "text": l})));
+/// Events `line` for the compiler's words, and `problem` for what is wrong, the first `PROBLEMS_MAX`.
+struct Teller {
+    to: Say,
+    problems: usize,
+}
+
+impl Teller {
+    fn say(&mut self, s: Said) {
+        let e = match s {
+            Said::Line(l) => event("line", json!({"stream": "stderr", "text": l})),
+            Said::Problem(p) => {
+                self.problems += 1;
+                if self.problems > PROBLEMS_MAX {
+                    return;
+                }
+                event("problem", json!(p))
+            }
+        };
+        let _ = self.to.send(e);
+    }
+
+    fn end(&self, mut result: Value) -> Value {
+        result["problems_cut"] = (self.problems > PROBLEMS_MAX).into();
+        result
     }
 }
 
-/// Answers at once and lets `work` go on: its events as they come, and one `result` at the end. It goes on also when nobody listens any more.
-fn answer<F>(turn: OwnedSemaphorePermit, work: impl FnOnce(Say) -> F) -> Events
+/// Answers at once and lets `work` go on: its events as they come, and one `result` at the end. It goes on also when nobody listens any more, until it is
+/// ended by its name.
+fn answer<F>(
+    b: Arc<Builder>,
+    h: &HeaderMap,
+    turn: OwnedSemaphorePermit,
+    work: impl FnOnce(Teller) -> F,
+) -> Events
 where
     F: Future<Output = Value> + Send + 'static,
 {
     // the output has a limit, so what waits for a slow reader has one too
     let (to, from) = mpsc::unbounded_channel();
-    let work = work(to.clone());
+    let work = work(Teller {
+        to: to.clone(),
+        problems: 0,
+    });
+    let stop = Arc::new(Notify::new());
+    if let Some(job) = h.get(JOB).and_then(|j| j.to_str().ok()) {
+        *b.on() = Some((job.into(), stop.clone()));
+    }
     tokio::spawn(async move {
         let _turn = turn;
-        let _ = to.send(event("result", work.await));
+        // what is not finished is dropped here, and its processes end with it
+        let done = tokio::select! {
+            v = work => v,
+            () = stop.notified() => failed(&Failure::new(Reason::Cancelled, "it was cancelled")),
+        };
+        *b.on() = None;
+        let _ = to.send(event("result", done));
     });
     let events = futures::stream::unfold(from, |mut from| async {
         let e = from.recv().await?;
@@ -243,11 +347,16 @@ where
 
 async fn build(
     State(b): State<Arc<Builder>>,
+    headers: HeaderMap,
     Json(asked): Json<BuildAsked>,
 ) -> Result<Events, Response> {
     let turn = b.turn()?;
-    Ok(answer(turn, |to| async move {
-        result(&b.make(&asked.files, lines(&to)).await)
+    Ok(answer(b.clone(), &headers, turn, |mut t| async move {
+        let made = b.make(&asked.files, |s| t.say(s)).await;
+        t.end(match made {
+            Ok(b) => json!({"ok": true, "error": null, "reason": null, "fingerprint": b.fingerprint, "signature": b.signature, "sha256": b.sha256}),
+            Err(f) => failed(&f),
+        })
     }))
 }
 
@@ -256,7 +365,8 @@ struct Capture {
     inputs: Value,
     #[serde(default)]
     params: Value,
-    output: Value,
+    /// What it gave before; without it there is nothing to compare with.
+    output: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -268,6 +378,7 @@ struct ReplayAsked {
 
 async fn replay(
     State(b): State<Arc<Builder>>,
+    headers: HeaderMap,
     Json(asked): Json<ReplayAsked>,
 ) -> Result<Events, Response> {
     if asked.captures.len() > CAPTURES_MAX {
@@ -275,54 +386,60 @@ async fn replay(
         return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(e)).into_response());
     }
     let turn = b.turn()?;
-    Ok(answer(turn, |to| async move {
-        let built = match b.make(&asked.files, lines(&to)).await {
+    Ok(answer(b.clone(), &headers, turn, |mut t| async move {
+        let built = match b.make(&asked.files, |s| t.say(s)).await {
             Ok(built) => built,
-            Err(e) => return json!({"ok": false, "error": e, "results": []}),
+            Err(f) => return t.end(failed(&f)),
         };
-        let mut results = vec![];
-        for c in &asked.captures {
-            results.push(b.again(&built, c).await);
+        for (i, c) in asked.captures.iter().enumerate() {
+            let mut page = b.again(&built, c).await;
+            page["index"] = i.into();
+            let _ = t.to.send(event("page", page));
         }
-        json!({"ok": true, "error": null, "results": results})
+        t.end(json!({"ok": true, "error": null, "reason": null}))
     }))
 }
 
 impl Builder {
-    /// Runs a call again and says where its output is another one.
+    /// Runs a call again, and says what it gives now and where that is another thing than before.
     async fn again(&self, built: &Built, c: &Capture) -> Value {
+        let failed = |e: Value| json!({"equal": null, "diff": [], "diff_cut": false, "output": null, "error": e});
         match self.compiler.call(built, &c.inputs, &c.params).await {
             Ok((true, now)) => {
                 let mut diff = vec![];
-                differences(&c.output, &now, "", &mut diff);
-                json!({"equal": diff.is_empty(), "diff": diff, "error": null})
+                if let Some(was) = &c.output {
+                    differences(was, &now, "", &mut diff);
+                }
+                let cut = diff.len() > DIFFS_MAX;
+                diff.truncate(DIFFS_MAX);
+                let equal = c.output.as_ref().map(|_| diff.is_empty());
+                json!({"equal": equal, "diff": diff, "diff_cut": cut, "output": now, "error": null})
             }
-            Ok((false, e)) => json!({"equal": false, "diff": [], "error": short(&e)}),
+            Ok((false, e)) => failed(short(&e).0),
             Err(e) => {
                 // whoever replays their own captures may see what it said
                 let said = match &e {
                     NoAnswer::Ended(_, said) if !said.is_empty() => format!("{e}: {said}"),
                     e => e.to_string(),
                 };
-                let e = json!({"error": "failed", "message": said});
-                json!({"equal": false, "diff": [], "error": e})
+                failed(json!({"error": "failed", "message": said}))
             }
         }
     }
 }
 
-/// A value that is too long to be shown, as the start of its text.
-fn short(v: &Value) -> Value {
+/// A value that is too long to be shown, as the start of its text, and whether it is only that.
+fn short(v: &Value) -> (Value, bool) {
     let text = v.to_string();
     match text.char_indices().nth(SHOWN_MAX) {
-        Some((end, _)) => format!("{}...", &text[..end]).into(),
-        None => v.clone(),
+        Some((end, _)) => (format!("{}...", &text[..end]).into(), true),
+        None => (v.clone(), false),
     }
 }
 
-/// Where two values differ, by JSON pointer, up to `DIFFS_MAX` places. A value that only one of them has is `null` in the other.
+/// Where two values differ, by JSON pointer, up to one place more than are shown. A value that only one of them has is `null` in the other.
 fn differences(was: &Value, now: &Value, at: &str, out: &mut Vec<Value>) {
-    if out.len() >= DIFFS_MAX || was == now {
+    if out.len() > DIFFS_MAX || was == now {
         return;
     }
     let none = Value::Null;
@@ -341,7 +458,12 @@ fn differences(was: &Value, now: &Value, at: &str, out: &mut Vec<Value>) {
                 differences(a, b, &format!("{at}/{i}"), out);
             }
         }
-        _ => out.push(json!({"path": at, "was": short(was), "now": short(now)})),
+        _ => {
+            let ((was, was_cut), (now, now_cut)) = (short(was), short(now));
+            out.push(
+                json!({"path": at, "was": was, "was_cut": was_cut, "now": now, "now_cut": now_cut}),
+            );
+        }
     }
 }
 

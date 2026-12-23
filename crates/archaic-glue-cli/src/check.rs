@@ -1,4 +1,5 @@
 //! What a glue crate may be. The rules are a list of what is allowed: a key nobody thought of is refused.
+use crate::problem::Wrong;
 use proc_macro2::{TokenStream, TokenTree};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -15,9 +16,20 @@ pub struct Checked {
     pub dependencies: BTreeSet<String>,
 }
 
+/// The images of the builder and the publisher are called `glue-builder` and `glue-publisher`.
+const TAKEN: [&str; 2] = ["builder", "publisher"];
+
+/// The reader of the macro that compiles it, so that both say the same.
+#[path = "../../archaic-glue-macros/src/schema.rs"]
+#[allow(dead_code)]
+mod schema;
+
 pub fn good_name(n: &str) -> bool {
     let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
-    n.starts_with(|c: char| c.is_ascii_lowercase()) && n.chars().all(ok) && n.len() <= 48
+    n.starts_with(|c: char| c.is_ascii_lowercase())
+        && n.chars().all(ok)
+        && n.len() <= 48
+        && !TAKEN.contains(&n)
 }
 
 pub fn good_version(v: &str) -> bool {
@@ -39,76 +51,117 @@ const PACKAGE: [&str; 8] = [
     "repository",
 ];
 
-fn dependency(name: &str, v: &Value, offered: Option<&BTreeSet<String>>) -> Result<(), String> {
+fn dependency(name: &str, v: &Value, offered: Option<&BTreeSet<String>>) -> Result<(), Wrong> {
+    let wrong = |code, more: &[_], e: String| {
+        Err(Wrong::new(
+            code,
+            TOML,
+            &[&[("dependency", name)], more].concat(),
+            e,
+        ))
+    };
     let none = Table::new();
     let t = v.as_table().unwrap_or(&none);
     if t.get("workspace") != Some(&Value::Boolean(true)) {
-        return Err(format!(
-            "dependency `{name}`: write `{name}.workspace = true`, its version is that of the workspace"
-        ));
+        return wrong(
+            "dependency_not_workspace",
+            &[],
+            format!(
+                "dependency `{name}`: write `{name}.workspace = true`, its version is that of the workspace"
+            ),
+        );
     }
     let known = ["workspace", "features", "default-features"];
     if let Some(k) = t.keys().find(|k| !known.contains(&k.as_str())) {
-        return Err(format!("dependency `{name}`: `{k}` is not allowed"));
+        return wrong(
+            "dependency_not_workspace",
+            &[],
+            format!("dependency `{name}`: `{k}` is not allowed"),
+        );
     }
     match offered {
         Some(all) if !all.contains(name) => {
             let all: Vec<_> = all.iter().map(String::as_str).collect();
-            Err(format!(
-                "dependency `{name}` is not offered here; there are {}",
-                all.join(", ")
-            ))
+            let all = all.join(", ");
+            let e = format!("dependency `{name}` is not offered here; there are {all}");
+            wrong("dependency_not_offered", &[("offered", &all)], e)
         }
         _ => Ok(()),
     }
 }
 
+const TOML: &str = "Cargo.toml";
+const LIB: &str = "src/lib.rs";
+const SCHEMA: &str = "params.schema.json";
+
+fn toml(code: &'static str, values: &[(&'static str, &str)], e: String) -> Wrong {
+    Wrong::new(code, TOML, values, format!("{TOML}: {e}"))
+}
+
+fn not_allowed(key: &str, what: String) -> Wrong {
+    toml("manifest_not_allowed", &[("key", key)], what)
+}
+
 /// Checks the crate in `dir`. `offered`: the only dependencies it may have; for code that comes from a website.
-pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, String> {
-    let read = |f: &str| {
-        let text = std::fs::read_to_string(dir.join(f));
-        text.map_err(|e| format!("{f}: {e}"))
-    };
-    let manifest: Table = read("Cargo.toml")?
+pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, Wrong> {
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).map_err(|e| Wrong::unreadable(f, e));
+    let manifest: Table = read(TOML)?
         .parse()
-        .map_err(|e: toml::de::Error| format!("Cargo.toml: {}", e.message()))?;
+        .map_err(|e: toml::de::Error| Wrong::unreadable(TOML, e.message()))?;
     if dir.join("build.rs").exists() {
-        return Err("build.rs: a glue function has no build script".into());
+        let e = "build.rs: a glue function has no build script";
+        return Err(Wrong::new(
+            "file_not_allowed",
+            "",
+            &[("file", "build.rs")],
+            e,
+        ));
     }
     let allowed = ["package", "dependencies", "dev-dependencies", "lints"];
     if let Some(k) = manifest.keys().find(|k| !allowed.contains(&k.as_str())) {
-        return Err(format!("Cargo.toml: `[{k}]` is not allowed"));
+        let k = format!("[{k}]");
+        return Err(not_allowed(&k, format!("`{k}` is not allowed")));
     }
     // unsafe code could do what no list of the compiler names: the assembler opens files by itself, and a section can hold code that runs before `main`.
     // Here and not only in our build, so that it holds wherever the crate is compiled and is in its fingerprint
     let forbids = "[lints.rust]\nunsafe_code = \"forbid\"\n".parse::<Table>();
     if manifest.get("lints") != forbids.expect("ours").get("lints") {
-        return Err(
-            "Cargo.toml: it needs [lints.rust] with unsafe_code = \"forbid\", and no other lints"
-                .into(),
-        );
+        let e = "it needs [lints.rust] with unsafe_code = \"forbid\", and no other lints";
+        return Err(toml("lints_missing", &[], e.into()));
     }
     let table = |k: &str| manifest.get(k).and_then(Value::as_table);
-    let package = table("package").ok_or("Cargo.toml: no [package]")?;
+    let package = table("package").ok_or_else(|| Wrong::unreadable(TOML, "no [package]"))?;
     if let Some(k) = package.keys().find(|k| !PACKAGE.contains(&k.as_str())) {
-        return Err(format!("Cargo.toml: `{k}` in [package] is not allowed"));
+        return Err(not_allowed(k, format!("`{k}` in [package] is not allowed")));
     }
     let text = |k: &str| package.get(k).and_then(Value::as_str);
-    let krate = text("name").ok_or("Cargo.toml: no name")?;
+    let krate = text("name").ok_or_else(|| Wrong::unreadable(TOML, "no name"))?;
     let kebab = krate.strip_prefix("glue-").unwrap_or_default();
     let name = kebab.replace('-', "_");
+    if TAKEN.contains(&kebab) {
+        let e = format!("no function can be called `{kebab}`: the image of the {kebab} is");
+        return Err(toml("name_reserved", &[("name", kebab)], e));
+    }
     if !good_name(&name) || kebab.contains('_') {
-        return Err(format!(
-            "`{krate}`: the crate of the function `read_it` is called `glue-read-it`"
+        let e = format!("`{krate}`: the crate of the function `read_it` is called `glue-read-it`");
+        return Err(toml(
+            "name_wrong",
+            &[("name", krate), ("expected", "glue-read-it")],
+            e,
         ));
     }
-    let version = text("version").ok_or("Cargo.toml: no version of its own")?;
+    let version = text("version").unwrap_or_default();
     if !good_version(version) {
-        return Err(format!("version `{version}` is not MAJOR.MINOR.PATCH"));
+        let e = format!("version `{version}` is not MAJOR.MINOR.PATCH, of its own");
+        return Err(toml("version_wrong", &[("version", version)], e));
     }
     // an older one takes blocks for the linker that need no word `unsafe`
     if text("edition") != Some("2024") {
-        return Err("Cargo.toml: it needs edition = \"2024\"".into());
+        return Err(toml(
+            "edition_wrong",
+            &[],
+            "it needs edition = \"2024\"".into(),
+        ));
     }
     let mut dependencies = BTreeSet::new();
     for section in ["dependencies", "dev-dependencies"] {
@@ -117,23 +170,34 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
             dependencies.insert(n.clone());
         }
     }
+    schema::read(&read(SCHEMA)?).map_err(|e| {
+        Wrong::new(
+            "params_schema_wrong",
+            SCHEMA,
+            &[("why", &e)],
+            format!("{SCHEMA}: {e}"),
+        )
+    })?;
     // what the function is must be whole in its files: no links, and nothing brought in from elsewhere
-    archaic_glue::fingerprint(dir).map_err(|e| e.to_string())?;
+    archaic_glue::fingerprint(dir).map_err(|e| Wrong::unreadable("", e))?;
 
     let mut all = String::new();
-    sources(&dir.join("src"), &mut all)?;
+    sources(dir, &dir.join("src"), &mut all)?;
     let found: Vec<_> = all.split("#[archaic_glue::function").skip(1).collect();
     let [one] = found[..] else {
-        return Err(format!(
-            "src/ has {} functions with #[archaic_glue::function], and must have one",
-            found.len()
-        ));
+        let n = found.len().to_string();
+        let e = format!("src/ has {n} functions with #[archaic_glue::function], and must have one");
+        return Err(Wrong::new("not_one_function", LIB, &[("found", &n)], e));
     };
     let head = one.split(")]").next().unwrap_or_default();
     if !head.contains(&format!("name = \"{name}\"")) {
-        return Err(format!(
-            "the function of `{krate}` must have name = \"{name}\""
-        ));
+        let theirs = head
+            .split("name = \"")
+            .nth(1)
+            .and_then(|n| n.split('"').next());
+        let values = [("name", theirs.unwrap_or_default()), ("expected", &name)];
+        let e = format!("the function of `{krate}` must have name = \"{name}\"");
+        return Err(Wrong::new("name_wrong", LIB, &values, e));
     }
     Ok(Checked {
         name,
@@ -179,19 +243,24 @@ fn attribute(tokens: TokenStream) -> Option<&'static str> {
     None
 }
 
-fn sources(dir: &Path, out: &mut String) -> Result<(), String> {
-    let of = |e: std::io::Error| format!("{}: {e}", dir.display());
-    for e in std::fs::read_dir(dir).map_err(of)? {
-        let e = e.map_err(of)?;
-        if e.path().is_dir() {
-            sources(&e.path(), out)?;
-        } else if e.path().extension().is_some_and(|x| x == "rs") {
-            let text = std::fs::read_to_string(e.path()).map_err(of)?;
+fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
+    let named = |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
+    let of = |p: &Path, e: std::io::Error| Wrong::unreadable(&named(p), e);
+    for e in std::fs::read_dir(dir).map_err(|e| of(dir, e))? {
+        let path = e.map_err(|e| of(dir, e))?.path();
+        if path.is_dir() {
+            sources(root, &path, out)?;
+        } else if path.extension().is_some_and(|x| x == "rs") {
+            let text = std::fs::read_to_string(&path).map_err(|e| of(&path, e))?;
             // what is no Rust is for the compiler to say, with its place
             if let Some(a) = text.parse().ok().and_then(attribute) {
-                return Err(format!(
-                    "{}: a function may not have the attribute `{a}`",
-                    e.file_name().display()
+                let file = named(&path);
+                let e = format!("{file}: a function may not have the attribute `{a}`");
+                return Err(Wrong::new(
+                    "attribute_not_allowed",
+                    &file,
+                    &[("attribute", a)],
+                    e,
                 ));
             }
             out.push_str(&text);

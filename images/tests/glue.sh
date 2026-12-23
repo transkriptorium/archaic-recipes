@@ -117,7 +117,8 @@ tries='["/run/secrets/receipt", "/work/glue", "/proc/1/environ", "/etc/passwd", 
 files "$work/lib.rs" | jq --argjson t "$tries" '.files["Cargo.toml"] |= sub("\\[lints"; "serde_json.workspace = true\n\n[lints")
   | . + {captures: [{inputs: {tries: $t}, params: {factor: 1}, output: {}}]}' >"$work/body"
 r=$(result replay "$work/body")
-now=$(jq -c '.results[0].diff[0].now' <<<"$r")
+r+=$(sed -n '/^event: page/,/^data: /s/^data: //p' "$work/events")
+now=$(sed -n '/^event: page/,/^data: /s/^data: //p' "$work/events" | jq -c '.diff[0].now')
 [ "$(grep -o '"no: ' <<<"$now" | wc -l)" = 10 ]; say a_function_reads_and_reaches_nothing $?
 [ "$(grep -o '"no: ' <<<"$now" | wc -l)" = 10 ] || echo "$r" | cut -c1-1500
 
@@ -203,7 +204,8 @@ for one in "$ref" "$builder" "$publisher"; do
   refuses "$one" "more rights" "${rest[@]}" "${ro[@]}" "${caps[@]}" "${net[@]}" "${more[@]}" || all=1
   refuses "$one" "can be written" "${rest[@]}" "${caps[@]}" "${nnp[@]}" "${net[@]}" "${more[@]}" || all=1
   refuses "$one" "memory has no limit" --user 2000000125:2000000125 --pids-limit 256 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
-  refuses "$one" "processes have no limit" --user 2000000125:2000000125 --memory 2304m --pids-limit -1 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "it may swap" --user 2000000125:2000000125 --memory 2304m --pids-limit 256 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "processes have no limit" --user 2000000125:2000000125 --memory 2304m --memory-swap 2304m --pids-limit -1 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
   [ "$one" = "$publisher" ] || refuses "$one" "leads out" "${rest[@]}" "${closed[@]}" --network $id-open "${more[@]}" || all=1
 done
 say no_image_starts_without_its_walls $all

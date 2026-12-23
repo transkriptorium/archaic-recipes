@@ -1,7 +1,7 @@
 //! Whether the container around this program is closed. Our images ask for it (`--closed`), so that one that somebody starts without its walls says so and ends,
 //! whoever starts it and however old their deployer is.
 
-const HOW: &str = "start it with --read-only, --cap-drop ALL, --security-opt no-new-privileges and limits on memory and processes, as docs/glue.md says";
+const HOW: &str = "start it as a user of its own with --read-only, --cap-drop ALL, --security-opt no-new-privileges and limits on memory and processes, as docs/glue.md says";
 
 /// More than any of ours needs. Where nobody has set a limit there can still be one, of the whole machine's size.
 const MEMORY: u64 = 64 << 30;
@@ -14,6 +14,7 @@ struct Seen {
     read_only: bool,
     /// The limits of its control group, where they are told.
     memory: Option<String>,
+    swap: Option<String>,
     processes: Option<String>,
 }
 
@@ -23,11 +24,14 @@ fn open(s: &Seen) -> Option<&'static str> {
         line.map_or("", |l| l.trim_start_matches(':').trim())
     };
     let none = |k: &&str| field(k).is_empty() || field(k).bytes().any(|b| b != b'0');
-    let over = |l: &Option<String>, most: u64| {
-        let l = l.as_ref().map(|l| l.trim());
-        l.is_some_and(|l| l.parse().is_ok_and(|n: u64| n > most) || l == "max")
+    // what is no number is no limit
+    let over = |l: &str, most: u64| !l.trim().parse::<u64>().is_ok_and(|n| n <= most);
+    let (Some(memory), Some(processes)) = (&s.memory, &s.processes) else {
+        return Some("its limits on memory and processes can't be seen, which needs cgroup v2");
     };
-    if ["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"]
+    if field("Uid").split_whitespace().any(|u| u == "0") || field("Uid").is_empty() {
+        Some("its user is root")
+    } else if ["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"]
         .iter()
         .any(none)
     {
@@ -36,9 +40,11 @@ fn open(s: &Seen) -> Option<&'static str> {
         Some("a program in it could get more rights")
     } else if !s.read_only {
         Some("its root folder can be written")
-    } else if over(&s.memory, MEMORY) {
+    } else if over(memory, MEMORY) {
         Some("its memory has no limit")
-    } else if over(&s.processes, PROCESSES) {
+    } else if s.swap.as_ref().is_some_and(|l| over(l, 0)) {
+        Some("it may swap, so its memory has no real limit (--memory-swap as large as --memory)")
+    } else if over(processes, PROCESSES) {
         Some("its processes have no limit")
     } else {
         None
@@ -54,6 +60,7 @@ pub fn check() -> Result<(), String> {
         status: std::fs::read_to_string("/proc/self/status").map_err(|e| of(&e))?,
         read_only: flags.contains(rustix::fs::StatVfsMountFlags::RDONLY),
         memory: limit("memory.max"),
+        swap: limit("memory.swap.max"),
         processes: limit("pids.max"),
     };
     match open(&seen) {
@@ -97,21 +104,21 @@ mod tests {
         let status = |caps: &str, nnp: &str| {
             let all = ["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"];
             let caps: String = all.iter().map(|c| format!("{c}:\t{caps}\n")).collect();
-            format!("Name:\tglue\nNoNewPrivs:\t{nnp}\n{caps}")
+            format!("Name:\tglue\nUid:\t65532\t65532\t65532\t65532\nNoNewPrivs:\t{nnp}\n{caps}")
         };
         let none = "0000000000000000";
         let shut = || Seen {
             status: status(none, "1"),
             read_only: true,
             memory: Some("2415919104\n".into()),
+            swap: Some("0\n".into()),
             processes: Some("256\n".into()),
         };
         assert_eq!(open(&shut()), None);
-        // an older kind of control group tells no limits here
+        // a kernel that can't swap has no such file
         assert_eq!(
             open(&Seen {
-                memory: None,
-                processes: None,
+                swap: None,
                 ..shut()
             }),
             None
@@ -139,7 +146,7 @@ mod tests {
                     status: String::new(),
                     ..shut()
                 },
-                "capabilities",
+                "root",
             ),
             (
                 Seen {
@@ -175,6 +182,57 @@ mod tests {
                     ..shut()
                 },
                 "processes",
+            ),
+            // an older kind of control group has none of these
+            (
+                Seen {
+                    memory: None,
+                    ..shut()
+                },
+                "cgroup v2",
+            ),
+            (
+                Seen {
+                    processes: None,
+                    ..shut()
+                },
+                "cgroup v2",
+            ),
+            (
+                Seen {
+                    memory: Some("many".into()),
+                    ..shut()
+                },
+                "memory",
+            ),
+            (
+                Seen {
+                    swap: Some("max\n".into()),
+                    ..shut()
+                },
+                "swap",
+            ),
+            (
+                Seen {
+                    swap: Some("2415919104\n".into()),
+                    ..shut()
+                },
+                "swap",
+            ),
+            // also when only one of the four is root's
+            (
+                Seen {
+                    status: shut().status.replace("Uid:\t65532", "Uid:\t0"),
+                    ..shut()
+                },
+                "root",
+            ),
+            (
+                Seen {
+                    status: shut().status.replace("65532\nNo", "0\nNo"),
+                    ..shut()
+                },
+                "root",
             ),
         ] {
             assert!(open(&seen).is_some_and(|w| w.contains(what)), "{what}");

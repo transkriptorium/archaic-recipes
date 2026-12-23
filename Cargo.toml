@@ -3,14 +3,14 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/transkriptorium/archaic-recipes"
 
 [workspace.dependencies]
-archaic-glue = { version = "0.14.0", path = "crates/archaic-glue" }
-archaic-ports = { version = "0.14.0", path = "crates/archaic-ports" }
+archaic-glue = { version = "0.15.0", path = "crates/archaic-glue" }
+archaic-ports = { version = "0.15.0", path = "crates/archaic-ports" }
 base64 = "0.22"
 clap = { version = "4.6", features = ["derive"] }
 image = { version = "0.25", default-features = false }

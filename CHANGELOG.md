@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
+
+### Breaking
+
+- `CheckError` has the new variant `ModelName`: a host that matches on all of them has to name it (see archaic-recipes-core).
+- `glue check` asks for `edition = "2024"`: a function of an older one has to change its `Cargo.toml`.
+- `glue builder`: the `result` of a replay has no `results` any more, each capture comes as an event `page`.
 
 ### archaic-recipes-core
 
@@ -14,12 +20,19 @@
 
 - As process 1 of a container `glue` collects what ends there. Compilers that were cut off stayed in the container's list of processes until it was full.
 - `glue publisher` reads the receipt before the program, takes one publication at a time (429 meanwhile) and ends it after 180 s (504). A failure of the registry is a 502 that does not name it; the log does.
-- The images start only closed (`--closed`): without a read-only root, without limits, with capabilities, or on a network that leads out where none is needed, they name what is missing and end.
+- The images start only closed (`--closed`): without a read-only root, without limits (swap among them, and where cgroup v2 doesn't show them), as root, with capabilities, or on a network that leads out where none is needed, they name what is missing and end.
 - `glue builder` says when its folder is full, does not start on one mounted `noexec`, and keeps no program of another compiler or other sources.
 - `glue check` asks for `edition = "2024"`, and refuses the attributes `link`, `path`, `crate_name` and `crate_type`. In an older edition a block for the linker needs no `unsafe`, so the ban on unsafe code did not cover it.
 - The step that compiles a function writes only in the function's own folder. A macro of an offered crate runs in that step and could change the compiled dependencies, which the last step reads.
 - A program that would load a library beside the C library and those that belong to it, from another place or by another loader, is refused: when it is built, when it is pushed and when `glue serve` starts it.
 - `glue vendor` also refuses crates with macros that write one of the attributes above, and names the procedural macros that use files, programs, connections or the environment.
+- `glue builder` says what is wrong with a place (`problem`), why nothing came of a build (`reason`), what a function gives now for each capture (`page`), and answers `POST /check` at once. A build or replay can be ended by its name. `result` of a replay has no `results` any more.
+- Fixed: `glue build` without `--registry` builds and pushes nothing, as documented; it ended with an error.
+- `glue check` reads `params.schema.json` as the macro does. No function can be called `builder` or `publisher`.
+
+### archaic-glue-macros
+
+- `params.schema.json` may have `x-es` with a `title` and a `description` in Spanish, for the whole and for each param, as the steps of a recipe have them. Titles and descriptions are texts of 200 and 2000 characters at most.
 
 ## 0.14.0
 
