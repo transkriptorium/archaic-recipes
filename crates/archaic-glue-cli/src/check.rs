@@ -146,23 +146,25 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
 /// Attributes that say what is compiled, from where, and what the linker gets.
 const NOT_ITS_OWN: [&str; 4] = ["crate_name", "crate_type", "link", "path"];
 
+/// One of these in what stands between the brackets of an attribute.
+pub(crate) fn not_its_own(tokens: TokenStream) -> Option<&'static str> {
+    tokens.into_iter().find_map(|t| match t {
+        TokenTree::Ident(i) => {
+            let i = i.to_string();
+            let i = i.strip_prefix("r#").unwrap_or(&i);
+            NOT_ITS_OWN.into_iter().find(|n| *n == i)
+        }
+        TokenTree::Group(g) => not_its_own(g.stream()),
+        _ => None,
+    })
+}
+
 /// One of these in the attributes of a source. A second net: what a macro puts together here is not seen, and the walls and the ban on unsafe code hold without it.
 fn attribute(tokens: TokenStream) -> Option<&'static str> {
-    fn named(tokens: TokenStream) -> Option<&'static str> {
-        tokens.into_iter().find_map(|t| match t {
-            TokenTree::Ident(i) => {
-                let i = i.to_string();
-                let i = i.strip_prefix("r#").unwrap_or(&i);
-                NOT_ITS_OWN.into_iter().find(|n| *n == i)
-            }
-            TokenTree::Group(g) => named(g.stream()),
-            _ => None,
-        })
-    }
     let mut after_hash = false;
     for t in tokens {
         after_hash = match t {
-            TokenTree::Group(g) if after_hash => match named(g.stream()) {
+            TokenTree::Group(g) if after_hash => match not_its_own(g.stream()) {
                 None => false,
                 found => return found,
             },

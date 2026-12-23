@@ -9,6 +9,9 @@
 ### archaic-glue-cli
 
 - `glue check` asks for `edition = "2024"`, and refuses the attributes `link`, `path`, `crate_name` and `crate_type`. In an older edition a block for the linker needs no `unsafe`, so the ban on unsafe code did not cover it.
+- The step that compiles a function writes only in the function's own folder. A macro of an offered crate runs in that step and could change the compiled dependencies, which the last step reads.
+- A program that would load a library beside the C library and those that belong to it, from another place or by another loader, is refused: when it is built, when it is pushed and when `glue serve` starts it.
+- `glue vendor` also refuses crates with macros that write one of the attributes above, and names the procedural macros that use files, programs, connections or the environment.
 
 ## 0.14.0
 

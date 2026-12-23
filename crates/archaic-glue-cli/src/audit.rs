@@ -68,6 +68,15 @@ fn suspicious(tokens: TokenStream, out: &mut Vec<String>) {
                 }
             }
             TokenTree::Group(g) => {
+                // `#[link(...)]`, `#![crate_type = ...]`
+                let hash = is(all.get(i.wrapping_sub(1)), '#')
+                    || is(all.get(i.wrapping_sub(1)), '!') && is(all.get(i.wrapping_sub(2)), '#');
+                if let Some(a) = hash
+                    .then(|| crate::check::not_its_own(g.stream()))
+                    .flatten()
+                {
+                    out.push(a.into());
+                }
                 // `$($path)::*!(...)`
                 let mut after = i + 1;
                 while is(all.get(after), ':') || is(all.get(after), '*') || is(all.get(after), '+')
@@ -190,6 +199,58 @@ pub fn macros(krate: &str, dir: &Path, procedural: bool) -> Result<Vec<Finding>,
     Ok(out.into_iter().collect())
 }
 
+/// What a procedural macro does by itself when it is called, inside the compiler: files, programs, connections and the environment. The walls hold it in the
+/// function's own folder; whoever offers it should know. Of the crates it uses itself, and of what it reaches by another name, this says nothing.
+fn deeds(tokens: TokenStream) -> BTreeSet<&'static str> {
+    const DEEDS: [&str; 4] = ["env", "fs", "net", "process"];
+    let all: Vec<_> = tokens.into_iter().collect();
+    let mut out = BTreeSet::new();
+    for (i, t) in all.iter().enumerate() {
+        match t {
+            TokenTree::Group(g) => out.extend(deeds(g.stream())),
+            TokenTree::Ident(_) => {
+                let w = word(Some(t));
+                // `std::fs`, `fs::read`, `use std::{fs, ...}`
+                let both = |a, b| is(all.get(a), ':') && is(all.get(b), ':');
+                let path = both(i + 1, i + 2) || i > 1 && both(i - 1, i - 2);
+                let listed = is(all.get(i + 1), ',') || i > 0 && is(all.get(i - 1), ',');
+                let known = DEEDS.into_iter().find(|d| *d == w);
+                out.extend(known.filter(|_| path || listed));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The procedural macros among the crates of `metadata`, with what each does.
+pub fn procedural(metadata: &Json) -> Result<Vec<String>, String> {
+    let mut out = vec![];
+    for p in metadata["packages"].as_array().into_iter().flatten() {
+        let targets = p["targets"].as_array().into_iter().flatten();
+        let dir = p["manifest_path"]
+            .as_str()
+            .and_then(|m| Path::new(m).parent());
+        let (true, Some(dir)) = (
+            targets.into_iter().any(|t| t["kind"][0] == "proc-macro"),
+            dir,
+        ) else {
+            continue;
+        };
+        let all = sources(dir)?.into_iter().flat_map(|(_, t)| deeds(t));
+        let all: BTreeSet<_> = all.collect();
+        if !all.is_empty() {
+            let all: Vec<_> = all.into_iter().collect();
+            out.push(format!(
+                "{} uses std::{}",
+                p["name"].as_str().unwrap_or_default(),
+                all.join(", std::")
+            ));
+        }
+    }
+    Ok(out)
+}
+
 /// Reads all that a function of the package `offered` could call, by what `cargo metadata` says.
 pub fn reachable(metadata: &Json, offered: &str) -> Result<Vec<Finding>, String> {
     let list = |v: &Json| v.as_array().cloned().unwrap_or_default();
@@ -262,6 +323,14 @@ mod tests {
             ("($($p:ident)::* $t:tt) => { $($p)::*! $t };", "m: $(...)!"),
             ("($t:item) => { unsafe extern \"C\" { $t } };", "m: unsafe"),
             (
+                "($n:tt) => { #[link(name = $n)] extern \"C\" {} };",
+                "m: link",
+            ),
+            (
+                "($p:tt) => { #[cfg_attr(all(), path = $p)] mod x; };",
+                "m: path",
+            ),
+            (
                 "() => {}; ($a:tt) => { #[link_section = $a] static X: u8 = 1; };",
                 "m: link_section",
             ),
@@ -290,6 +359,21 @@ mod tests {
         assert_eq!(
             found("fn f() { unsafe { g() } }", true),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn what_a_procedural_macro_does_by_itself_is_named() {
+        let of = |code: &str| deeds(code.parse().unwrap()).into_iter().collect::<Vec<_>>();
+        assert_eq!(of("fn f() { std::fs::read(p) }"), ["fs"]);
+        assert_eq!(
+            of("use std::{env, fs as files}; fn f() { a::process::Command::new(x) }"),
+            ["env", "fs", "process"]
+        );
+        assert_eq!(of("use std::net; use std::{fs, io};"), ["fs", "net"]);
+        assert_eq!(
+            of("fn f(env: u8) { let process = env; quote! { net } }"),
+            Vec::<&str>::new()
         );
     }
 
