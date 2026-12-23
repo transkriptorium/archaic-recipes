@@ -17,6 +17,7 @@
 ### archaic-glue-cli
 
 - The catalogue entry of a function says `closed`, without which archaic-deploy starts no such image, and has the schema of its params.
+- The lines of a build show no folder of the builder, neither the job's nor that of the offered sources.
 
 ## 0.15.0
 

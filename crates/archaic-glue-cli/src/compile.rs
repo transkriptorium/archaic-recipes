@@ -29,6 +29,19 @@ const BUILD_OUTPUT: usize = 4 << 20;
 const BINARY_MAX: u64 = 64 << 20;
 const CALL_TIME: Duration = Duration::from_secs(10);
 
+/// A line without the folders it was made in: those of the job, and where the sources lie. `/v/own/0/crates/archaic-ports` is `archaic-ports`.
+fn shown(line: &str, job: &[&str], vendor: &str) -> String {
+    let line = job.iter().fold(line.to_string(), |l, j| l.replace(j, ""));
+    let mut parts = line.split(vendor);
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        let own = p.strip_prefix("own/").and_then(|p| p.split_once('/'));
+        let p = own.map_or(p, |(_, p)| p.strip_prefix("crates/").unwrap_or(p));
+        out.push_str(p.strip_prefix("sources/").unwrap_or(p));
+    }
+    out
+}
+
 /// Why nothing came of a build, for whoever says it in another language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -497,10 +510,12 @@ impl Compiler {
             .env
             .push(("RUSTC", self.glue.display().to_string()));
         let here = format!("{}/", ws.display());
+        let around = format!("{}/", job.display());
+        let vendor = format!("{}/", self.vendor.display());
         let mut full = false;
         let mut line = |l: &str| {
             full |= l.contains(FULL);
-            say(Said::Line(l.replace(&here, "")));
+            say(Said::Line(shown(l, &[&here, &around], &vendor)));
         };
         let ended = run(run_cargo, |l| line(&l)).await;
         let (status, out) = ended.map_err(|e| match e {
@@ -732,6 +747,32 @@ mod tests {
         let column = "             2fc              2fc       20     4 ";
         let line = |l: &&str| format!("{column}{l}\n");
         format!("{MAP_HEAD}\n{}", lines.iter().map(line).collect::<String>())
+    }
+
+    #[test]
+    fn a_line_shows_no_folder_of_ours() {
+        let of = |l: &str| shown(l, &["/w/job-1/job/ws/", "/w/job-1/job/"], "/v/");
+        assert_eq!(
+            of("   Compiling a v1 (/v/own/0/crates/a)"),
+            "   Compiling a v1 (a)"
+        );
+        assert_eq!(
+            of("   Compiling h v1 (/v/own/12/h)"),
+            "   Compiling h v1 (h)"
+        );
+        assert_eq!(
+            of(" --> /v/sources/syn-3.0.10/src/x.rs:1:2"),
+            " --> syn-3.0.10/src/x.rs:1:2"
+        );
+        assert_eq!(
+            of(" --> /w/job-1/job/ws/glue-x/src/lib.rs:1:2"),
+            " --> glue-x/src/lib.rs:1:2"
+        );
+        assert_eq!(
+            of("\"/w/job-1/job/target/a\" \"/v/own/0/crates/b\""),
+            "\"target/a\" \"b\""
+        );
+        assert_eq!(of("nothing"), "nothing");
     }
 
     fn read(map: &str) -> Result<Vec<String>, String> {

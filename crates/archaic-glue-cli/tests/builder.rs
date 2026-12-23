@@ -458,6 +458,18 @@ async fn the_compiler_is_quoted_and_never_obeyed() {
     );
     // nor does it say where on this machine it works
     assert!(!text.contains(&*s.work.path().to_string_lossy()), "{text}");
+    // nor where the sources lie that it was offered
+    let vendor = offer().vendor.canonicalize().unwrap();
+    assert!(
+        !text.contains(&*vendor.to_string_lossy()) && !text.contains("own/"),
+        "{text}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("Compiling archaic-ports v") && l.ends_with("(archaic-ports)")),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -635,7 +647,10 @@ async fn a_macro_of_an_offered_crate_opens_no_file() {
     assert_eq!(r["error"], "it does not compile", "{text}");
     for p in &places {
         for how in ["incbin", "include"] {
-            let not_found = format!("ould not find {how} file '{}'", p.display());
+            // the offered sources are named without their folder
+            let name = p.strip_prefix(&v).unwrap_or(p);
+            let name = name.strip_prefix("own/0").unwrap_or(name).display();
+            let not_found = format!("ould not find {how} file '{name}'");
             assert!(text.contains(&not_found), "{not_found}\n{text}");
         }
     }
