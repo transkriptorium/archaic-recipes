@@ -35,13 +35,23 @@ pub use program::{pack, program};
 /// Inputs and params in, output or error out, all as JSON.
 pub type CallJson = fn(inputs: &[u8], params: &[u8]) -> Result<Vec<u8>, GlueError>;
 
-/// A function and all there is to know of it. Ports are a name and the type a recipe gives it (`archaic_ports::Port::KIND`).
+/// An input port: its name and the type a recipe gives it (`archaic_ports::Port::KIND`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Input {
+    pub name: &'static str,
+    pub kind: &'static str,
+    /// An `Option`: a recipe may leave it unwired.
+    pub optional: bool,
+}
+
+/// A function and all there is to know of it.
 pub struct GlueFn {
     pub name: &'static str,
     pub version: &'static str,
     /// The crate it is in.
     pub krate: &'static str,
-    pub inputs: &'static [(&'static str, &'static str)],
+    pub inputs: &'static [Input],
+    /// Its name and type.
     pub output: (&'static str, &'static str),
     /// `params.schema.json` as it is.
     pub params_schema: &'static str,
@@ -53,19 +63,25 @@ pub struct GlueFn {
 impl GlueFn {
     /// What a recipe and a catalogue need to know of it.
     pub fn signature(&self) -> serde_json::Value {
-        let map = |ports: &[(&str, &str)]| -> serde_json::Value {
-            let ports = ports.iter().map(|(p, t)| (p.to_string(), (*t).into()));
+        let map = |ports: &mut dyn Iterator<Item = (&str, &str)>| -> serde_json::Value {
+            let ports = ports.map(|(p, t)| (p.to_string(), t.into()));
             serde_json::Value::Object(ports.collect())
         };
+        let optional = self.inputs.iter().filter(|i| i.optional);
+        let optional: Vec<&str> = optional.map(|i| i.name).collect();
         let params: serde_json::Value =
             serde_json::from_str(self.params_schema).unwrap_or_default();
-        serde_json::json!({
+        let mut v = serde_json::json!({
             "name": self.name,
             "version": self.version,
-            "inputs": map(self.inputs),
-            "outputs": map(&[self.output]),
+            "inputs": map(&mut self.inputs.iter().map(|i| (i.name, i.kind))),
+            "outputs": map(&mut [self.output].into_iter()),
             "params_schema": params,
-        })
+        });
+        if !optional.is_empty() {
+            v["optional"] = optional.into();
+        }
+        v
     }
 }
 

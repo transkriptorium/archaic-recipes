@@ -81,6 +81,8 @@ pub struct Catalogue {
     pub contracts: BTreeMap<String, Contract>,
     /// The ports that carry many values, by transform; a transform with an output here is a one-to-many step.
     pub many: BTreeMap<String, BTreeSet<String>>,
+    /// The inputs a recipe may leave unwired, by transform.
+    pub optional: BTreeMap<String, BTreeSet<String>>,
     /// The JSON Schema of a transform's params, for the transforms that declare one.
     pub options: BTreeMap<String, serde_json::Value>,
 }

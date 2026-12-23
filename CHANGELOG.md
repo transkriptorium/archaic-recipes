@@ -8,6 +8,16 @@
 - `glue check` asks for `edition = "2024"`: a function of an older one has to change its `Cargo.toml`.
 - `glue builder`: the `result` of a replay has no `results` any more, each capture comes as an event `page`.
 
+### archaic-recipes-core, archaic-recipes-run
+
+- A set can say which inputs of a transform a recipe may leave unwired (`TransformSet::optional`, `Catalogue::optional`). A step that also works without the page's image then fits a recipe that starts from a document; one that needs the image is refused by `check`, as before.
+
+### archaic-glue
+
+- An input that is an `Option` says so: `GlueFn::inputs` is a list of `Input { name, kind, optional }`, and the signature and the image's label have `optional`.
+
+## Unreleased
+
 ### archaic-recipes-core
 
 - `check` refuses a `models:` entry with the name of another service also when no step names the entry. Once per entry, as the new variant `CheckError::ModelName`; until now it was `ModelService`, once per step.

@@ -434,8 +434,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 });
             }
         }
+        let without = match &n.kind {
+            NodeKind::Transform { name } => cat.optional.get(name),
+            NodeKind::Service { .. } => None,
+        };
         for port in sig.iter().flat_map(|s| s.inputs.keys()) {
-            if !n.inputs.contains_key(port) {
+            if !n.inputs.contains_key(port) && !without.is_some_and(|w| w.contains(port)) {
                 errs.push(CheckError::UnwiredInput {
                     node: n.id.clone(),
                     port: port.clone(),

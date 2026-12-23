@@ -92,6 +92,11 @@ pub trait TransformSet: Send + Sync {
     fn many(&self, _name: &str) -> BTreeSet<String> {
         BTreeSet::new()
     }
+    /// The inputs of transform `name` that a recipe may leave unwired; `apply` then gets its ports without them. The image, for one, of a step that also works on a
+    /// document alone. A set that wraps another passes this on.
+    fn optional(&self, _name: &str) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
     /// The JSON Schema of the transform's params; the recipe check holds a node's `params` against it (without a model transform's `priority`).
     /// A transform with one, or with a many port, gets `{}` when its node has no params.
     fn options(&self, _name: &str) -> Option<serde_json::Value> {

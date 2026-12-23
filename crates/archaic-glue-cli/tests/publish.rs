@@ -103,6 +103,7 @@ fn facts(program: &[u8], fingerprint: char) -> Facts {
             name: "reading_vote".into(),
             version: "0.1.0".into(),
             inputs: page(),
+            optional: Default::default(),
             outputs: page(),
             params_schema: json!({}),
         },

@@ -26,6 +26,7 @@ pub fn description(f: &Facts) -> Value {
         "title": {"en": s.name, "es": s.name},
         "path": "/run",
         "inputs": s.inputs,
+        "optional": s.optional,
         "outputs": s.outputs,
         "health": "/health",
         "memory": {"cpu": {"ram_mib": s.container_mib()}},
