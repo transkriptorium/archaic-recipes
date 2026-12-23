@@ -8,20 +8,24 @@ description = "One Rust function as a step of a recipe, in the host's process or
 
 [features]
 # `fingerprint`, for the programs that build glue functions
-build = ["dep:sha2"]
+build = ["dep:proc-macro2", "dep:sha2"]
 
 [dependencies]
 archaic-glue-macros = { version = "0.13.0", path = "../archaic-glue-macros" }
 archaic-ports.workspace = true
-jsonschema.workspace = true
-linkme = "0.3"
+# exactly: the release after it was a week old
+linkme = "=0.3.38"
+proc-macro2 = { version = "1", optional = true }
 schemars.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# exact numbers, as in archaic-ports
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 sha2 = { version = "0.10", optional = true }
-# writes the `Params` of each function: what it writes must not change by itself. 0.11 needs a second crate, json-serde, in every glue crate
-typify = "=0.10.2"
 
 [dev-dependencies]
 tempfile = "3"
+
+[[test]]
+name = "fingerprint"
+required-features = ["build"]

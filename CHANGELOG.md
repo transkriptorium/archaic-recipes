@@ -4,8 +4,8 @@
 
 Glue functions: a step of a recipe written as one plain Rust function. New crates; the engine does not depend on them yet.
 
-- `archaic-ports`: the types such a function takes and gives (`Lines`, `Regions`, `PageRef`, `Table`, `AltoRef`, `ImageRef`, `Inline`). Images and documents travel as https links, never as bytes.
-- `archaic-glue`: `#[archaic_glue::function]` registers a function under its name and the version of its crate. Every call is held against the function's `params.schema.json`, an error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes.
+- `archaic-ports`: the types such a function takes and gives (`Lines`, `Regions`, `PageRef`, `Table`, `AltoRef`, `ImageRef`, `Inline`). Images and documents travel as https links, never as bytes. They can grow: each is made with `new`, and a field that a function does not know comes back as it was.
+- `archaic-glue`: `#[archaic_glue::function]` registers a function under its name and the version of its crate; the same name twice in one program is an error. `params!` makes the type of its params from `params.schema.json`, which may declare numbers, whole numbers, texts, one of some texts, and yes or no; every call is held against it. An error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes and get the same, every digit and the order of keys included.
 
 ## 0.13.0
 

@@ -1,26 +1,35 @@
 use archaic_ports::*;
-use serde_json::{from_value, json, to_value};
+use serde_json::{Value, from_value, json, to_value};
 
 fn sample() -> Lines {
-    let reading = |slot, text: &str, source: Option<&str>, wc| Reading {
-        slot,
-        text: text.into(),
-        source: source.map(Into::into),
-        wc,
-    };
-    Lines {
-        lines: vec![Line {
-            id: "l1".into(),
-            source: Some("pero".into()),
-            words: vec![Word {
-                readings: vec![
-                    reading(0, "había", None, 0.4985),
-                    reading(2, "habia", Some("qwen"), 0.1 + 0.2),
-                ],
-                locked: true,
-            }],
-        }],
-    }
+    let mut second = Reading::new(2, "habia", 0.1 + 0.2);
+    second.source = Some("qwen".into());
+    let mut word = Word::new(vec![Reading::new(0, "había", 0.4985), second]);
+    word.locked = true;
+    let mut line = Line::new("l1", vec![word]);
+    line.source = Some("pero".into());
+    Lines::new(vec![line])
+}
+
+/// Numbers with all their digits, always the same ones.
+fn floats() -> impl Iterator<Item = f64> {
+    let mut x = 0x9e37_79b9_7f4a_7c15_u64;
+    std::iter::repeat_with(move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    })
+}
+
+#[test]
+fn every_number_comes_back_as_it_was() {
+    let changed = floats().take(200_000).filter(|wc| {
+        let json = serde_json::to_string(&Reading::new(0, "", *wc)).unwrap();
+        let back: Reading = serde_json::from_str(&json).unwrap();
+        back.wc.to_bits() != wc.to_bits()
+    });
+    assert_eq!(changed.count(), 0);
 }
 
 #[test]
@@ -30,10 +39,21 @@ fn lines_json_shape_is_stable() {
     assert_eq!(serde_json::from_str::<Lines>(&json).unwrap(), sample());
 }
 
+/// A function built today meets a page of tomorrow: it gives back what it does not know.
 #[test]
-fn unknown_fields_are_ignored() {
-    let l: Line = from_value(json!({"id": "l1", "words": [], "x": 1})).unwrap();
-    assert_eq!((l.id.as_str(), l.source), ("l1", None));
+fn unknown_fields_are_kept_everywhere() {
+    let link = json!({"uri": "https://store.example/a", "sha256": null, "x": [1]});
+    let keeps = |v: Value, back: Value| assert_eq!(v, back);
+    macro_rules! same {
+        ($($t:ty: $v:tt,)*) => { $({ let v = json!($v); keeps(v.clone(), to_value(from_value::<$t>(v).unwrap()).unwrap()) })* };
+    }
+    same! {
+        Lines: {"x": 1, "lines": [{"id": "l", "source": null, "x": {"y": null}, "words": [{"x": "z", "locked": false, "readings": [
+            {"slot": 0, "text": "a", "source": null, "wc": 0.5, "x": 18446744073709551615u64}]}]}]},
+        Regions: {"x": 1, "regions": [{"id": "r", "kind": "text", "class": null, "polygon": [[-1, 2]], "x": 1.5}]},
+        PageRef: {"x": 1, "page_id": "p", "width": 1, "height": 2, "image": link},
+        Vec<Table>: [{"x": 1, "id": "t", "rows": 1, "cols": 1, "cells": [{"row": 0, "col": 0, "row_span": 1, "col_span": 1, "line_ids": [], "x": 1}]}],
+    }
 }
 
 #[test]
@@ -67,6 +87,7 @@ fn image_ref_must_be_https() {
         );
         assert!(from_value::<AltoRef>(json!({"uri": bad})).is_err(), "{bad}");
     }
+    assert!(ImageRef::new("http://x").is_err() && AltoRef::new("https://x").is_ok());
     let ok = json!({"uri": "https://store.example/a.jpg", "sha256": null});
     assert_eq!(
         to_value(from_value::<ImageRef>(ok.clone()).unwrap()).unwrap(),
@@ -74,13 +95,14 @@ fn image_ref_must_be_https() {
     );
 }
 
-/// JSON has no NaN: written as `null` it would fail far from the function that made it.
 #[test]
-fn a_probability_that_is_no_number_is_refused_when_written() {
-    let mut l = sample();
-    l.lines[0].words[0].readings[1].wc = f64::NAN;
-    let e = serde_json::to_string(&l).unwrap_err().to_string();
-    assert!(e.contains("wc is NaN"), "{e}");
+fn a_probability_is_from_0_to_1() {
+    for bad in [f64::NAN, f64::INFINITY, -0.1, 1.000_000_1] {
+        let e = serde_json::to_string(&Reading::new(0, "a", bad)).unwrap_err();
+        assert!(e.to_string().contains(&format!("wc is {bad}")), "{e}");
+    }
+    let e = serde_json::from_str::<Reading>(r#"{"slot": 0, "text": "a", "wc": 1.5}"#);
+    assert!(e.unwrap_err().to_string().contains("wc is 1.5"));
 }
 
 #[test]
@@ -90,7 +112,8 @@ fn port_kinds() {
         ImageRef::KIND,
         Table::KIND,
         Vec::<Table>::KIND,
-        serde_json::Value::KIND,
+        Value::KIND,
+        Option::<ImageRef>::KIND,
     ];
-    assert_eq!(kinds, ["pool", "image", "json", "json", "json"]);
+    assert_eq!(kinds, ["pool", "image", "json", "json", "json", "image"]);
 }

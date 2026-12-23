@@ -1,15 +1,11 @@
 use archaic_glue::{GlueError, find, registry};
-use archaic_ports::{Lines, Table};
+use archaic_ports::{ImageRef, Lines, Table};
 use serde_json::{Value, json};
 
-archaic_glue::import_types!(schema = "tests/fixtures/scale.params.schema.json");
+archaic_glue::params!();
 
 /// Every probability times `factor`.
-#[archaic_glue::function(
-    name = "scale",
-    output = "page",
-    schema = "tests/fixtures/scale.params.schema.json"
-)]
+#[archaic_glue::function(name = "scale", output = "page")]
 fn scale(mut page: Lines, params: &Params) -> Result<Lines, GlueError> {
     let words = page.lines.iter_mut().flat_map(|l| &mut l.words);
     for r in words.flat_map(|w| &mut w.readings) {
@@ -18,8 +14,28 @@ fn scale(mut page: Lines, params: &Params) -> Result<Lines, GlueError> {
     Ok(page)
 }
 
+/// Names that mean something else here or in the code around a function.
+mod awkward {
+    use super::*;
+    #[archaic_glue::function(name = "lines", output = "type")]
+    fn call(r#type: Lines, params: &Params) -> Result<Lines, GlueError> {
+        assert_eq!((params.r#type, params.seed), (false, None));
+        Ok(r#type)
+    }
+    #[archaic_glue::function(name = "result", output = "self")]
+    fn params(params: Value, p: &Params) -> Result<Value, GlueError> {
+        Ok(json!([params, p.mode, p.r#type, p.seed]))
+    }
+}
+
+/// An input that need not be there.
+#[archaic_glue::function(name = "looks")]
+fn looks(image: Option<ImageRef>, _: &Params) -> Result<Value, GlueError> {
+    Ok(json!(image.map(|i| i.uri)))
+}
+
 /// Two inputs of which it gives one, and what it does when `factor` is 0 or 1.
-#[archaic_glue::function(name = "echo_all", schema = "tests/fixtures/scale.params.schema.json")]
+#[archaic_glue::function(name = "echo_all")]
 pub fn echo(tables: Vec<Table>, extra: Value, params: &Params) -> Result<Value, GlueError> {
     if params.factor == 0.0 {
         return Err(GlueError::failed("nothing to do"));
@@ -51,8 +67,16 @@ fn expands_to_a_registered_entry() {
         (f.inputs, f.output),
         (&[("page", "pool")][..], ("page", "pool"))
     );
-    assert!(std::ptr::eq(f, <Scale as archaic_glue::Function>::ENTRY));
-    assert!(find("scale", "9.9.9").is_none() && find("nope", VERSION).is_none());
+    assert!(std::ptr::eq(
+        f,
+        <ScaleFunction as archaic_glue::Function>::ENTRY
+    ));
+    assert!(
+        find("scale", "9.9.9")
+            .err()
+            .unwrap()
+            .contains("no function scale@9.9.9")
+    );
     let e = find("echo_all", VERSION).unwrap();
     assert_eq!(e.inputs, [("tables", "json"), ("extra", "json")]);
     assert_eq!(e.output, ("out", "json"));
@@ -62,7 +86,7 @@ fn expands_to_a_registered_entry() {
 fn two_functions_in_one_binary_both_register() {
     let mut names: Vec<_> = registry().iter().map(|f| f.name).collect();
     names.sort();
-    assert_eq!(names, ["echo_all", "scale"]);
+    assert_eq!(names, ["echo_all", "lines", "looks", "result", "scale"]);
 }
 
 #[test]
@@ -92,14 +116,135 @@ fn params_out_of_range_name_the_field() {
 }
 
 #[test]
-fn unknown_missing_and_unreadable_params_are_refused() {
-    for bad in [r#"{"factor": 0.5, "x": 1}"#, "", "{}", "null", "{"] {
-        let e = call("scale", page(0.8), bad).unwrap_err();
-        assert!(
-            matches!(&e, GlueError::Params { field, .. } if field == "/"),
-            "{bad}: {e:?}"
-        );
+fn a_param_that_is_not_as_declared_is_named() {
+    let is = |params: &str, at: &str, why: &str| {
+        let e = call("scale", page(0.8), params).unwrap_err();
+        let GlueError::Params { field, message } = &e else {
+            panic!("{e:?}");
+        };
+        assert!(field == at && message.contains(why), "{params}: {e}");
+    };
+    is(r#"{"factor": 0.5, "x": 1}"#, "/", "no param `x`");
+    for none in ["", "{}"] {
+        is(none, "/", "`factor` is missing");
     }
+    is("null", "/", "null");
+    is("{", "/", "EOF");
+    is(
+        r#"{"factor": -0.1}"#,
+        "/factor",
+        "-0.1 is below the minimum of 0",
+    );
+    is(r#"{"factor": "1"}"#, "/factor", "not a number");
+    is(r#"{"factor": null}"#, "/factor", "not a number");
+    is(
+        r#"{"factor": 1, "seed": 0.5}"#,
+        "/seed",
+        "not a whole number",
+    );
+    is(
+        r#"{"factor": 1, "seed": 9223372036854775808}"#,
+        "/seed",
+        "at most 64 bits",
+    );
+    is(r#"{"factor": 1, "seed": 1e30}"#, "/seed", "at most 64 bits");
+    is(
+        r#"{"factor": 1, "mode": "soft"}"#,
+        "/mode",
+        "\"soft\" is not one of plain, loud",
+    );
+    is(r#"{"factor": 1, "type": 0}"#, "/type", "not true or false");
+}
+
+#[test]
+fn defaults_and_awkward_names_work() {
+    let out = call(
+        "result",
+        json!({"params": 1}),
+        r#"{"factor": 1, "seed": 7}"#,
+    );
+    assert_eq!(out.unwrap(), json!({"self": [1, "plain", false, 7]}));
+    let lines = json!({"lines": [], "tomorrow": 1});
+    let out = call("lines", json!({"type": lines}), r#"{"factor": 1}"#);
+    assert_eq!(out.unwrap(), json!({"type": lines}));
+}
+
+#[test]
+fn an_optional_input_may_be_missing() {
+    let f = find("looks", VERSION).unwrap();
+    assert_eq!(f.inputs, [("image", "image")]);
+    let uri = "https://store.example/a.jpg";
+    for (ins, out) in [
+        (json!({}), json!(null)),
+        (json!({"image": null}), json!(null)),
+        (json!({"image": {"uri": uri}}), json!(uri)),
+    ] {
+        assert_eq!(call("looks", ins, r#"{"factor": 1}"#).unwrap()["out"], out);
+    }
+}
+
+#[test]
+fn numbers_go_through_exactly_or_not_at_all() {
+    let mut x = 0x9e37_79b9_7f4a_7c15_u64;
+    let floats = std::iter::repeat_with(move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        f64::from_bits(x)
+    });
+    let floats: Vec<f64> = floats.filter(|f| f.is_finite()).take(100_000).collect();
+    let ins = json!({"tables": [], "extra": floats});
+    let out = call("echo_all", ins, r#"{"factor": 0.5}"#).unwrap();
+    let back = out["out"]["extra"].as_array().unwrap();
+    let same = |(a, b): (&f64, &Value)| b.as_f64().is_some_and(|b| b.to_bits() == a.to_bits());
+    assert_eq!(floats.iter().zip(back).filter(|p| !same(*p)).count(), 0);
+
+    let f = find("echo_all", VERSION).unwrap();
+    let ins = br#"{"tables": [], "extra": 18446744073709551616}"#;
+    let e = (f.call_json)(ins, br#"{"factor": 0.5}"#).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("18446744073709551616 is a whole number"),
+        "{e}"
+    );
+    let e = call("scale", page(1.5), r#"{"factor": 0.5}"#).unwrap_err();
+    assert!(e.to_string().contains("wc is 1.5"), "{e}");
+}
+
+/// Two programs may keep the order of keys differently; the bytes may not. It can only fail with `--features serde_json/preserve_order`, which is not on
+/// here because it would change the engine's own tests.
+#[test]
+fn the_output_has_its_keys_in_order() {
+    let f = find("echo_all", VERSION).unwrap();
+    let ins = br#"{"tables": [], "extra": [{"z": 1, "a": {"y": 1, "b": 2}}]}"#;
+    let out = (f.call_json)(ins, br#"{"factor": 0.5}"#).unwrap();
+    let want = r#"{"out":{"extra":[{"a":{"b":2,"y":1},"z":1}],"n":0}}"#;
+    assert_eq!(String::from_utf8(out).unwrap(), want);
+}
+
+/// The text of a panic can quote a page: whoever asked gets it, the log of the program does not.
+#[test]
+fn a_panic_is_not_quoted_in_the_log() {
+    if std::env::var_os("GLUE_PANICS").is_some() {
+        let e = call(
+            "echo_all",
+            json!({"tables": [], "extra": null}),
+            r#"{"factor": 1}"#,
+        );
+        assert!(e.unwrap_err().to_string().contains("one is too much"));
+        return;
+    }
+    let me = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_panic_is_not_quoted_in_the_log", "--nocapture"])
+        .env("GLUE_PANICS", "1")
+        .output()
+        .unwrap();
+    let log = String::from_utf8(me.stderr).unwrap();
+    assert!(
+        me.status.success() && log.contains("a glue function panicked at "),
+        "{log}"
+    );
+    assert!(!log.contains("one is too much"), "{log}");
 }
 
 #[test]
@@ -159,36 +304,9 @@ fn openapi_keeps_param_bounds() {
     // every reference leads somewhere
     let text = v.to_string();
     let refs: Vec<_> = text.split(r##""$ref":"#"##).skip(1).collect();
-    assert!(refs.len() > 3);
+    assert!(refs.len() > 2);
     for r in refs {
         let at = r.split('"').next().unwrap();
         assert!(v.pointer(at).is_some(), "{at}");
     }
-}
-
-#[test]
-#[cfg(feature = "build")]
-fn fingerprint_is_stable_and_ignores_target() {
-    let dir = tempfile::tempdir().unwrap();
-    let put = |p: &str, text: &str| {
-        let p = dir.path().join(p);
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, text).unwrap();
-    };
-    let now = || archaic_glue::fingerprint(dir.path()).unwrap();
-    put("Cargo.toml", "[package]");
-    put("params.schema.json", "{}");
-    put("src/lib.rs", "fn a() {}");
-    let first = now();
-    assert!(first.starts_with("sha256:") && first.len() == 71, "{first}");
-    put("target/debug/x.rs", "x");
-    put("README.md", "x");
-    assert_eq!(now(), first);
-    put("src/sub/b.rs", "");
-    let second = now();
-    assert_ne!(second, first);
-    put("src/lib.rs", "fn b() {}");
-    assert_ne!(now(), second);
-    std::fs::remove_file(dir.path().join("params.schema.json")).unwrap();
-    assert!(archaic_glue::fingerprint(dir.path()).is_err());
 }

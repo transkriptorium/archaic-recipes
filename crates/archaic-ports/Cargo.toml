@@ -10,4 +10,5 @@ description = "The types glue functions take and give"
 base64.workspace = true
 schemars.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# exact numbers in and out: without it one float in ten comes back changed in its last digit
+serde_json = { workspace = true, features = ["float_roundtrip"] }

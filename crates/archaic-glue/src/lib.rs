@@ -1,26 +1,30 @@
 //! A glue function is one plain Rust function in a crate of its own, used as a step of a recipe:
 //!
 //! ```ignore
-//! archaic_glue::import_types!(schema = "params.schema.json"); // the type `Params`
+//! archaic_glue::params!(); // the type `Params`, from params.schema.json
 //!
 //! #[archaic_glue::function(name = "scale", output = "page")]
 //! pub fn scale(page: Lines, params: &Params) -> Result<Lines, GlueError> { ... }
 //! ```
 //!
-//! Its inputs are ports by their names, its output the port `output` (`out` without it), its version that of the crate. `params.schema.json` declares the
-//! params: every call is held against it, and its `title` must be the name of the type. The attribute registers the function (`find`) and makes the type
-//! `Scale`, by which a program can serve it. A host calls it in its own process or as a service; both go through the same bytes.
+//! Its inputs are ports by their names, its output the port `output` (`out` without it), its version that of the crate. A param is a number, a whole
+//! number, a text, one of some texts, or yes or no; `params.schema.json` says which there are, with their bounds and defaults, and every call is held
+//! against it. A param that is neither required nor has a default is an `Option`. The attribute registers the function (`find`) and makes the type
+//! `ScaleFunction`, by which a program can serve it. A host calls it in its own process or as a service; both go through the same bytes.
+//!
+//! What can't be seen from here: `json!(f64::NAN)` is `null` from the start.
 mod call;
 mod error;
 #[cfg(feature = "build")]
 mod fingerprint;
 mod openapi;
+mod params;
 
-pub use archaic_glue_macros::function;
+pub use archaic_glue_macros::{function, params};
 pub use error::GlueError;
 #[cfg(feature = "build")]
 pub use fingerprint::fingerprint;
-pub use typify::import_types;
+pub use params::Params;
 
 /// Inputs and params in, output or error out, all as JSON.
 pub type CallJson = fn(inputs: &[u8], params: &[u8]) -> Result<Vec<u8>, GlueError>;
@@ -48,9 +52,18 @@ pub fn registry() -> &'static [GlueFn] {
     &REGISTRY
 }
 
-pub fn find(name: &str, version: &str) -> Option<&'static GlueFn> {
+/// The function `name@version`. An error when none is linked, and when two are, which would leave the choice to the linker.
+pub fn find(name: &str, version: &str) -> Result<&'static GlueFn, String> {
     let is = |f: &&GlueFn| f.name == name && f.version == version;
-    registry().iter().find(is)
+    let mut found = registry().iter().filter(is);
+    match (found.next(), found.next()) {
+        (Some(f), None) => Ok(f),
+        (None, _) => Err(format!("no function {name}@{version} is linked")),
+        (Some(a), Some(b)) => Err(format!(
+            "{name}@{version} is linked twice, from {} and from {}",
+            a.krate, b.krate
+        )),
+    }
 }
 
 /// The type `#[function]` makes for each function.
@@ -61,8 +74,9 @@ pub trait Function: 'static {
 /// For the code the attribute writes.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::call::{ParamsCheck, call};
+    pub use crate::call::call;
     pub use crate::openapi::openapi;
+    pub use crate::params::{Kind, Rule};
     pub use archaic_ports::Port;
     pub use std::vec::Vec;
     pub use {linkme, schemars, serde};

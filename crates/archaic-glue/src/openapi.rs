@@ -23,12 +23,7 @@ pub fn openapi<I: JsonSchema, O: JsonSchema>(f: &GlueFn) -> Value {
         "422": error(&mut g, "A param or an input is not as declared; nothing was run"),
         "500": error(&mut g, "The function failed"),
     });
-    let mut params: Value = serde_json::from_str(f.params_schema).unwrap_or_default();
-    if let Some(m) = params.as_object_mut() {
-        // its own document, so that its references stay inside it
-        let id = "params.schema.json".into();
-        m.entry("$id").or_insert(id);
-    }
+    let params: Value = serde_json::from_str(f.params_schema).unwrap_or_default();
     let get = |id: &str, what: &str| {
         let ok = json!({"description": what, "content": json_body(json!({"type": "object"}))});
         json!({"get": {"operationId": id, "responses": {"200": ok}}})

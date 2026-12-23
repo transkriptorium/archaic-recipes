@@ -1,12 +1,16 @@
-//! `#[archaic_glue::function]`; see that crate.
+//! `#[archaic_glue::function]` and `archaic_glue::params!`; see that crate.
+mod schema;
+
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{format_ident, quote};
+use schema::{Kind, Param};
 use syn::ext::IdentExt;
 use syn::parse::Parser;
 use syn::spanned::Spanned;
 use syn::{
-    Error, FnArg, GenericArgument, ItemFn, LitStr, Pat, PathArguments, Result, ReturnType, Type,
+    Error, FnArg, GenericArgument, Ident, ItemFn, LitStr, Pat, PathArguments, Result, ReturnType,
+    Type,
 };
 
 #[proc_macro_attribute]
@@ -20,10 +24,82 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
     out.into()
 }
 
+/// The type `Params`, from the `params.schema.json` of the crate.
+#[proc_macro]
+pub fn params(input: TokenStream) -> TokenStream {
+    let input = Tokens::from(input);
+    let made = if input.is_empty() {
+        let path = std::path::Path::new(&env("CARGO_MANIFEST_DIR")).join("params.schema.json");
+        std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| schema::read(&t))
+            .map(|p| params_type(&p))
+    } else {
+        Err("it takes nothing: a function's schema is the params.schema.json of its crate".into())
+    };
+    let made = made.unwrap_or_else(|e| {
+        let e = Error::new(Span::call_site(), format!("params.schema.json: {e}"));
+        e.into_compile_error()
+    });
+    made.into()
+}
+
+fn params_type(all: &[Param]) -> Tokens {
+    let field = |p: &Param| {
+        let name = field_name(&p.name);
+        let ty = match p.kind {
+            Kind::Number => quote!(f64),
+            Kind::Integer => quote!(i64),
+            Kind::Text => quote!(::std::string::String),
+            Kind::Flag => quote!(bool),
+        };
+        let ty = match p.required || p.default.is_some() {
+            true => ty,
+            false => quote!(::core::option::Option<#ty>),
+        };
+        let (doc, key) = (&p.doc, &p.name);
+        quote!(#[doc = #doc] #[serde(rename = #key)] pub #name: #ty)
+    };
+    let rule = |p: &Param| {
+        let name = &p.name;
+        let kind = format_ident!("{}", format!("{:?}", p.kind));
+        let or = |v: Option<Tokens>| match v {
+            Some(v) => quote!(::core::option::Option::Some(#v)),
+            None => quote!(::core::option::Option::None),
+        };
+        let (min, max) = (or(p.min.map(|v| quote!(#v))), or(p.max.map(|v| quote!(#v))));
+        let default = or(p.default.as_ref().map(|v| quote!(#v)));
+        let (one_of, required) = (&p.one_of, p.required);
+        quote!(p::Rule { name: #name, kind: p::Kind::#kind, min: #min, max: #max, one_of: &[#(#one_of),*], required: #required, default: #default })
+    };
+    let (fields, rules) = (all.iter().map(field), all.iter().map(rule));
+    quote! {
+        /// The params of this function, as `params.schema.json` declares them.
+        #[derive(Debug, Clone, PartialEq, ::archaic_glue::__private::serde::Deserialize)]
+        #[serde(crate = "::archaic_glue::__private::serde")]
+        pub struct Params { #(#fields,)* }
+
+        const _: () = {
+            use ::archaic_glue::__private as p;
+            impl ::archaic_glue::Params for Params {
+                const SCHEMA: &'static str = ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/params.schema.json"));
+                const RULES: &'static [p::Rule] = &[#(#rules),*];
+            }
+        };
+    }
+}
+
+/// A name as a field, also when Rust uses the word itself.
+fn field_name(name: &str) -> Ident {
+    syn::parse_str(name).unwrap_or_else(|_| match name {
+        "self" | "super" | "crate" => format_ident!("{name}_"),
+        _ => format_ident!("r#{name}"),
+    })
+}
+
 struct Attr {
     name: LitStr,
     output: LitStr,
-    schema: LitStr,
 }
 
 fn env(key: &str) -> String {
@@ -31,16 +107,18 @@ fn env(key: &str) -> String {
 }
 
 fn attr(tokens: Tokens) -> Result<Attr> {
-    let (mut name, mut version, mut output, mut schema) = (None, None, None, None);
+    let (mut name, mut version, mut output) = (None, None, None);
     syn::meta::parser(|m| {
         let of = |s: &str| m.path.is_ident(s);
         let slot = match () {
             _ if of("name") => &mut name,
             _ if of("version") => &mut version,
             _ if of("output") => &mut output,
-            _ if of("schema") => &mut schema,
-            _ => return Err(m.error("expected name, version, output or schema")),
+            _ => return Err(m.error("expected name, version or output")),
         };
+        if slot.is_some() {
+            return Err(m.error("it is given twice"));
+        }
         *slot = Some(m.value()?.parse::<LitStr>()?);
         Ok(())
     })
@@ -65,12 +143,8 @@ fn attr(tokens: Tokens) -> Result<Attr> {
         let why = format!("the crate version {own} is not MAJOR.MINOR.PATCH in digits");
         return Err(Error::new(Span::call_site(), why));
     }
-    let or = |v: Option<LitStr>, d: &str| v.unwrap_or_else(|| LitStr::new(d, Span::call_site()));
-    Ok(Attr {
-        name,
-        output: or(output, "out"),
-        schema: or(schema, "params.schema.json"),
-    })
+    let output = output.unwrap_or_else(|| LitStr::new("out", Span::call_site()));
+    Ok(Attr { name, output })
 }
 
 /// `T` of `Result<T, ...>`.
@@ -78,26 +152,29 @@ fn ok_type(out: &ReturnType) -> Option<&Type> {
     let ReturnType::Type(_, t) = out else {
         return None;
     };
-    let Type::Path(p) = &**t else { return None };
-    let last = p.path.segments.last().filter(|s| s.ident == "Result")?;
-    let PathArguments::AngleBracketed(a) = &last.arguments else {
-        return None;
-    };
-    match a.args.first()? {
-        GenericArgument::Type(t) => Some(t),
+    match &**t {
+        Type::Path(p) if last(p) == "Result" => match &p.path.segments.last()?.arguments {
+            PathArguments::AngleBracketed(a) => match a.args.first()? {
+                GenericArgument::Type(t) => Some(t),
+                _ => None,
+            },
+            _ => None,
+        },
         _ => None,
     }
 }
 
+fn last(p: &syn::TypePath) -> String {
+    let last = p.path.segments.last();
+    last.map_or(String::new(), |s| s.ident.to_string())
+}
+
 fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
-    let Attr {
-        name,
-        output,
-        schema,
-    } = attr(tokens)?;
+    let Attr { name, output } = attr(tokens)?;
     let sig = &f.sig;
-    if sig.asyncness.is_some() || sig.unsafety.is_some() || !sig.generics.params.is_empty() {
-        let why = "a glue function is a plain function: not async, not unsafe, not generic";
+    let plain = sig.asyncness.is_none() && sig.unsafety.is_none() && sig.abi.is_none();
+    if !plain || !sig.generics.params.is_empty() || sig.generics.where_clause.is_some() {
+        let why = "a glue function is a plain function: not async, not unsafe, no generics and no lifetimes";
         return Err(Error::new(sig.span(), why));
     }
     let (mut ports, mut types) = (vec![], vec![]);
@@ -114,28 +191,46 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
         Error::new(sig.inputs.span(), why)
     })?;
     for a in args {
-        let port = match a {
-            FnArg::Typed(a) => match &*a.pat {
-                Pat::Ident(p) if p.by_ref.is_none() && p.subpat.is_none() => {
-                    Some((&p.ident, &a.ty))
-                }
-                _ => None,
-            },
-            FnArg::Receiver(_) => None,
+        let FnArg::Typed(a) = a else {
+            return Err(Error::new(
+                a.span(),
+                "a glue function is no method: it has no `self`",
+            ));
         };
-        let why = "an input is `name: Type`; the name is the port's";
-        let (ident, ty) = port.ok_or_else(|| Error::new(a.span(), why))?;
-        ports.push(ident);
-        types.push(ty);
+        let ident = match &*a.pat {
+            Pat::Ident(p) if p.by_ref.is_none() && p.subpat.is_none() => &p.ident,
+            p => {
+                return Err(Error::new(
+                    p.span(),
+                    "an input is `name: Type`; the name is the port's",
+                ));
+            }
+        };
+        let why = match &*a.ty {
+            Type::Reference(_) => "an input is taken whole, not by reference: `page: Lines`",
+            Type::ImplTrait(_) => "an input names its type: `page: Lines`, not `impl ...`",
+            _ => {
+                ports.push(ident);
+                types.push(&a.ty);
+                continue;
+            }
+        };
+        return Err(Error::new(a.ty.span(), why));
     }
     let out = ok_type(&sig.output).ok_or_else(|| {
         let why =
             "a glue function gives `Result<T, GlueError>`, T being the type of its output port";
         Error::new(sig.output.span(), why)
     })?;
-    let why = "the name of an output is a word that Rust does not use itself";
-    let out_ident = output.parse::<syn::Ident>();
-    let out_ident = out_ident.map_err(|_| Error::new(output.span(), why))?;
+    if matches!(out, Type::Path(p) if last(p) == "Option") {
+        let why = "an output is always there: give the type itself, or an error";
+        return Err(Error::new(out.span(), why));
+    }
+    let good = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let word = output.value();
+    if !word.starts_with(|c: char| c.is_ascii_alphabetic()) || !word.chars().all(good) {
+        return Err(Error::new(output.span(), "the name of an output is a word"));
+    }
 
     let pascal: String = name
         .value()
@@ -145,11 +240,8 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
             [first.to_ascii_uppercase(), rest.to_owned()]
         })
         .collect();
-    let entry = format_ident!("{pascal}", span = name.span());
-    let (ins, outs) = (
-        format_ident!("{pascal}Inputs"),
-        format_ident!("{pascal}Output"),
-    );
+    // the only name this adds beside the function: with its ending it is not one the file imports, as `Lines` or `Result` would be
+    let entry = format_ident!("{pascal}Function", span = name.span());
     let func = &sig.ident;
     let names = ports.iter().map(|p| p.unraw().to_string());
     let derive = quote! {
@@ -159,44 +251,43 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
     Ok(quote! {
         #f
 
-        #[derive(::archaic_glue::__private::serde::Deserialize, ::archaic_glue::__private::schemars::JsonSchema)]
-        #derive
-        pub struct #ins { #(pub #ports: #types,)* }
-
-        #[derive(::archaic_glue::__private::serde::Serialize, ::archaic_glue::__private::schemars::JsonSchema)]
-        #derive
-        pub struct #outs { pub #out_ident: #out }
-
         /// This function for the program that serves it.
         pub struct #entry;
 
         const _: () = {
-            use ::archaic_glue::__private as p;
+            use ::archaic_glue::__private as __glue;
 
-            const PARAMS: &str = ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #schema));
-            static CHECK: p::ParamsCheck = p::ParamsCheck::new(PARAMS);
+            #[derive(__glue::serde::Deserialize, __glue::schemars::JsonSchema)]
+            #derive
+            #[schemars(title = "Inputs")]
+            struct __GlueInputs { #(#ports: #types,)* }
 
-            fn call(inputs: &[u8], params: &[u8]) -> ::core::result::Result<p::Vec<u8>, ::archaic_glue::GlueError> {
-                p::call(&CHECK, inputs, params, |i: #ins, params: &#params| {
-                    ::core::result::Result::Ok(#outs { #out_ident: #func(#(i.#ports,)* params)? })
+            #[derive(__glue::serde::Serialize, __glue::schemars::JsonSchema)]
+            #derive
+            #[schemars(title = "Output")]
+            struct __GlueOutput { #[serde(rename = #output)] out: #out }
+
+            fn __glue_call(__glue_json: &[u8], __glue_given: &[u8]) -> ::core::result::Result<__glue::Vec<u8>, ::archaic_glue::GlueError> {
+                __glue::call(__glue_json, __glue_given, |__glue_in: __GlueInputs, __glue_params: &#params| {
+                    ::core::result::Result::Ok(__GlueOutput { out: #func(#(__glue_in.#ports,)* __glue_params)? })
                 })
             }
 
-            #[p::linkme::distributed_slice(::archaic_glue::REGISTRY)]
+            #[__glue::linkme::distributed_slice(::archaic_glue::REGISTRY)]
             #[linkme(crate = ::archaic_glue::__private::linkme)]
-            static ENTRY: ::archaic_glue::GlueFn = ::archaic_glue::GlueFn {
+            static __GLUE_ENTRY: ::archaic_glue::GlueFn = ::archaic_glue::GlueFn {
                 name: #name,
                 version: ::core::env!("CARGO_PKG_VERSION"),
                 krate: ::core::env!("CARGO_PKG_NAME"),
-                inputs: &[#((#names, <#types as p::Port>::KIND),)*],
-                output: (#output, <#out as p::Port>::KIND),
-                params_schema: PARAMS,
-                call_json: call,
-                openapi: || p::openapi::<#ins, #outs>(&ENTRY),
+                inputs: &[#((#names, <#types as __glue::Port>::KIND),)*],
+                output: (#output, <#out as __glue::Port>::KIND),
+                params_schema: <#params as ::archaic_glue::Params>::SCHEMA,
+                call_json: __glue_call,
+                openapi: || __glue::openapi::<__GlueInputs, __GlueOutput>(&__GLUE_ENTRY),
             };
 
             impl ::archaic_glue::Function for #entry {
-                const ENTRY: &'static ::archaic_glue::GlueFn = &ENTRY;
+                const ENTRY: &'static ::archaic_glue::GlueFn = &__GLUE_ENTRY;
             }
         };
     })
@@ -211,45 +302,51 @@ mod tests {
         expand(attr, &f).unwrap_err().to_string()
     }
 
-    fn good() -> ItemFn {
-        parse_quote!(
-            fn f(page: Lines, params: &Params) -> Result<Lines, GlueError> {}
-        )
+    fn with(args: Tokens) -> ItemFn {
+        parse_quote!(fn f(#args) -> Result<Lines, GlueError> {})
     }
 
     #[test]
     fn what_is_no_glue_function_is_refused_in_words() {
+        let good = || with(quote!(page: Lines, params: &Params));
         let own = env("CARGO_PKG_VERSION");
         assert!(expand(quote!(name = "f"), &good()).is_ok());
         assert!(expand(quote!(name = "f", version = #own), &good()).is_ok());
-        let e = refused(quote!(name = "f", version = "9.9.9"), good());
-        assert!(e.contains("version 9.9.9 is not the crate version"), "{e}");
-        assert!(refused(quote!(), good()).contains("name"));
-        assert!(refused(quote!(name = "f", nmae = "g"), good()).contains("expected name"));
-        assert!(refused(quote!(name = "f", output = "a b"), good()).contains("output"));
+        for (attr, why) in [
+            (
+                quote!(name = "f", version = "9.9.9"),
+                "version 9.9.9 is not the crate version",
+            ),
+            (quote!(), "name = \"...\" is missing"),
+            (quote!(name = "f", nmae = "g"), "expected name"),
+            (quote!(name = "f", name = "g"), "given twice"),
+            (quote!(name = "f", output = "a b"), "output is a word"),
+            (quote!(name = "f", output = ""), "output is a word"),
+        ] {
+            let e = refused(attr, good());
+            assert!(e.contains(why), "{e}");
+        }
         for name in ["", "Read-It", "1a", "_a", "año", &"a".repeat(49)] {
             let e = refused(quote!(name = #name), good());
             assert!(e.contains("small letter"), "{name}: {e}");
         }
-        let cases: [(ItemFn, &str); 7] = [
+        let cases: Vec<(ItemFn, &str)> = vec![
             (
-                parse_quote!(
-                    fn f(page: Lines) -> Result<Lines, GlueError> {}
-                ),
+                with(quote!(page: Lines)),
                 "the last argument must be the params",
             ),
             (
-                parse_quote!(
-                    fn f(p: &mut Params) -> Result<Lines, GlueError> {}
-                ),
+                with(quote!(p: &mut Params)),
                 "the last argument must be the params",
             ),
+            (with(quote!()), "the last argument must be the params"),
             (
-                parse_quote!(
-                    fn f((a, b): Lines, p: &Params) -> Result<Lines, GlueError> {}
-                ),
-                "an input is",
+                with(quote!((a, b): Lines, p: &Params)),
+                "an input is `name: Type`",
             ),
+            (with(quote!(page: &Lines, p: &Params)), "not by reference"),
+            (with(quote!(page: impl Port, p: &Params)), "names its type"),
+            (with(quote!(self, p: &Params)), "no `self`"),
             (
                 parse_quote!(
                     fn f(page: Lines, p: &Params) -> Lines {}
@@ -264,6 +361,12 @@ mod tests {
             ),
             (
                 parse_quote!(
+                    fn f(p: &Params) -> Result<Option<Lines>, GlueError> {}
+                ),
+                "always there",
+            ),
+            (
+                parse_quote!(
                     async fn f(p: &Params) -> Result<Lines, GlueError> {}
                 ),
                 "not async",
@@ -272,7 +375,13 @@ mod tests {
                 parse_quote!(
                     fn f<T>(p: &Params) -> Result<T, GlueError> {}
                 ),
-                "not generic",
+                "no generics",
+            ),
+            (
+                parse_quote!(
+                    fn f<'a>(p: &'a Params) -> Result<Lines, GlueError> {}
+                ),
+                "no lifetimes",
             ),
         ];
         for (f, why) in cases {
