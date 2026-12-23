@@ -524,6 +524,10 @@ types:
     assert_eq!(running(RunParams::default().set("mode", "fine")), 1);
     assert_eq!(r.about(PortType::Alto).title.get("es"), "Page file");
     assert_ne!(r.about(PortType::Image).title.get("es"), "");
+    // a run is checked without the steps it leaves out: a service that none of the others calls is no mistake
+    let mut without = r.clone();
+    without.nodes.iter_mut().for_each(|n| n.uses.clear());
+    assert!(check(&without, &cat()).is_ok());
     // no model server is asked for
     assert!(r.models.is_empty());
 
@@ -535,7 +539,6 @@ types:
         ),
         ("model: finder", "model: \" \"", "empty"),
         ("licence: Apache-2.0", "licence: \"\"", "empty"),
-        ("\n  layout:", "\n  outlay:", "no step calls"),
         (
             "${params.mode}\", plain]}}",
             "${params.mood}\", plain]}}",

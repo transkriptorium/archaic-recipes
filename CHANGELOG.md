@@ -8,7 +8,7 @@ A recipe can say what travels between its steps and which models its services ru
 - `service_models:` lists the models a service runs by itself, with an optional `licence` and `when`. It is only a statement: no run, check or deployer asks for them, unlike `models:`.
 - An input or output may have a `title`, and an entry of `models:` a `licence`.
 - A node may name `layout` in `uses:`.
-- `check` refuses bad texts in all of these, a service model without a name or title, with an empty one, with a `when` that is no condition or for a service that no step calls, and words for a type that does not exist.
+- `check` refuses bad texts in all of these, a service model without a name or title, with an empty one or with a `when` that is no condition, and words for a type that does not exist.
 
 A recipe with a `licence` under `models:` or with `uses: [layout]` needs this version or a newer one: an older one refuses it. That includes the `archaic-recipes` binary that archaic-deploy calls: update it before such a recipe reaches it.
 
