@@ -210,7 +210,7 @@ async fn a_program_of_the_builder_becomes_an_image() {
     assert_eq!(
         (&c["Entrypoint"], &c["User"], c.get("Cmd")),
         (
-            &json!(["/glue", "serve", "/svc"]),
+            &json!(["/glue", "serve", "--closed", "/svc"]),
             &json!("65532:65532"),
             None
         )

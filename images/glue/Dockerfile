@@ -20,11 +20,11 @@ ENV TMPDIR=/work
 USER 65532:65532
 EXPOSE 8000
 # the port comes after these
-ENTRYPOINT ["glue", "builder", "--vendor", "/opt/glue/vendor", "--work", "/work/glue", "--key-file", "/run/secrets/receipt"]
+ENTRYPOINT ["glue", "builder", "--closed", "--vendor", "/opt/glue/vendor", "--work", "/work/glue", "--key-file", "/run/secrets/receipt"]
 
 FROM gcr.io/distroless/cc-debian13@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS publisher
 COPY --from=made /src/target/release/glue /glue
 USER 65532:65532
 EXPOSE 8000
 # where to push, the account and the port come after these
-ENTRYPOINT ["/glue", "publisher", "--key-file", "/run/secrets/receipt"]
+ENTRYPOINT ["/glue", "publisher", "--closed", "--key-file", "/run/secrets/receipt"]

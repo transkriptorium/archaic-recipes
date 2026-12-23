@@ -12,6 +12,8 @@ failed=0
 cleanup() {
   docker rm -f -v $id-builder $id-publisher $id-registry $id-function $id-small >/dev/null 2>&1
   docker network rm $id-closed $id-open >/dev/null 2>&1
+  # only what this script has built, by the names it gave
+  docker rmi $id:builder $id:publisher >/dev/null 2>&1
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -20,8 +22,10 @@ say() { # <name> <0 for good>
 }
 # a test that something can NOT be done says nothing about a container that is not there
 up() { [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$1" 2>/dev/null)" = "true 0" ]; }
-image() { docker build -q -f "$root/images/glue/Dockerfile" --target "$1" "$root"; }
-builder=${1:-$(image builder)} && publisher=${2:-$(image publisher)} && [ -n "$builder" ] && [ -n "$publisher" ] || exit 1
+image() { docker build -q -t "$id:$1" -f "$root/images/glue/Dockerfile" --target "$1" "$root"; }
+builder=${1:-} publisher=${2:-}
+[ -n "$builder" ] || { image builder >/dev/null && builder=$id:builder; } || exit 1
+[ -n "$publisher" ] || { image publisher >/dev/null && publisher=$id:publisher; } || exit 1
 
 # nothing_of_ours: a compiler can read what is in its image. The layers of the base are the base's own, by their digests; whatever the others hold is unpacked and
 # compared file by file, whoever may read it.
@@ -178,6 +182,31 @@ page='{"page":{"lines":[{"id":"l1","words":[{"readings":[{"slot":0,"text":"a","w
 [ "$(curl -s "$f/health" | jq -r .fingerprint)" = "$print" ] && [[ $print == sha256:* ]]; say it_says_its_fingerprint $?
 docker inspect -f '{{index .Config.Labels "archaic-deploy.service"}}' "$ref" | jq -e '.schema == 1 and .memory.cpu.ram_mib == 2304' >/dev/null
 say its_label_says_its_memory $?
+
+# Started by somebody who leaves a wall out, or by a deployer that has never heard of them, each image says which one is missing and ends.
+# usage: refuses <image> <word it says> <options of docker run>
+refuses() {
+  local image=$1 word=$2 said
+  shift 2
+  said=$(timeout 30 docker run --rm "$@" "$image" "${args[@]}" 2>&1) && return 1
+  [[ $said == *"this container is not closed: "*"$word"* ]] || { echo "$image without '$word': $said" | cut -c1-400; return 1; }
+}
+rest=(--user 2000000125:2000000125 --memory 2304m --memory-swap 2304m --pids-limit 256)
+ro=(--read-only) caps=(--cap-drop ALL) nnp=(--security-opt no-new-privileges)
+key=(-v "$work/receipt:/run/secrets/receipt:ro" --tmpfs "$(folder exec 64m)")
+all=0
+for one in "$ref" "$builder" "$publisher"; do
+  more=() net=(--network $id-closed) args=(8000)
+  [ "$one" = "$publisher" ] && args=(--registry registry.example/archaic 8000)
+  [ "$one" = "$ref" ] || more=("${key[@]}")
+  refuses "$one" "capabilities" "${rest[@]}" "${ro[@]}" "${nnp[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "more rights" "${rest[@]}" "${ro[@]}" "${caps[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "can be written" "${rest[@]}" "${caps[@]}" "${nnp[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "memory has no limit" --user 2000000125:2000000125 --pids-limit 256 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "processes have no limit" --user 2000000125:2000000125 --memory 2304m --pids-limit -1 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
+  [ "$one" = "$publisher" ] || refuses "$one" "leads out" "${rest[@]}" "${closed[@]}" --network $id-open "${more[@]}" || all=1
+done
+say no_image_starts_without_its_walls $all
 docker rm -f $id-function >/dev/null 2>&1; docker rmi "$ref" >/dev/null 2>&1
 
 mib() { echo $(($(docker image inspect -f '{{.Size}}' "$1") >> 20)); }

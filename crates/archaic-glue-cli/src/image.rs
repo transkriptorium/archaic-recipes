@@ -375,7 +375,10 @@ fn configured(base: &[u8], f: &Facts, unpacked: Vec<String>) -> Result<Vec<u8>, 
     let env = env.get_or_insert_default();
     env.push(format!("GLUE_FINGERPRINT={}", f.fingerprint).into());
     config.insert("Env".into(), env.clone().into());
-    config.insert("Entrypoint".into(), json!(["/glue", "serve", "/svc"]));
+    config.insert(
+        "Entrypoint".into(),
+        json!(["/glue", "serve", "--closed", "/svc"]),
+    );
     config.remove("Cmd");
     config.insert("User".into(), USER.into());
     config.insert("ExposedPorts".into(), json!({"8000/tcp": {}}));

@@ -3,6 +3,7 @@
 pub mod audit;
 pub mod builder;
 pub mod check;
+pub mod closed;
 pub mod compile;
 pub mod image;
 pub mod init;
