@@ -1,4 +1,7 @@
 //! The publisher, against a registry that is a map in memory.
+#[path = "common/elf.rs"]
+mod elf;
+
 use archaic_glue_cli::compile::hex;
 use archaic_glue_cli::image::{LABEL, Registry};
 use archaic_glue_cli::program::Signature;
@@ -160,7 +163,7 @@ async fn publish(s: &Site, receipt: Option<Receipt>, program: &[u8]) -> (u16, Va
 #[tokio::test]
 async fn a_program_of_the_builder_becomes_an_image() {
     let s = site(None).await;
-    let program = b"\x7fELF a program";
+    let program = &elf::plain("a program");
     let receipt = || Some(Receipt::write(&key("k"), &facts(program, 'a')));
     let (status, v) = publish(&s, receipt(), program).await;
     assert_eq!(status, 200, "{v}");
@@ -193,10 +196,7 @@ async fn a_program_of_the_builder_becomes_an_image() {
     };
     let (ours, theirs) = (unpacked(1), unpacked(2));
     assert_eq!((ours.0.as_str(), &ours.1[..]), ("glue", &b"glue"[..]));
-    assert_eq!(
-        (theirs.0.as_str(), &theirs.1[..]),
-        ("svc", program.as_slice())
-    );
+    assert_eq!((theirs.0.as_str(), &theirs.1[..]), ("svc", &program[..]));
     let c: Value = serde_json::from_slice(blob(&m["config"])).unwrap();
     assert_eq!(
         c["rootfs"]["diff_ids"],
@@ -234,8 +234,8 @@ async fn a_program_of_the_builder_becomes_an_image() {
     // the same version with other code
     let (status, v) = publish(
         &s,
-        Some(Receipt::write(&key("k"), &facts(b"other", 'b'))),
-        b"other",
+        Some(Receipt::write(&key("k"), &facts(&elf::plain("other"), 'b'))),
+        &elf::plain("other"),
     )
     .await;
     assert_eq!(status, 409);
@@ -294,7 +294,12 @@ async fn the_account_goes_to_no_other_host() {
     let elsewhere = Store::default();
     let host = serve(Router::new().fallback(answer).with_state(elsewhere.clone())).await;
     let s = site(Some(&format!("http://{host}"))).await;
-    let (status, v) = publish(&s, Some(Receipt::write(&key("k"), &facts(b"x", 'a'))), b"x").await;
+    let (status, v) = publish(
+        &s,
+        Some(Receipt::write(&key("k"), &facts(&elf::plain("x"), 'a'))),
+        &elf::plain("x"),
+    )
+    .await;
     assert_eq!(status, 502);
     assert!(v["error"].as_str().unwrap().contains("another host"), "{v}");
     assert!(!v.to_string().contains("secret"));
@@ -311,4 +316,21 @@ fn a_base_must_be_pinned() {
         vec![],
     );
     assert!(r.err().unwrap().contains("not pinned"));
+}
+
+/// The builder looks at this too, and so does `glue serve`. A receipt is no reason to push what loads other libraries.
+#[tokio::test]
+async fn a_program_that_loads_more_is_not_pushed() {
+    let s = site(None).await;
+    let before = s.store.0.lock().unwrap().len();
+    let program = elf::elf(elf::LOADER, &[(1, "libc.so.6"), (1, "libz.so.1")], "");
+    let (status, v) = publish(
+        &s,
+        Some(Receipt::write(&key("k"), &facts(&program, 'a'))),
+        &program,
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert!(v["error"].as_str().unwrap().contains("libz.so.1"), "{v}");
+    assert_eq!(s.store.0.lock().unwrap().len(), before);
 }

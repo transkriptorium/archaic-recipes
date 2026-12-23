@@ -744,3 +744,45 @@ pub fn run(page: Value, _params: &Params) -> Result<Value, GlueError> {
     assert!(now[0].as_u64().is_some_and(|n| n > 3), "{r} {lines:#?}");
     assert_eq!(now[1], 0, "{r}");
 }
+
+/// The linker's list names what is copied into the program, not the libraries that are loaded when it starts. Here a crate that is offered asks for one.
+#[tokio::test]
+async fn a_function_that_loads_another_library_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let put = |p: &str, text: &str| {
+        let p = t.path().join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    let of = |c: &str| format!("{c} = {{ path = \"{}/crates/{c}\" }}\n", repo().display());
+    put(
+        "w/Cargo.toml",
+        &format!(
+            "[workspace.dependencies]\n{}{}helper = {{ path = \"helper\" }}\n",
+            of("archaic-glue"),
+            of("archaic-ports")
+        ),
+    );
+    put(
+        "w/helper/Cargo.toml",
+        "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    // it comes with the C library, and no function needs it
+    put(
+        "w/helper/src/lib.rs",
+        "#[link(name = \"resolv\")]\nextern \"C\" { fn __b64_ntop(a: *const u8, n: usize, b: *mut u8, m: usize) -> i32; }\npub fn init() -> i32 { unsafe { __b64_ntop([0u8; 3].as_ptr(), 3, [0u8; 8].as_mut_ptr(), 8) } }\n",
+    );
+    std::fs::copy(repo().join("Cargo.lock"), t.path().join("w/Cargo.lock")).unwrap();
+    let (w, v) = (t.path().join("w"), t.path().join("v"));
+    gather(&w, None, &v).unwrap();
+    let s = server_of(&v);
+    let mut f = files(&TEMPLATE.replace("archaic_glue::params!();", "archaic_glue::params!();\npub fn more() -> i32 { helper::init() }\n#[used]\nstatic KEEP: fn() -> i32 = more;"));
+    let toml = f.get_mut("Cargo.toml").unwrap();
+    *toml = toml.replace("[lints", "helper.workspace = true\n\n[lints");
+    let (lines, r) = build(&s, &f).await;
+    assert_eq!(r["ok"], false, "{lines:#?}");
+    assert!(
+        r["error"].as_str().unwrap().contains("libresolv.so.2"),
+        "{r} {lines:#?}"
+    );
+}

@@ -287,6 +287,11 @@ pub fn gather(
     // again, now that the sources are where a build finds them
     let all = cargo(&["metadata", "--format-version", "1"])?;
     let all: Json = serde_json::from_slice(&all).map_err(|e| format!("vendor: {e}"))?;
+    for p in crate::audit::procedural(&all)? {
+        eprintln!(
+            "offered, for you to know: the macro crate {p}, whenever a function that has it is compiled"
+        );
+    }
     crate::audit::reachable(&all, "offered")
 }
 
@@ -456,6 +461,8 @@ impl Compiler {
             let more = crate::walled::clean(more.as_bytes());
             return Err(format!("it brings in what is in none of its files: {more}"));
         }
+        // nor what the linker only names, for the system to load
+        crate::loaded::nothing_else(&std::fs::read(&made).map_err(of)?)?;
         std::fs::copy(made, &program).map_err(of)?;
         let sha256 = hex(Sha256::digest(std::fs::read(&program).map_err(of)?));
         let signature = self.program(&program, 512).signature().await?;
