@@ -130,10 +130,16 @@ fn number_or_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
         Number(u64),
         Text(String),
     }
-    Ok(Option::<Version>::deserialize(d)?.map(|v| match v {
+    let v = Option::<Version>::deserialize(d)?.map(|v| match v {
         Version::Number(n) => n.to_string(),
         Version::Text(t) => t,
-    }))
+    });
+    match v {
+        Some(v) if v.trim_start_matches('@').trim().is_empty() => Err(serde::de::Error::custom(
+            "an empty version: leave it out, or write a number or `@` and an alias",
+        )),
+        v => Ok(v),
+    }
 }
 
 fn is_zero(n: &u32) -> bool {

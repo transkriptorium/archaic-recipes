@@ -268,6 +268,10 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         if let Some((key, m)) = model.and_then(|k| r.models.get_key_value(k)) {
             let of = m.service.as_deref();
             let why = match &n.kind {
+                // its server is looked up by the entry's name
+                _ if cat.services.contains_key(key) && of != Some(key) => Some(
+                    "the entry has the name of another service, and would be looked up as that one",
+                ),
                 NodeKind::Service { service, .. } if of != Some(service) => {
                     Some("the entry's `service` is not the one this step calls")
                 }
