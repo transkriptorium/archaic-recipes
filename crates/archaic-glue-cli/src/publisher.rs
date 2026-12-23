@@ -49,6 +49,9 @@ async fn publish(
         Ok(f) => f,
         Err(e) => return no(StatusCode::FORBIDDEN, e.into()),
     };
+    if let Err(e) = crate::loaded::nothing_else(&program) {
+        return no(StatusCode::FORBIDDEN, e);
+    }
     let _one = s.one.lock().await;
     match s.p.registry.push(&facts, &program).await {
         Ok(image) => {

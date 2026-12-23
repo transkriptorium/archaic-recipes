@@ -1,4 +1,5 @@
 //! What a glue crate may be. The rules are a list of what is allowed: a key nobody thought of is refused.
+use proc_macro2::{TokenStream, TokenTree};
 use std::collections::BTreeSet;
 use std::path::Path;
 use toml::{Table, Value};
@@ -105,6 +106,10 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
     if !good_version(version) {
         return Err(format!("version `{version}` is not MAJOR.MINOR.PATCH"));
     }
+    // an older one takes blocks for the linker that need no word `unsafe`
+    if text("edition") != Some("2024") {
+        return Err("Cargo.toml: it needs edition = \"2024\"".into());
+    }
     let mut dependencies = BTreeSet::new();
     for section in ["dependencies", "dev-dependencies"] {
         for (n, v) in table(section).into_iter().flatten() {
@@ -138,6 +143,42 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
     })
 }
 
+/// Attributes that say what is compiled, from where, and what the linker gets.
+const NOT_ITS_OWN: [&str; 4] = ["crate_name", "crate_type", "link", "path"];
+
+/// One of these in what stands between the brackets of an attribute.
+pub(crate) fn not_its_own(tokens: TokenStream) -> Option<&'static str> {
+    tokens.into_iter().find_map(|t| match t {
+        TokenTree::Ident(i) => {
+            let i = i.to_string();
+            let i = i.strip_prefix("r#").unwrap_or(&i);
+            NOT_ITS_OWN.into_iter().find(|n| *n == i)
+        }
+        TokenTree::Group(g) => not_its_own(g.stream()),
+        _ => None,
+    })
+}
+
+/// One of these in the attributes of a source. A second net: what a macro puts together here is not seen, and the walls and the ban on unsafe code hold without it.
+fn attribute(tokens: TokenStream) -> Option<&'static str> {
+    let mut after_hash = false;
+    for t in tokens {
+        after_hash = match t {
+            TokenTree::Group(g) if after_hash => match not_its_own(g.stream()) {
+                None => false,
+                found => return found,
+            },
+            TokenTree::Group(g) => match attribute(g.stream()) {
+                None => false,
+                found => return found,
+            },
+            TokenTree::Punct(p) => p.as_char() == '#' || after_hash && p.as_char() == '!',
+            _ => false,
+        };
+    }
+    None
+}
+
 fn sources(dir: &Path, out: &mut String) -> Result<(), String> {
     let of = |e: std::io::Error| format!("{}: {e}", dir.display());
     for e in std::fs::read_dir(dir).map_err(of)? {
@@ -145,7 +186,15 @@ fn sources(dir: &Path, out: &mut String) -> Result<(), String> {
         if e.path().is_dir() {
             sources(&e.path(), out)?;
         } else if e.path().extension().is_some_and(|x| x == "rs") {
-            out.push_str(&std::fs::read_to_string(e.path()).map_err(of)?);
+            let text = std::fs::read_to_string(e.path()).map_err(of)?;
+            // what is no Rust is for the compiler to say, with its place
+            if let Some(a) = text.parse().ok().and_then(attribute) {
+                return Err(format!(
+                    "{}: a function may not have the attribute `{a}`",
+                    e.file_name().display()
+                ));
+            }
+            out.push_str(&text);
         }
     }
     Ok(())

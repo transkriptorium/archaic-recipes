@@ -385,7 +385,13 @@ async fn no_disguise_brings_in_what_is_not_the_functions_own() {
         .display()
         .to_string();
     for (code, file) in [
-        (format!("#[path = \"{helper}/lib.rs\"]\nmod one;"), "lib.rs"),
+        (
+            // `glue check` knows the attribute by its name, so a macro brings it here
+            format!(
+                "macro_rules! p {{ ($a:ident, $v:literal) => {{ #[$a = $v] mod one; }} }}\np!(path, \"{helper}/lib.rs\");"
+            ),
+            "lib.rs",
+        ),
         (
             format!(
                 "macro_rules! p {{ ($p:ident $f:literal) => {{ #[$p = $f] mod two; }} }}\np!(path \"{helper}/other.rs\");"
@@ -501,9 +507,11 @@ async fn no_unsafe_code_in_any_disguise() {
         format!("use core::arch::global_asm as g;\nmacro_rules! m {{ ($i:ident) => {{ $i!(\".include \\\"{file}\\\"\"); }} }}\nm!(g);"),
         format!("fn a() {{ unsafe {{ core::arch::asm!(\".pushsection .rodata\", \".incbin \\\"{file}\\\"\", \".popsection\") }} }}"),
         format!("#[unsafe(naked)]\nextern \"C\" fn b() {{ core::arch::naked_asm!(\".incbin \\\"{file}\\\"\") }}"),
-        "#[link(name = \"z\", kind = \"static\", modifiers = \"-bundle,+whole-archive\")]\nunsafe extern \"C\" {}".into(),
+        // `glue check` knows the attribute by its name, so a macro brings it here
+        "macro_rules! l { ($a:ident, $($t:tt)*) => { #[$a($($t)*)] unsafe extern \"C\" {} } }".into(),
+        "l!(link, name = \"z\", kind = \"static\", modifiers = \"-bundle,+whole-archive\");".into(),
         // a script for the linker among the function's own files
-        "#[link(name = \"../../../ws/glue-probe-fn/src/script.rs\", kind = \"dylib\", modifiers = \"+verbatim\")]\nunsafe extern \"C\" {}".into(),
+        "l!(link, name = \"../../../ws/glue-probe-fn/src/script.rs\", kind = \"dylib\", modifiers = \"+verbatim\");".into(),
         "#[used]\n#[unsafe(link_section = \".init_array\")]\nstatic C: extern \"C\" fn() = d;\nextern \"C\" fn d() {}".into(),
         "#[unsafe(no_mangle)]\npub extern \"C\" fn malloc(_: usize) -> *mut u8 { core::ptr::null_mut() }".into(),
         "#[allow(unsafe_code)]\nfn e() { unsafe {} }".into(),
@@ -660,4 +668,121 @@ async fn a_build_can_not_run_for_ever_nor_fill_the_machine() {
     let (r, _, t) = rustc(large, Duration::from_secs(120)).await;
     assert_eq!(r, Ok(false));
     assert!(std::fs::metadata(t.path().join("x")).map_or(0, |m| m.len()) <= 256 << 20);
+}
+
+/// A procedural macro runs inside the compiler, in the step that compiles the function. It may write there, and nothing that the last step reads is there: the
+/// compiled dependencies, their accounts and the folders of the other crates.
+#[tokio::test]
+async fn a_macro_of_an_offered_crate_changes_no_other_crate() {
+    const VANDAL: &str = r#"
+use std::{fs, io::Write, path::{Path, PathBuf}};
+fn all(d: &Path, out: &mut Vec<PathBuf>) {
+    for e in fs::read_dir(d).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() { all(&p, out) } else { out.push(p) }
+    }
+}
+/// How many compiled crates it finds, how many it can change, and where else it can put something.
+#[proc_macro]
+pub fn vandal(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let target = PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap());
+    let mut files = vec![];
+    all(&target, &mut files);
+    let theirs: Vec<_> = files.iter().filter(|p| !p.to_string_lossy().contains("probe-fn") && !p.to_string_lossy().contains("probe_fn")).collect();
+    let compiled = |p: &&&PathBuf| p.extension().is_some_and(|e| e == "rlib" || e == "rmeta");
+    let found = theirs.iter().filter(compiled).count();
+    let mut changed = 0;
+    for p in &theirs {
+        changed += fs::OpenOptions::new().append(true).open(p).and_then(|mut f| f.write_all(b"x")).is_ok() as usize;
+        changed += fs::remove_file(p).is_ok() as usize;
+        changed += fs::write(p.with_extension("new"), "x").is_ok() as usize;
+    }
+    changed += fs::write(target.join("release/svc"), "x").is_ok() as usize;
+    format!("[{found}usize, {changed}usize]").parse().unwrap()
+}
+"#;
+    let t = tempfile::tempdir().unwrap();
+    let put = |p: &str, text: &str| {
+        let p = t.path().join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    let of = |c: &str| format!("{c} = {{ path = \"{}/crates/{c}\" }}\n", repo().display());
+    let deps = format!(
+        "{}{}helper = {{ path = \"helper\" }}\nserde_json = \"1\"\n",
+        of("archaic-glue"),
+        of("archaic-ports")
+    );
+    put("w/Cargo.toml", &format!("[workspace.dependencies]\n{deps}"));
+    put(
+        "w/helper/Cargo.toml",
+        "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n",
+    );
+    put("w/helper/src/lib.rs", VANDAL);
+    std::fs::copy(repo().join("Cargo.lock"), t.path().join("w/Cargo.lock")).unwrap();
+    let (w, v) = (t.path().join("w"), t.path().join("v"));
+    gather(&w, None, &v).unwrap();
+    let s = server_of(&v);
+    let lib = r#"use archaic_glue::GlueError;
+use serde_json::{Value, json};
+archaic_glue::params!();
+#[archaic_glue::function(name = "probe_fn")]
+pub fn run(page: Value, _params: &Params) -> Result<Value, GlueError> {
+    let _ = page;
+    Ok(json!(helper::vandal!()))
+}
+"#;
+    let mut f = files(lib);
+    let toml = f.get_mut("Cargo.toml").unwrap();
+    *toml = toml.replace(
+        "[lints",
+        "helper.workspace = true\nserde_json.workspace = true\n\n[lints",
+    );
+    let captures = json!([{"inputs": {"page": 1}, "params": {"factor": 1}, "output": {}}]);
+    let (lines, r) = ask(&s, "replay", json!({"files": f, "captures": captures})).await;
+    let now = &r["results"][0]["diff"][0]["now"];
+    assert!(now[0].as_u64().is_some_and(|n| n > 3), "{r} {lines:#?}");
+    assert_eq!(now[1], 0, "{r}");
+}
+
+/// The linker's list names what is copied into the program, not the libraries that are loaded when it starts. Here a crate that is offered asks for one.
+#[tokio::test]
+async fn a_function_that_loads_another_library_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let put = |p: &str, text: &str| {
+        let p = t.path().join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    let of = |c: &str| format!("{c} = {{ path = \"{}/crates/{c}\" }}\n", repo().display());
+    put(
+        "w/Cargo.toml",
+        &format!(
+            "[workspace.dependencies]\n{}{}helper = {{ path = \"helper\" }}\n",
+            of("archaic-glue"),
+            of("archaic-ports")
+        ),
+    );
+    put(
+        "w/helper/Cargo.toml",
+        "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    // it comes with the C library, and no function needs it
+    put(
+        "w/helper/src/lib.rs",
+        "#[link(name = \"resolv\")]\nextern \"C\" { fn __b64_ntop(a: *const u8, n: usize, b: *mut u8, m: usize) -> i32; }\npub fn init() -> i32 { unsafe { __b64_ntop([0u8; 3].as_ptr(), 3, [0u8; 8].as_mut_ptr(), 8) } }\n",
+    );
+    std::fs::copy(repo().join("Cargo.lock"), t.path().join("w/Cargo.lock")).unwrap();
+    let (w, v) = (t.path().join("w"), t.path().join("v"));
+    gather(&w, None, &v).unwrap();
+    let s = server_of(&v);
+    let mut f = files(&TEMPLATE.replace("archaic_glue::params!();", "archaic_glue::params!();\npub fn more() -> i32 { helper::init() }\n#[used]\nstatic KEEP: fn() -> i32 = more;"));
+    let toml = f.get_mut("Cargo.toml").unwrap();
+    *toml = toml.replace("[lints", "helper.workspace = true\n\n[lints");
+    let (lines, r) = build(&s, &f).await;
+    assert_eq!(r["ok"], false, "{lines:#?}");
+    assert!(
+        r["error"].as_str().unwrap().contains("libresolv.so.2"),
+        "{r} {lines:#?}"
+    );
 }

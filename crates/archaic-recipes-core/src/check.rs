@@ -42,6 +42,8 @@ pub enum CheckError {
         model: String,
         why: &'static str,
     },
+    /// A `models:` entry with the name of another service: its server would be looked up as that service's.
+    ModelName(String),
     /// A recipe output of a type that only flows between nodes.
     NotAnOutput {
         output: String,
@@ -243,6 +245,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         });
     }
     errs.extend(crate::words::problems(r));
+    // a server is looked up by the entry's name, whether a step names the entry or not
+    let misnamed = |key: &str, m: &crate::ModelReq| {
+        cat.services.contains_key(key) && m.service.as_deref() != Some(key)
+    };
+    let wrong = r.models.iter().filter(|(k, m)| misnamed(k, m));
+    errs.extend(wrong.map(|(k, _)| CheckError::ModelName(k.clone())));
     let mut one_to_many = false;
     let mut seen = BTreeSet::new();
     for n in &r.nodes {
@@ -273,10 +281,8 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         if let Some((key, m)) = model.and_then(|k| r.models.get_key_value(k)) {
             let of = m.service.as_deref();
             let why = match &n.kind {
-                // its server is looked up by the entry's name
-                _ if cat.services.contains_key(key) && of != Some(key) => Some(
-                    "the entry has the name of another service, and would be looked up as that one",
-                ),
+                // said above, once
+                _ if misnamed(key, m) => None,
                 NodeKind::Service { service, .. } if of != Some(service) => {
                     Some("the entry's `service` is not the one this step calls")
                 }

@@ -142,6 +142,9 @@ impl Service {
             time,
             memory_mib: 512,
         };
+        // what it loads runs before the walls are known to it
+        let bytes = std::fs::read(program).map_err(|e| format!("{}: {e}", program.display()))?;
+        crate::loaded::nothing_else(&bytes)?;
         let signature = p.signature().await?;
         let openapi = p.ask("openapi", vec![]).await;
         // the others wait

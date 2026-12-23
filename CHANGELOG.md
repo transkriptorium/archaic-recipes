@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### archaic-recipes-core
+
+- `check` refuses a `models:` entry with the name of another service also when no step names the entry. Once per entry, as the new variant `CheckError::ModelName`; until now it was `ModelService`, once per step.
+- `fits` answers what a program that draws a recipe asks: which source fits an input and what is wrong with the others (`sources`), which steps give a type (`gives`), which turn one type into another (`turns`), and which could stand between a wire and an input, with the sources of their other inputs (`between`). Each source is tried with `check`, so there is no second set of rules.
+- `Recipe::resolve_all` tells everything that is wrong with a run's parameters, the defaults among them, where `resolve` stops at the first. `resolve` is as before.
+- A `json` parameter's `schema` may have no `$ref`, `$dynamicRef` or `$recursiveRef`, at most 32 levels and 5,000 values. References that double at each level made 1 KB of recipe text take seconds and gigabytes.
+- `check` of a recipe with hundreds of steps one behind the other is faster; what it says is the same.
+- The public transforms `pero.lm`, `lines.policy` and `pero.to_doc` declare their options, so that `check` finds a wrong one before the run. The words in Spanish are under `x-es`.
+
+### archaic-glue-cli
+
+- `glue check` asks for `edition = "2024"`, and refuses the attributes `link`, `path`, `crate_name` and `crate_type`. In an older edition a block for the linker needs no `unsafe`, so the ban on unsafe code did not cover it.
+- The step that compiles a function writes only in the function's own folder. A macro of an offered crate runs in that step and could change the compiled dependencies, which the last step reads.
+- A program that would load a library beside the C library and those that belong to it, from another place or by another loader, is refused: when it is built, when it is pushed and when `glue serve` starts it.
+- `glue vendor` also refuses crates with macros that write one of the attributes above, and names the procedural macros that use files, programs, connections or the environment.
+
+## 0.14.0
+
 ### archaic-recipes-cli
 
 - Two recipes on one `--out`: a page that the first was killed on, and that a recipe with a single output then finished, counted as done for the first, though its other files were old or missing. It no longer counts as done, and is run again. If the second recipe's result differs from the first's, as is normal with two recipes, the page then does all its work and fails with "... is already there with other content", in every run, until you remove that file or use `--force`. Nothing is overwritten. Pages that an older version finished in this way still count as done. To find them, look **before the first run with this version**, for a recipe that writes `<page>.alto.xml` and, say, `<page>.regions.json`:
@@ -14,20 +32,19 @@
 - A service step can name the model it works with (`model:`), as a model-calling transform does. The `models:` entry says for which `service` it is and, for the deployer, its `source` and `version`. Two models of one service are two servers, each under the entry's name in the services file. Recipes without it read, check, run and serialise as before.
 - `check` refuses a `models:` entry that has the name of another service, as its server would be looked up as that service's. An empty `version` is refused when the recipe is read.
 
-- `fits` answers what a program that draws a recipe asks: which source fits an input and what is wrong with the others (`sources`), which steps give a type (`gives`), which turn one type into another (`turns`), and which could stand between a wire and an input, with the sources of their other inputs (`between`). Each source is tried with `check`, so there is no second set of rules.
-- `Recipe::resolve_all` tells everything that is wrong with a run's parameters, the defaults among them, where `resolve` stops at the first. `resolve` is as before.
-- A `json` parameter's `schema` may have no `$ref`, `$dynamicRef` or `$recursiveRef`, at most 32 levels and 5,000 values. References that double at each level made 1 KB of recipe text take seconds and gigabytes.
-- `check` of a recipe with hundreds of steps one behind the other is faster; what it says is the same.
-- The public transforms `pero.lm`, `lines.policy` and `pero.to_doc` declare their options, so that `check` finds a wrong one before the run. The words in Spanish are under `x-es`.
-
 API changes: `ModelReq` has the fields `service`, `source` and `version`, `CheckError` the variant `ModelService`. A service step with `model:` was accepted and the model ignored until now; its entry needs `service:`.
+
+### archaic-recipes-run
+
+- An error of a service quotes the start of what it answered, up to 512 bytes: `service returned 422 Unprocessable Entity: {"error": ...`. The text is the service's own and can quote a page, so a host that shows errors to others must not pass it on.
+- Floats in JSON are read with every digit (serde_json's `float_roundtrip`): one of many digits could change in its last one. It holds for the whole program that links this crate.
 
 ### archaic-ports, archaic-glue and archaic-glue-cli
 
-Glue functions: a step of a recipe written as one plain Rust function. New crates; the engine does not depend on them yet.
+Glue functions: a step of a recipe written as one plain Rust function. New crates; the engine does not depend on them. `docs/glue.md` describes them.
 
 - `archaic-ports` has the types such a function takes and gives (`Lines`, `Regions`, `PageRef`, `Table`, `ImageRef`, `Inline`). An image travels as an https link; the host fetches it and hands the function its bytes. They can grow: each is made with `new`, and a function that changes the values it got gives back the fields it does not know.
-- `archaic-glue` has the attribute: `#[archaic_glue::function]` registers a function under its name and the version of its crate; a host lists its functions in a `Registry`, where the same name twice is an error. `params!` makes the type of its params from `params.schema.json`, which may declare numbers, whole numbers, texts, one of some texts, and yes or no; every call is held against it. An error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes and get the same, every digit and the order of keys included.
+- `archaic-glue` has the attribute: `#[archaic_glue::function]` registers a function under its name and the version of its crate; a host lists its functions in a `Registry`, where the same name twice is an error. (A build of main between #41 and #44 had `find`, `registry` and `check_registry` instead, and linked `linkme`: list the functions in `Registry::new`.) `params!` makes the type of its params from `params.schema.json`, which may declare numbers, whole numbers, texts, one of some texts, and yes or no; every call is held against it. An error names the field, and the function describes itself as OpenAPI 3.1. A host in the same process and a service call it with the same bytes and get the same, every digit and the order of keys included.
 - `archaic-glue-cli` is the program `glue`: `new`, `sync`, `check`, `vendor` and `build`, and three services. `serve` answers for one function: it starts the function's own program for each call, behind walls, with nothing but its input and its output, and fetches the images it needs from the places it was told. `builder` compiles and replays functions that people type on a website behind the same walls: no network, no files but its own, limits on time, memory, output and size. `publisher` takes only a program with the builder's receipt and pushes it as an image over the registry's API; no Docker is needed anywhere. Needs Linux 6.2 or newer, and does not start without it.
 
 ## 0.13.0

@@ -1,0 +1,141 @@
+# Glue functions
+
+A glue function is one plain Rust function that works as a step of a recipe: it takes what flows on the wires, does something small with it and gives it on. It lives in a crate of its own. The same crate runs in two ways, with the same output to the last byte:
+
+- **linked**: the host has it in its own program and calls it there;
+- **as a service**: a small image that answers `POST /run`.
+
+A recipe names the function and its version and never says which of the two it is.
+
+## Writing one
+
+```
+glue new reading_vote
+```
+
+makes `glue/reading-vote/` with three files that already work, and adds the crate to `crates/glue-registry/Cargo.toml` between the lines `# glue:begin` and `# glue:end`.
+
+```rust
+use archaic_glue::GlueError;
+use archaic_ports::Lines;
+
+archaic_glue::params!();
+
+#[archaic_glue::function(name = "reading_vote", output = "page")]
+pub fn run(page: Lines, params: &Params) -> Result<Lines, GlueError> {
+    // ...
+    Ok(page)
+}
+```
+
+- Every argument but the last is an input port, by its name. The last one is the params.
+- `output` is the name of the output port, `out` without it.
+- The version is the crate's, `MAJOR.MINOR.PATCH`.
+- An error is `GlueError::failed("why")`. A panic is caught and becomes an error too.
+
+### Ports
+
+The types are in `archaic-ports`: `Lines`, `Regions`, `PageRef`, `Table`, `ImageRef` and `Inline`, a `Vec` of them, or a `serde_json::Value`. An `Option` is an input that need not be there.
+
+An image is a link in JSON. Whoever calls the function has fetched it before, and `image.bytes()` gives the file; the function itself has no network. Only an input that is an `ImageRef` is fetched, not one inside another value. `Inline` holds at most 64 KiB, and the whole body of a call 1 MiB.
+
+Make values with `new` and change the fields after it:
+
+```rust
+let mut reading = Reading::new(0, "word", 0.98);
+reading.source = Some("engine".into());
+```
+
+Change the values you got and give them back: what your version of the crate does not know of a page stays in them that way. A `Line` made with `new` has only what you put into it, so in the place of an old one it loses what that had.
+
+Numbers are exact. A `wc` outside 0 to 1, or a whole number that 64 bits can't hold, is an error. A program that reads these types with serde_json and without `archaic-ports` must switch on serde_json's feature `float_roundtrip`, or the last digit of some floats changes; Python's `json` is exact.
+
+### Params
+
+`params.schema.json` declares them, and `params!` makes the type `Params` from it:
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "weight": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
+    "mode": {"type": "string", "enum": ["plain", "strict"], "default": "plain"},
+    "seed": {"type": "integer"}
+  },
+  "required": []
+}
+```
+
+There are `number`, `integer`, `string` (any text, or one of an `enum`) and `boolean`. A param with a default, or a required one, is a plain field; any other is an `Option`. Every call is held against this file, and an error names the field. Anything else in the file is refused when the function is compiled.
+
+### Rules of the crate
+
+`glue check <dir>` says what is wrong:
+
+- no build script, and in `Cargo.toml` only `[package]`, `[dependencies]`, `[dev-dependencies]` and `[lints.rust]` with `unsafe_code = "forbid"`: a function has no unsafe code;
+- dependencies only as `name.workspace = true`;
+- one `#[archaic_glue::function]`, named like the crate;
+- no links in the crate.
+
+After compiling, `glue build` also says what else went into the program: a file the compiler read that is none of the crate's, something of the environment, or a library it was linked with. That is an error, however the source asks for it. So the fingerprint is whole: `sha256:` over `Cargo.toml`, `params.schema.json` and `src/**/*.rs`. Two crates with the same name, version and fingerprint are the same function.
+
+## In the host's own program
+
+The host depends on the crates and lists their functions:
+
+```rust
+let functions = Registry::new(&[ReadingVoteFunction::ENTRY])?;
+let f = functions.find("reading_vote", "0.1.0");
+```
+
+`Registry::new` is an error when one function is there twice. `call_json` takes the inputs as one JSON object and the params as JSON, and gives one JSON object with the output, the same bytes as the service. An image is fetched by the host before, and handed over with `archaic_ports::with_images`.
+
+## As a service
+
+```
+glue build glue/reading-vote --registry registry.example/archaic --registry-auth-file auth --catalogue entry.yaml
+```
+
+checks the crate, runs its tests, compiles it and pushes the image `registry.example/archaic/glue-reading-vote:<version>`. It prints the digest and writes the catalogue entry for archaic-deploy. No Docker is needed: the image is a pinned base, the program `glue` and the function's own program, put together here and pushed over the registry's API. The same function gives the same digest. A version that is in the registry with another fingerprint is refused: give the function a new version. Without `--registry` nothing is pushed.
+
+The service listens on the port of its first argument, 8000 without one.
+
+| | |
+|---|---|
+| `POST /run` | body: the inputs, one JSON object by port; header `X-Params`: the params as JSON. Answers the output, one JSON object by port |
+| `GET /health` | the function, its version and its fingerprint |
+| `GET /openapi.json` | OpenAPI 3.1 |
+
+An error is JSON too: `{"error": "params", "field": "/weight", "message": "..."}` with 422, the same with `input`, `too_large` with 413, `failed` with 500.
+
+`glue serve <program>` answers. It has nothing of the function in it: for every call it starts the function's own program, which can open no file and no connection, start no other program and see no other call, and gets its input and gives its output through pipes. A call that takes more than 60 s is ended. It may use 512 MiB, or 2 GiB when the function takes an image; four or two run at once, eight times as many wait, and one more is answered with 503 and `busy`. An image it fetches itself, only from the addresses in `GLUE_IMAGES_FROM` (`https://store.example`, several with commas), up to `GLUE_IMAGE_MAX_MIB` (64), and checks its `sha256` if the link has one. It needs Linux 6.2 or newer and a user that is not root, and does not start without them.
+
+## Functions from a website
+
+Two services let people write functions on a page.
+
+`glue builder` compiles and replays them. What people can use is the `[workspace.dependencies]` of one `Cargo.toml`. `glue vendor` gathers all of it in one folder beforehand, and a build sees nothing else:
+
+```
+glue vendor --workspace /opt/glue/workspace --out /opt/glue/vendor
+glue builder --vendor /opt/glue/vendor --work /work --key-file /run/key 8000
+```
+
+| | |
+|---|---|
+| `POST /build` `{"files": {"Cargo.toml": "...", "params.schema.json": "...", "src/lib.rs": "..."}}` | events: `line` for each line of the compiler, then one `result` with `ok`, `error`, `fingerprint`, `signature` and `sha256` |
+| `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "params": {...}, "output": {...}}]}` | the same, and `result` has for each capture whether the output is equal and where it is not |
+| `GET /program/{fingerprint}` | the program, with a receipt in `X-Receipt` |
+
+`glue vendor` does not offer a crate with a macro that could write unsafe code around what a function gives it, and names the macro.
+
+It does one job at a time and answers 429 meanwhile. Run it in a container of its own, without network, with a user of its own, a read-only root and limits on memory and processes, and give it no secret but the key.
+
+`glue publisher` turns a program into an image and pushes it. It has the account of the registry and the same key, and takes only a program with a receipt of the last hour:
+
+```
+glue publisher --registry registry.example/archaic --registry-auth-file /run/auth --key-file /run/key 8000
+```
+
+`POST /publish` with the program as the body and its `X-Receipt` answers `{"image": "<repository>@sha256:...", "catalogue": "...", "fingerprint": "..."}`.

@@ -5,6 +5,7 @@ pub mod builder;
 pub mod check;
 pub mod compile;
 pub mod image;
+pub mod loaded;
 pub mod program;
 pub mod publisher;
 pub mod receipt;
