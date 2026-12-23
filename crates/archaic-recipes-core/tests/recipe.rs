@@ -522,13 +522,13 @@ fn uses_must_name_a_declared_contract_service() {
         )
     };
     assert!(check(&Recipe::from_yaml(&with("seg")).unwrap(), &c).is_ok());
-    // `layout` is a service but not a contract; `nope` is nothing
+    // `layout` is the engine's own service, `nope` is nothing
     let errs = check(&Recipe::from_yaml(&with("layout, nope")).unwrap(), &c).unwrap_err();
     let bad = |s: &str| CheckError::UnknownUses {
         node: "merge".into(),
         service: s.into(),
     };
-    assert_eq!(errs, [bad("layout"), bad("nope")]);
+    assert_eq!(errs, [bad("nope")]);
 }
 
 /// Recorded before ports could carry many: hosts identify a recipe by the hash of this text.

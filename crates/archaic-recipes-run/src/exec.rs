@@ -1132,6 +1132,7 @@ mod tests {
             "vllm".into(),
             archaic_recipes_core::ModelReq {
                 model: "m".into(),
+                licence: None,
                 kind: None,
                 min_context: None,
             },

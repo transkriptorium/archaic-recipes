@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.11.1.
+Status: v0.12.0.
 
 ## Install
 
@@ -85,6 +85,8 @@ A transform may call contract services too. Its node lists them, `uses: [segment
 - {id: pick, name: my.pick_regions, inputs: {page: prev.page}, outputs: {page: pool}}
 - {id: seg, name: my.segment_region, each: region, select: todo, uses: [segmenter], retries: 2, concurrency: 8, inputs: {page: pick.page}, outputs: {page: pool}}
 ```
+
+A transform that calls `layout`, which is no contract, may name it in `uses:` too, so that a reader sees it.
 
 On an `each: region` node, `select` names a region selection when the pool has one of that name (a transform sets it with `pool.with_region_selection("todo", ids)`; it is never rendered, so the output carries no trace of it), and otherwise a region kind or class.
 
@@ -239,6 +241,16 @@ nodes:
 - `check` refuses an empty text, a bad language code, a stage that is not declared or declared twice, and a title for a value that is not in `values`. A stage without steps is allowed.
 - `${params.x}` inside a text stays as it is.
 - A parameter may say when it counts: `when: "${params.guard}"`, or `{eq: [a, b]}`, `{ne: [a, b]}`, `{any: [...]}`, or a list of which all must hold, as on a node. For example, a threshold that only matters while its switch is on. It is only a statement: no run reads it, and the parameter can be set all the same. `check` refuses one that uses an unknown parameter or its own.
+- An input or output may have a `title`: "The page as ALTO" for `alto`.
+- `recipe.about(type)` says what a port type is: what it holds, its format and its fields, in the engine's words (`types.yaml`) or in the recipe's own, where it has some under `types:`.
+- `service_models:` says which models the services run by themselves, for people to read. Nobody is asked for them; a model that a step needs from a model server belongs in `models:`. A `licence` can stand by either.
+
+  ```yaml
+  service_models:
+    pero:
+      - {model: ParseNet, doc: {en: "Finds the lines.", es: "Encuentra las líneas."}}
+      - {title: {en: "Standard reader", es: "Lector estándar"}, when: {eq: ["${params.reader}", base]}}
+  ```
 - A program that shows a recipe can ask `node.active(&values)` and `param.active(&values)`, with `recipe.values(&run)` giving the values of a run, defaults included. A step is active just when the run has it. Each looks at one step or parameter alone, so call `recipe.resolve(&run)` too: it can refuse the values as a whole, for example because a step that is on reads one that is off.
 - Put quotes around `on`, `off`, `yes` and `no`, also as keys: the engine reads them as text either way, but many other YAML readers take them for true and false.
 

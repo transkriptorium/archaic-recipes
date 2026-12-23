@@ -79,6 +79,13 @@ pub enum CheckError {
         param: String,
         why: String,
     },
+    /// A model in `service_models:` with neither a name nor a title, with an empty one, or with a `when` that uses an unknown parameter or is no condition.
+    BadServiceModel {
+        service: String,
+        why: String,
+    },
+    /// Words in `types:` for a type that does not exist.
+    UnknownType(String),
     /// A title for a value that is not one of the parameter's `values`.
     UnknownValue {
         param: String,
@@ -246,7 +253,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         if model.is_some_and(|m| !r.models.contains_key(m)) {
             errs.push(CheckError::UndeclaredModel(n.id.clone()));
         }
-        for s in n.uses.iter().filter(|s| !cat.contracts.contains_key(*s)) {
+        // `layout` is no contract: a transform that calls it has its client from the engine, and names it for whoever reads the recipe
+        for s in n
+            .uses
+            .iter()
+            .filter(|s| !cat.contracts.contains_key(*s) && *s != "layout")
+        {
             errs.push(CheckError::UnknownUses {
                 node: n.id.clone(),
                 service: s.clone(),

@@ -29,6 +29,9 @@ pub struct Wire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PortDecl {
     pub name: String,
+    /// What it is called for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
     #[serde(rename = "type")]
     pub ty: PortType,
     /// Required on outputs, absent on inputs.
@@ -128,6 +131,9 @@ fn is_zero(n: &u32) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct ModelReq {
     pub model: String,
+    /// The licence of its weights, for people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
     /// The wire protocol, e.g. `openai-chat`; informational.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
@@ -148,6 +154,12 @@ pub struct Recipe {
     /// The parts its steps are shown in, in this order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages: Vec<Stage>,
+    /// The models its services run, by service.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub service_models: BTreeMap<String, Vec<ServiceModel>>,
+    /// What a port type is in this recipe, by the type's name, where the engine's own words (`types.yaml`) say too little.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub types: BTreeMap<String, crate::types::TypeWords>,
     #[serde(default)]
     pub standalone: bool,
     pub meter: MeterUnit,
@@ -162,6 +174,26 @@ pub struct Recipe {
     /// The models the recipe's model-calling transforms need, keyed by service name: `vllm`, and any other a node names with `model:`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub models: BTreeMap<String, ModelReq>,
+}
+
+/// A model a service runs by itself, for people to read: no run, check or deployer asks it of anyone (that is `ModelReq`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceModel {
+    /// The model's own name. Absent when only the running service knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// What to call it where it has no name, or none that says enough.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Text>,
+    /// What it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// As a node's: the service runs it only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<serde_json::Value>,
 }
 
 /// What a recipe asks of one service it calls.

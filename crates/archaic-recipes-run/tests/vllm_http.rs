@@ -296,6 +296,7 @@ async fn sent_model(services: &str, declared: Option<&str>) -> String {
         .map(|m| {
             let r = archaic_recipes_core::recipe::ModelReq {
                 model: m.into(),
+                licence: None,
                 kind: None,
                 min_context: None,
             };
