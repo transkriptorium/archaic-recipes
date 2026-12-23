@@ -233,6 +233,7 @@ fn code_from_a_website_takes_only_what_is_offered() {
     assert!(
         with("regex.workspace = true")
             .unwrap_err()
+            .message
             .contains("`regex` is not offered here; there are archaic-glue, ")
     );
 }
@@ -300,7 +301,7 @@ fn no_attribute_may_choose_what_is_compiled_or_linked() {
         ),
     ] {
         let e = with(what).unwrap_err();
-        assert!(e.contains(&format!("`{name}`")), "{what}: {e}");
+        assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
     }
     // the words themselves are ordinary ones
     with("/// `#[path]`\nfn path(link: &str) -> &str { let crate_name = \"#[link]\"; if link.is_empty() { crate_name } else { link } }").unwrap();

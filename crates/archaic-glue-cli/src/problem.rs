@@ -17,7 +17,12 @@ pub struct Wrong {
 }
 
 impl Wrong {
-    pub fn new(code: &'static str, file: &str, values: &[(&'static str, &str)], message: impl Into<String>) -> Self {
+    pub fn new(
+        code: &'static str,
+        file: &str,
+        values: &[(&'static str, &str)],
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             code,
             values: values.iter().map(|(k, v)| (*k, v.to_string())).collect(),
@@ -28,7 +33,12 @@ impl Wrong {
 
     pub fn unreadable(file: &str, why: impl std::fmt::Display) -> Self {
         let why = why.to_string();
-        Self::new("file_unreadable", file, &[("file", file), ("why", &why)], format!("{file}: {why}"))
+        Self::new(
+            "file_unreadable",
+            file,
+            &[("file", file), ("why", &why)],
+            format!("{file}: {why}"),
+        )
     }
 }
 
@@ -120,9 +130,17 @@ impl Reader<'_> {
         let mut s = span;
         loop {
             let file = s["file_name"].as_str()?;
-            if let Some(file) = file.strip_prefix(self.krate).and_then(|f| f.strip_prefix('/')) {
+            if let Some(file) = file
+                .strip_prefix(self.krate)
+                .and_then(|f| f.strip_prefix('/'))
+            {
                 let n = |k: &str| s[k].as_u64();
-                let at = [n("line_start")?, n("column_start")?, n("line_end")?, n("column_end")?];
+                let at = [
+                    n("line_start")?,
+                    n("column_start")?,
+                    n("line_end")?,
+                    n("column_end")?,
+                ];
                 return Some((file.into(), at));
             }
             s = s.get("expansion")?.get("span")?;
@@ -132,7 +150,10 @@ impl Reader<'_> {
     fn fix(&self, message: &Value) -> Option<Fix> {
         let from = |m: &Value| {
             let spans = m["spans"].as_array()?;
-            let new: Vec<_> = spans.iter().filter(|s| s["suggested_replacement"].is_string()).collect();
+            let new: Vec<_> = spans
+                .iter()
+                .filter(|s| s["suggested_replacement"].is_string())
+                .collect();
             let sure = |s: &&Value| s["suggestion_applicability"] == "MachineApplicable";
             if new.is_empty() || !new.iter().all(sure) {
                 return None;
@@ -148,14 +169,24 @@ impl Reader<'_> {
                     return None;
                 }
                 let text = s["suggested_replacement"].as_str()?.into();
-                changes.push(Change { file, line, column, to_line, to_column, text });
+                changes.push(Change {
+                    file,
+                    line,
+                    column,
+                    to_line,
+                    to_column,
+                    text,
+                });
             }
             changes.sort();
             let apart = |w: &[Change]| {
                 w[0].file != w[1].file || (w[0].to_line, w[0].to_column) <= (w[1].line, w[1].column)
             };
             let message = words(&m["message"]).unwrap_or_default();
-            changes.windows(2).all(apart).then_some(Fix { message, changes })
+            changes
+                .windows(2)
+                .all(apart)
+                .then_some(Fix { message, changes })
         };
         message["children"].as_array()?.iter().find_map(from)
     }
@@ -198,6 +229,8 @@ pub fn head_of(lib: &str) -> u64 {
     let lines = || lib.lines().enumerate();
     let mark = lines().find(|(_, l)| l.contains("#[archaic_glue::function"));
     let from = mark.map_or(0, |(i, _)| i);
-    let open = lines().skip(from).find(|(_, l)| l.trim_end().ends_with('{'));
+    let open = lines()
+        .skip(from)
+        .find(|(_, l)| l.trim_end().ends_with('{'));
     open.map_or(0, |(i, _)| i as u64 + 1)
 }

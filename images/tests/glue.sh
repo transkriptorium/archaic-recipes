@@ -117,7 +117,8 @@ tries='["/run/secrets/receipt", "/work/glue", "/proc/1/environ", "/etc/passwd", 
 files "$work/lib.rs" | jq --argjson t "$tries" '.files["Cargo.toml"] |= sub("\\[lints"; "serde_json.workspace = true\n\n[lints")
   | . + {captures: [{inputs: {tries: $t}, params: {factor: 1}, output: {}}]}' >"$work/body"
 r=$(result replay "$work/body")
-now=$(jq -c '.results[0].diff[0].now' <<<"$r")
+r+=$(sed -n '/^event: page/,/^data: /s/^data: //p' "$work/events")
+now=$(sed -n '/^event: page/,/^data: /s/^data: //p' "$work/events" | jq -c '.diff[0].now')
 [ "$(grep -o '"no: ' <<<"$now" | wc -l)" = 10 ]; say a_function_reads_and_reaches_nothing $?
 [ "$(grep -o '"no: ' <<<"$now" | wc -l)" = 10 ] || echo "$r" | cut -c1-1500
 

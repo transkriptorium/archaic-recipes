@@ -124,9 +124,13 @@ glue builder --vendor /opt/glue/vendor --work /work --key-file /run/key 8000
 
 | | |
 |---|---|
-| `POST /build` `{"files": {"Cargo.toml": "...", "params.schema.json": "...", "src/lib.rs": "..."}}` | events: `line` for each line of the compiler, then one `result` with `ok`, `error`, `fingerprint`, `signature` and `sha256` |
-| `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "params": {...}, "output": {...}}]}` | the same, and `result` has for each capture whether the output is equal and where it is not |
+| `POST /build` `{"files": {"Cargo.toml": "...", "params.schema.json": "...", "src/lib.rs": "..."}}` | events: `line` for each line of the compiler, `problem` for what is wrong with its place, then one `result` with `ok`, `fingerprint`, `signature` and `sha256`, or with `error` and a `reason` (`check`, `compile`, `timeout`, `refused`, `cancelled`, `builder`) |
+| `POST /check` with the same | at once, also while something is built: `fingerprint`, `name`, `version` and `problems` |
+| `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "params": {...}, "output": {...}}]}` | the same, and before `result` an event `page` for each capture: its `index`, the `output`, whether it is `equal` to the one it had and where not (`diff`), or the `error`. Without an old `output` there is only the new one |
+| `DELETE /job/{name}` | ends the build or replay that was asked for with this name in `X-Job` |
 | `GET /program/{fingerprint}` | the program, with a receipt in `X-Receipt` |
+
+A problem is of the compiler (`source: compiler`, with its `code` and its words) or of `glue check` (`source: gateway`, with a stable `code` and the `values` its sentence needs). Lines and columns count from 1, a column is a character. A `fix` is there only when the compiler is sure of it, and never for the head of the function, up to the line that opens its body.
 
 `glue vendor` does not offer a crate with a macro that could write unsafe code around what a function gives it, and names the macro.
 

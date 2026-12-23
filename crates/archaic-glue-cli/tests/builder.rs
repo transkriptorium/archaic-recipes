@@ -245,7 +245,7 @@ async fn a_function_is_built_once_replayed_and_can_not_get_out() {
         json!([{"path": format!("{at}/wc"), "was": 0.3, "was_cut": false, "now": 0.4, "now_cut": false}])
     );
     let why = |n: usize| {
-        assert_eq!(r[n + 1]["equal"], false, "{n}: {}", r[n + 1]);
+        assert!(r[n + 1]["equal"].is_null(), "{n}: {}", r[n + 1]);
         r[n + 1]["error"]["message"]
             .as_str()
             .unwrap_or_default()
@@ -259,7 +259,7 @@ async fn a_function_is_built_once_replayed_and_can_not_get_out() {
     // its environment is empty
     assert_eq!(
         r[8]["diff"],
-        json!([{"path": format!("{at}/text"), "was": "a", "now": ""}])
+        json!([{"path": format!("{at}/text"), "was": "a", "was_cut": false, "now": "", "now_cut": false}])
     );
     for n in [9, 10, 11] {
         assert!(

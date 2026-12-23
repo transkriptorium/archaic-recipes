@@ -26,7 +26,10 @@ mod schema;
 
 pub fn good_name(n: &str) -> bool {
     let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
-    n.starts_with(|c: char| c.is_ascii_lowercase()) && n.chars().all(ok) && n.len() <= 48 && !TAKEN.contains(&n)
+    n.starts_with(|c: char| c.is_ascii_lowercase())
+        && n.chars().all(ok)
+        && n.len() <= 48
+        && !TAKEN.contains(&n)
 }
 
 pub fn good_version(v: &str) -> bool {
@@ -49,17 +52,32 @@ const PACKAGE: [&str; 8] = [
 ];
 
 fn dependency(name: &str, v: &Value, offered: Option<&BTreeSet<String>>) -> Result<(), Wrong> {
-    let wrong = |code, more: &[_], e: String| Err(Wrong::new(code, TOML, &[&[("dependency", name)], more].concat(), e));
+    let wrong = |code, more: &[_], e: String| {
+        Err(Wrong::new(
+            code,
+            TOML,
+            &[&[("dependency", name)], more].concat(),
+            e,
+        ))
+    };
     let none = Table::new();
     let t = v.as_table().unwrap_or(&none);
     if t.get("workspace") != Some(&Value::Boolean(true)) {
-        return wrong("dependency_not_workspace", &[], format!(
-            "dependency `{name}`: write `{name}.workspace = true`, its version is that of the workspace"
-        ));
+        return wrong(
+            "dependency_not_workspace",
+            &[],
+            format!(
+                "dependency `{name}`: write `{name}.workspace = true`, its version is that of the workspace"
+            ),
+        );
     }
     let known = ["workspace", "features", "default-features"];
     if let Some(k) = t.keys().find(|k| !known.contains(&k.as_str())) {
-        return wrong("dependency_not_workspace", &[], format!("dependency `{name}`: `{k}` is not allowed"));
+        return wrong(
+            "dependency_not_workspace",
+            &[],
+            format!("dependency `{name}`: `{k}` is not allowed"),
+        );
     }
     match offered {
         Some(all) if !all.contains(name) => {
@@ -76,17 +94,28 @@ const TOML: &str = "Cargo.toml";
 const LIB: &str = "src/lib.rs";
 const SCHEMA: &str = "params.schema.json";
 
+fn toml(code: &'static str, values: &[(&'static str, &str)], e: String) -> Wrong {
+    Wrong::new(code, TOML, values, format!("{TOML}: {e}"))
+}
+
+fn not_allowed(key: &str, what: String) -> Wrong {
+    toml("manifest_not_allowed", &[("key", key)], what)
+}
+
 /// Checks the crate in `dir`. `offered`: the only dependencies it may have; for code that comes from a website.
 pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, Wrong> {
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).map_err(|e| Wrong::unreadable(f, e));
-    let toml = |code, values: &[_], e: String| Wrong::new(code, TOML, values, format!("{TOML}: {e}"));
-    let not_allowed = |key: &str, what: String| toml("manifest_not_allowed", &[("key", key)], what);
     let manifest: Table = read(TOML)?
         .parse()
         .map_err(|e: toml::de::Error| Wrong::unreadable(TOML, e.message()))?;
     if dir.join("build.rs").exists() {
         let e = "build.rs: a glue function has no build script";
-        return Err(Wrong::new("file_not_allowed", "", &[("file", "build.rs")], e));
+        return Err(Wrong::new(
+            "file_not_allowed",
+            "",
+            &[("file", "build.rs")],
+            e,
+        ));
     }
     let allowed = ["package", "dependencies", "dev-dependencies", "lints"];
     if let Some(k) = manifest.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -115,7 +144,11 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
     }
     if !good_name(&name) || kebab.contains('_') {
         let e = format!("`{krate}`: the crate of the function `read_it` is called `glue-read-it`");
-        return Err(toml("name_wrong", &[("name", krate), ("expected", "glue-read-it")], e));
+        return Err(toml(
+            "name_wrong",
+            &[("name", krate), ("expected", "glue-read-it")],
+            e,
+        ));
     }
     let version = text("version").unwrap_or_default();
     if !good_version(version) {
@@ -124,7 +157,11 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
     }
     // an older one takes blocks for the linker that need no word `unsafe`
     if text("edition") != Some("2024") {
-        return Err(toml("edition_wrong", &[], "it needs edition = \"2024\"".into()));
+        return Err(toml(
+            "edition_wrong",
+            &[],
+            "it needs edition = \"2024\"".into(),
+        ));
     }
     let mut dependencies = BTreeSet::new();
     for section in ["dependencies", "dev-dependencies"] {
@@ -134,7 +171,12 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
         }
     }
     schema::read(&read(SCHEMA)?).map_err(|e| {
-        Wrong::new("params_schema_wrong", SCHEMA, &[("why", &e)], format!("{SCHEMA}: {e}"))
+        Wrong::new(
+            "params_schema_wrong",
+            SCHEMA,
+            &[("why", &e)],
+            format!("{SCHEMA}: {e}"),
+        )
     })?;
     // what the function is must be whole in its files: no links, and nothing brought in from elsewhere
     archaic_glue::fingerprint(dir).map_err(|e| Wrong::unreadable("", e))?;
@@ -149,7 +191,10 @@ pub fn check(dir: &Path, offered: Option<&BTreeSet<String>>) -> Result<Checked, 
     };
     let head = one.split(")]").next().unwrap_or_default();
     if !head.contains(&format!("name = \"{name}\"")) {
-        let theirs = head.split("name = \"").nth(1).and_then(|n| n.split('"').next());
+        let theirs = head
+            .split("name = \"")
+            .nth(1)
+            .and_then(|n| n.split('"').next());
         let values = [("name", theirs.unwrap_or_default()), ("expected", &name)];
         let e = format!("the function of `{krate}` must have name = \"{name}\"");
         return Err(Wrong::new("name_wrong", LIB, &values, e));
@@ -211,7 +256,12 @@ fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
             if let Some(a) = text.parse().ok().and_then(attribute) {
                 let file = named(&path);
                 let e = format!("{file}: a function may not have the attribute `{a}`");
-                return Err(Wrong::new("attribute_not_allowed", &file, &[("attribute", a)], e));
+                return Err(Wrong::new(
+                    "attribute_not_allowed",
+                    &file,
+                    &[("attribute", a)],
+                    e,
+                ));
             }
             out.push_str(&text);
         }

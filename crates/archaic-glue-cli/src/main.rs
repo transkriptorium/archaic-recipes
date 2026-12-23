@@ -1,6 +1,6 @@
 use archaic_glue_cli::builder::Builder;
 use archaic_glue_cli::check::check;
-use archaic_glue_cli::compile::{Compiler, vendor};
+use archaic_glue_cli::compile::{Compiler, Said, vendor};
 use archaic_glue_cli::image::{BASE, Registry, catalogue};
 use archaic_glue_cli::publisher::{Publisher, router};
 use archaic_glue_cli::receipt::{Facts, Key, now};
@@ -151,7 +151,11 @@ async fn build(
     let compiler = Compiler::new(&me()?, sources.path()).await?;
     let job = tempfile::tempdir().map_err(|e| e.to_string())?;
     let built = compiler
-        .build(dir, job.path(), None, |l| eprintln!("{l}"))
+        .build(dir, job.path(), None, |s| {
+            if let Said::Line(l) = s {
+                eprintln!("{l}");
+            }
+        })
         .await?;
     println!("{}@{} {}", c.name, c.version, built.fingerprint);
     let Some(push) = push else {
