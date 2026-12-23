@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 A recipe can say what travels between its steps and which models its services run. All new fields are optional and change no run and no output; a recipe without them serialises as before.
 
@@ -13,6 +13,10 @@ A recipe can say what travels between its steps and which models its services ru
 A recipe with a `licence` under `models:` or with `uses: [layout]` needs this version or a newer one: an older one refuses it. That includes the `archaic-recipes` binary that archaic-deploy calls: update it before such a recipe reaches it.
 
 API changes: new types `TypeWords`, `Field` and `ServiceModel`, new methods `Recipe::about` and `PortType::name`. `Recipe`, `PortDecl` and `ModelReq` have new fields, so code that builds them field by field needs them. `CheckError` has the variants `BadServiceModel` and `UnknownType`.
+
+A host program can count calls:
+
+- New: `Pool::watch`, an optional `CallWatch` that is told when each call to a service or a model starts and ends, for a host that counts them. It also hears the calls that go to `VLLM_URL` or `LAYOUT_URL` in the place of its service. Without one nothing changes.
 
 ## 0.11.1
 
