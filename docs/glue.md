@@ -159,7 +159,7 @@ A compiler can read whatever is in its image, so the builder's holds Debian, the
 | publisher | 512 MiB | 128 | 1 | nothing | the registry |
 | a function | what its label says: 2304 MiB, with an image 4736 | 256 | 1 | nothing | an internal one |
 
-The images have `--closed` in their entry point: started without one of these walls they name it and end, also under a deployer that knows nothing of them. The builder, and a function without images, end on a network that leads out. Outside of a container `glue serve` and `glue builder` run without `--closed`.
+The images have `--closed` in their entry point: started without one of these walls they name it and end, also under a deployer that knows nothing of them. The builder, and a function without images, end on a network that leads out. They look once, when they start: a network that is added to a running container is not noticed. The limits are read from cgroup v2, and a machine without it can't run them. Outside of a container `glue serve` and `glue builder` run without `--closed`.
 
 The machine itself is on its internal networks too. A function can open no connection at all, but the builder's own process could reach whatever listens on every address of the machine. A rule closes that, for the subnet `docker network inspect` shows:
 

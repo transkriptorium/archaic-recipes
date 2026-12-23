@@ -15,7 +15,7 @@ flate2 = "1.1.11"
 futures = "0.3.34"
 nutype.workspace = true
 quick-xml.workspace = true
-archaic-recipes-core = { version = "0.14.0", path = "../archaic-recipes-core" }
+archaic-recipes-core = { version = "0.14.1", path = "../archaic-recipes-core" }
 reqwest.workspace = true
 rustc-hash = "2.1.4"
 serde = { workspace = true, features = ["derive"] }

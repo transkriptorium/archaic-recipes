@@ -204,7 +204,8 @@ for one in "$ref" "$builder" "$publisher"; do
   refuses "$one" "more rights" "${rest[@]}" "${ro[@]}" "${caps[@]}" "${net[@]}" "${more[@]}" || all=1
   refuses "$one" "can be written" "${rest[@]}" "${caps[@]}" "${nnp[@]}" "${net[@]}" "${more[@]}" || all=1
   refuses "$one" "memory has no limit" --user 2000000125:2000000125 --pids-limit 256 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
-  refuses "$one" "processes have no limit" --user 2000000125:2000000125 --memory 2304m --pids-limit -1 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "it may swap" --user 2000000125:2000000125 --memory 2304m --pids-limit 256 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
+  refuses "$one" "processes have no limit" --user 2000000125:2000000125 --memory 2304m --memory-swap 2304m --pids-limit -1 "${closed[@]}" "${net[@]}" "${more[@]}" || all=1
   [ "$one" = "$publisher" ] || refuses "$one" "leads out" "${rest[@]}" "${closed[@]}" --network $id-open "${more[@]}" || all=1
 done
 say no_image_starts_without_its_walls $all
