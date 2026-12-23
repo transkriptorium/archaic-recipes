@@ -18,8 +18,9 @@ pub struct Places {
     pub krate: PathBuf,
     /// Our crate with its `main`, for which the linker runs.
     pub svc: PathBuf,
-    /// cargo's target folder: the compiled dependencies, and where the result goes.
+    /// cargo's target folder: a folder for each crate, with what was compiled of it.
     pub target: PathBuf,
+    /// For the linker.
     pub tmp: PathBuf,
 }
 
@@ -38,6 +39,25 @@ fn gathered(args: &[String], here: &Path, vendor: &Path) -> bool {
         .is_some_and(|first| first && inside.all(|i| i))
 }
 
+/// The folder this crate is compiled into: its own, so that nothing of another crate can be changed from here. A macro runs inside the compiler, and the last
+/// step reads every other crate. `None` when it is not told, as for a question to rustc.
+fn own_folder(args: &[String], target: &Path) -> Result<Option<PathBuf>, String> {
+    let Some(at) = args.iter().position(|a| a == "--out-dir") else {
+        return Ok(None);
+    };
+    let dir = PathBuf::from(args.get(at + 1).ok_or("--out-dir: which?")?);
+    let of = |e: std::io::Error| format!("{}: {e}", dir.display());
+    let real = dir.canonicalize().map_err(of)?;
+    let empty = real.read_dir().map_err(of)?.next().is_none();
+    match empty && real != target && real.starts_with(target) {
+        true => Ok(Some(real)),
+        false => Err(format!(
+            "{}: it is not a new folder for this crate",
+            dir.display()
+        )),
+    }
+}
+
 /// Becomes rustc. Comes back only with an error.
 pub fn inside(args: &[String], places: &str) -> String {
     let p: Places = match serde_json::from_str(places) {
@@ -47,7 +67,12 @@ pub fn inside(args: &[String], places: &str) -> String {
     let here = std::env::current_dir().unwrap_or_default();
     if !gathered(args, &here, &p.vendor) {
         let mut read: Vec<PathBuf> = LIBRARIES.iter().map(Into::into).collect();
-        read.push(p.sysroot.clone());
+        read.extend([p.sysroot.clone(), p.target.clone()]);
+        let mut write = vec!["/dev/null".into()];
+        match own_folder(args, &p.target) {
+            Ok(own) => write.extend(own),
+            Err(e) => return e,
+        }
         let ours = args
             .iter()
             .any(|a| here.join(a).starts_with(&p.svc) && a.ends_with(".rs"));
@@ -55,10 +80,10 @@ pub fn inside(args: &[String], places: &str) -> String {
             // the C compiler, which calls the linker
             read.extend(["/usr/bin", "/usr/libexec"].map(PathBuf::from));
             read.push(p.svc);
+            write.push(p.tmp);
         } else {
             read.push(p.krate);
         }
-        let write = [p.target, p.tmp, "/dev/null".into()];
         if let Err(e) = narrow(&read, &write) {
             return e;
         }
@@ -74,6 +99,32 @@ pub fn inside(args: &[String], places: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crate_writes_only_in_a_new_folder_of_its_own() {
+        let t = tempfile::tempdir().unwrap();
+        let target = t.path().canonicalize().unwrap().join("target");
+        std::fs::create_dir_all(target.join("a/out")).unwrap();
+        std::fs::create_dir_all(target.join("b/out")).unwrap();
+        std::fs::write(target.join("b/out/libb.rlib"), "").unwrap();
+        std::fs::create_dir(target.join("../elsewhere")).unwrap();
+        let own = |d: &str| {
+            let dir = target.join(d).display().to_string();
+            own_folder(&["--out-dir".into(), dir], &target)
+        };
+        assert_eq!(own("a/out"), Ok(Some(target.join("a/out"))));
+        // where cargo puts all crates together, as it did, nothing is compiled
+        for bad in [
+            "b/out",
+            ".",
+            "../elsewhere",
+            "a/out/../../../elsewhere",
+            "none",
+        ] {
+            assert!(own(bad).is_err(), "{bad}");
+        }
+        assert_eq!(own_folder(&["-vV".into()], &target), Ok(None));
+    }
 
     #[test]
     fn only_what_was_gathered_is_compiled_without_the_narrow_walls() {

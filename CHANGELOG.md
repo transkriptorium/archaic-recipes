@@ -9,6 +9,7 @@
 ### archaic-glue-cli
 
 - `glue check` asks for `edition = "2024"`, and refuses the attributes `link`, `path`, `crate_name` and `crate_type`. In an older edition a block for the linker needs no `unsafe`, so the ban on unsafe code did not cover it.
+- The step that compiles a function writes only in the function's own folder. A macro of an offered crate runs in that step and could change the compiled dependencies, which the last step reads.
 
 ## 0.14.0
 
