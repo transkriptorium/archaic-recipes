@@ -14,6 +14,10 @@
 
 - An input that is an `Option` says so in `GlueFn::inputs`, in the signature and in the image's label (`optional`).
 
+### archaic-glue-cli
+
+- The catalogue entry of a function says `closed`, without which archaic-deploy starts no such image, and has the schema of its params.
+
 ## 0.15.0
 
 ### Breaking

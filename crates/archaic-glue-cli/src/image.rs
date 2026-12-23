@@ -37,22 +37,29 @@ pub fn description(f: &Facts) -> Value {
     })
 }
 
-/// The entry of a catalogue for archaic-deploy.
+/// The entry of a catalogue for archaic-deploy, which starts such an image only `closed`.
 pub fn catalogue(f: &Facts, image: &str) -> String {
     let s = &f.signature;
-    let map = |m: &std::collections::BTreeMap<String, String>| {
-        let m: Vec<_> = m.iter().map(|(p, t)| format!("{p}: {t}")).collect();
-        format!("{{{}}}", m.join(", "))
+    let kebab = s.name.replace('_', "-");
+    let closed = match s.takes_an_image() {
+        true => "image_function",
+        false => "function",
     };
+    // JSON is YAML too
+    let mut function = json!({
+        "name": s.name,
+        "version": s.version,
+        "fingerprint": f.fingerprint,
+        "inputs": s.inputs,
+        "outputs": s.outputs,
+        "params_schema": s.params_schema,
+    });
+    if !s.optional.is_empty() {
+        function["optional"] = json!(s.optional);
+    }
     format!(
-        "services:\n  glue-{}-{}:\n    image: \"{image}\"\n    gpu_memory_mib: 0\n    replicas: 1\n    function: {{name: {}, version: {}, fingerprint: \"{}\", inputs: {}, outputs: {}}}\n",
-        s.name.replace('_', "-"),
+        "services:\n  glue-{kebab}-{}:\n    image: \"{image}\"\n    gpu_memory_mib: 0\n    replicas: 1\n    closed: {closed}\n    function: {function}\n",
         s.version.replace('.', "-"),
-        s.name,
-        s.version,
-        f.fingerprint,
-        map(&s.inputs),
-        map(&s.outputs)
     )
 }
 

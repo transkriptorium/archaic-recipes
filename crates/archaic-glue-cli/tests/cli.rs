@@ -268,6 +268,15 @@ fn what_is_generated_is_as_agreed() {
         catalogue(&facts(), &image),
         include_str!("golden/catalogue.yaml")
     );
+    // one that takes images has other walls, and may do without them
+    let mut f = facts();
+    f.signature.inputs.insert("image".into(), "image".into());
+    f.signature.optional.insert("image".into());
+    let entry = catalogue(&f, &image);
+    assert!(
+        entry.contains("closed: image_function\n") && entry.contains(r#""optional":["image"]"#),
+        "{entry}"
+    );
 }
 
 #[test]
