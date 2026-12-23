@@ -13,7 +13,7 @@ use archaic_recipes_run::{
 use futures::future::BoxFuture;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -43,6 +43,8 @@ struct Set {
     /// Types this set does not know how to show.
     blind: bool,
     panics: bool,
+    /// How many pages it made for the host.
+    made: Arc<AtomicUsize>,
 }
 
 impl TransformSet for Set {
@@ -118,6 +120,7 @@ impl TransformSet for Set {
     }
     fn page_state(&self, of: &StateOf<'_>) -> Result<PageState, String> {
         assert!(!self.panics, "no page today");
+        self.made.fetch_add(1, SeqCst);
         let Value::Pool(p) = of.value else {
             return Err("not a pool".into());
         };
@@ -534,6 +537,46 @@ async fn large_pages_do_not_pile_up() {
     let done = steps.iter().filter(|s| s.end == StepEnd::Done).count();
     assert!((8..16).contains(&done), "{done}");
     assert_eq!(done + lost.len(), 24);
+}
+
+/// Wants the first page it is asked about, and no other.
+struct Few(Arc<Ear>, Mutex<Vec<String>>);
+impl StepSink for Few {
+    fn wants(&self, page: &str) -> bool {
+        let mut asked = self.1.lock().unwrap();
+        asked.push(page.into());
+        asked.len() == 1
+    }
+    fn step(&self, r: StepReport) {
+        self.0.step(r);
+    }
+    fn progress(&self, page: &str, node: &str, done: usize, total: usize) {
+        assert_eq!(self.1.lock().unwrap()[0], page);
+        self.0.progress(page, node, done, total);
+    }
+    fn end(&self, end: StepsEnd) {
+        self.0.end(end);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn of_a_page_the_host_does_not_want_it_hears_nothing() {
+    let set = Set::default();
+    let made = set.made.clone();
+    let p = plan(&set, &format!("{EACH}{REST}"));
+    let (to, from) = ear(Duration::ZERO);
+    let few = Arc::new(Few(to, Mutex::default()));
+    let (s, _) = run(set, &p, 9, 3, Some(few.clone())).await;
+    assert_eq!(s.pages_ok, 9);
+    let (steps, _, lost) = all(&from);
+    let mut asked = few.1.lock().unwrap().clone();
+    assert!(steps.len() == 4 && steps.iter().all(|r| r.page_id == asked[0]));
+    assert!(lost.is_empty());
+    // one page was made, for its one step that gives one
+    assert_eq!(made.load(SeqCst), 1);
+    asked.sort();
+    asked.dedup();
+    assert_eq!(asked.len(), 9);
 }
 
 #[test]

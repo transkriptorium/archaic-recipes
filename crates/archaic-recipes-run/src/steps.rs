@@ -6,7 +6,7 @@ use crate::transform::{Ports, TransformSet};
 use crate::tree::{self, AltoTree};
 use crate::value::{AnyTsdo, Doc, Value};
 use archaic_recipes_core::{CheckError, Node, NodeKind, Plan, PortType};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -121,6 +121,10 @@ pub struct StepsEnd {
 
 /// Hears of the steps, always on one thread that is not the run's: it may be slow, fail or panic, and the run neither waits nor fails.
 pub trait StepSink: Send + Sync {
+    /// Whether it wants to hear of this page, asked once, before its first step. Of a page it does not want nothing is made, told or named as lost.
+    fn wants(&self, _page_id: &str) -> bool {
+        true
+    }
     fn step(&self, report: StepReport);
     /// The units of a step that are done, of how many; the latest figures, twice a second at most.
     fn progress(&self, _page_id: &str, _node: &str, _done: usize, _total: usize) {}
@@ -262,6 +266,8 @@ struct Shared {
     dropped: AtomicBool,
     counts: Mutex<Counts>,
     lost: Mutex<Vec<(String, usize, Lost)>>,
+    /// The pages the host was asked about, and its answer.
+    wanted: Mutex<HashMap<String, bool>>,
 }
 
 /// The run's end of it; dropping it ends the thread, at once unless the run has said `ended`.
@@ -359,6 +365,9 @@ impl Steps {
         before: Before,
         outputs: &Ports,
     ) {
+        if self.unwanted(page_id) {
+            return;
+        }
         let open = matches!(end, StepEnd::Open(_));
         if !open {
             lock(&self.shared.counts).remove(&(page_id.to_string(), node));
@@ -401,7 +410,13 @@ impl Steps {
     }
 
     pub(crate) fn count(&self, page_id: &str, node: usize, done: usize, total: usize) {
-        lock(&self.shared.counts).insert((page_id.to_string(), node), (done, total));
+        if !self.unwanted(page_id) {
+            lock(&self.shared.counts).insert((page_id.to_string(), node), (done, total));
+        }
+    }
+
+    fn unwanted(&self, page_id: &str) -> bool {
+        lock(&self.shared.wanted).get(page_id) == Some(&false)
     }
 
     /// Whether a page half way is worth handing over: some time after the last one, and only to a host that keeps up.
@@ -433,6 +448,15 @@ fn tell(
     tree::uncounted();
     // a host that panics is not asked again for that step; the thread stays for the next
     let safe = |f: &mut dyn FnMut()| catch_unwind(AssertUnwindSafe(f)).is_ok();
+    let wants = |page: &str| {
+        if let Some(w) = lock(&shared.wanted).get(page) {
+            return *w;
+        }
+        let mut w = true;
+        safe(&mut || w = sink.wants(page));
+        lock(&shared.wanted).insert(page.to_string(), w);
+        w
+    };
     let mut told = Counts::new();
     let mut last = Instant::now();
     loop {
@@ -443,6 +467,9 @@ fn tell(
             for ((page, node), (done, total)) in
                 now.iter().filter(|(k, v)| told.get(*k) != Some(*v))
             {
+                if !wants(page) {
+                    continue;
+                }
                 safe(&mut || sink.progress(page, &nodes[*node].id, *done, *total));
             }
             told = now;
@@ -452,15 +479,16 @@ fn tell(
                 let (page, node, weight) = (s.page_id.clone(), s.node, s.weight);
                 let half_way = matches!(s.end, StepEnd::Open(_));
                 let mut why = Lost::Cancelled;
-                let told = !shared.dropped.load(Ordering::Relaxed) && {
-                    why = Lost::Panicked;
-                    let mut report = Some(report(&nodes[node], set, s));
-                    safe(&mut || {
-                        if let Some(r) = report.take() {
-                            sink.step(r);
-                        }
-                    })
-                };
+                let told = !wants(&page)
+                    || !shared.dropped.load(Ordering::Relaxed) && {
+                        why = Lost::Panicked;
+                        let mut report = Some(report(&nodes[node], set, s));
+                        safe(&mut || {
+                            if let Some(r) = report.take() {
+                                sink.step(r);
+                            }
+                        })
+                    };
                 if !told && !half_way {
                     lock(&shared.lost).push((page, node, why));
                 }
@@ -474,6 +502,7 @@ fn tell(
     let lost = std::mem::take(&mut *lock(&shared.lost));
     let lost: Vec<_> = lost
         .into_iter()
+        .filter(|(p, ..)| wants(p))
         .map(|(p, n, why)| (p, nodes[n].id.clone(), why))
         .collect();
     let mut end = Some(StepsEnd { lost, error: None });
