@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New: `StepSink::wants`. A host that keeps only some pages of a run says so before a page's first step; nothing is made or told of the others. Without it a host hears of all, as before.
+
 ## 0.13.0
 
 A host can see the page as it was after each step. Off by default; without it nothing changes, and with it no result does.
