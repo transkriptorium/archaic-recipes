@@ -3,6 +3,7 @@ use archaic_recipes_core::{PortType, Request};
 use reqwest::{Client, Url};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
+use std::hash::{BuildHasher, RandomState};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -175,12 +176,9 @@ fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
 /// The multipart body built by hand: reqwest's `multipart::Form` goes out chunked without a Content-Length, which plain HTTP/1.0 servers
 /// (the Python pass service) read as empty. A `Vec` body is sent with its length.
 pub(crate) fn multipart_body(params: &Json, ins: &BTreeMap<String, Value>) -> (Vec<u8>, String) {
-    let boundary = format!(
-        "archaic-recipes-{:x}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    );
+    // of the system's own random keys, so that no image can hold it on purpose
+    let random = || RandomState::new().hash_one(0);
+    let boundary = format!("archaic-recipes-{:016x}{:016x}", random(), random());
     let mut body = Vec::new();
     let mut part = |name: &str, data: &[u8]| {
         body.extend(

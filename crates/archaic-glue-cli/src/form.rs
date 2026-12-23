@@ -81,6 +81,10 @@ fn parts<'a>(body: &'a [u8], boundary: &str) -> Option<Vec<(&'a str, &'a [u8])>>
                 return None;
             }
         }
+        // the line end before the mark was taken for the empty line's: this part would have the next one in it
+        if data.starts_with(&mark.as_bytes()[2..]) {
+            return None;
+        }
         let end = memmem::find(data, mark.as_bytes())?;
         out.push((name?, &data[..end]));
         rest = &data[end + mark.len()..];
@@ -288,6 +292,18 @@ mod tests {
         ] {
             assert!(of(part(&head)).is_err(), "{head}");
         }
+        // the mark right behind the empty line: the part has no content, and took the next one for it
+        let empty = "Content-Disposition: form-data; name=\"image\"\r\n\r\n";
+        let all = format!("{good}--B\r\n{empty}--B\r\n{page}\r\n\r\n[1]\r\n--B--");
+        assert!(of(all).is_err());
+        // an empty image as the engine writes it
+        let all = format!("{good}--B\r\n{empty}\r\n--B\r\n{page}\r\n\r\n[1]\r\n--B--");
+        let got = of(all).unwrap();
+        assert_eq!(got.images[0].1, b"");
+        assert_eq!(
+            got.inputs,
+            br#"{"image":{"uri":"https://call.invalid/image"},"page":[1]}"#
+        );
         // an image that holds the last mark would arrive cut
         for more in ["x", "\r\nx", "\r\n\r\n", "\r\n--B--\r\n"] {
             let whole = format!("{good}--B--{more}");
