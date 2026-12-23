@@ -3,7 +3,7 @@
 use crate::check::{CheckError, check, type_of};
 use crate::ports::{Catalogue, PortType, ServiceSig};
 use crate::recipe::{Each, Node, NodeKind, Recipe, Wire};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// A step that a recipe could have, with its ports.
 #[derive(Debug, Clone)]
@@ -30,6 +30,8 @@ pub struct Between<'a> {
     pub output: String,
     /// The source of each of its inputs: the wire itself, and for the others the only one that fits. None: there is no such one, someone has to choose.
     pub inputs: BTreeMap<String, Option<String>>,
+    /// Those of its inputs that may stay unwired. Only the wire itself goes into one of them: whether the step is to have more is for a person to say.
+    pub optional: BTreeSet<String>,
 }
 
 fn steps(cat: &Catalogue) -> impl Iterator<Item = StepType<'_>> {
@@ -212,8 +214,16 @@ pub fn between<'a>(
     let before = wrong(r);
     let mut out = vec![];
     for step in turns(cat, from, to) {
+        // of a service every input is needed
+        let optional = match step.service {
+            true => None,
+            false => cat.optional.get(step.name).cloned(),
+        };
+        let optional = optional.unwrap_or_default();
+        // an input the step needs comes first
         let of = |ports: &BTreeMap<String, PortType>, ty| {
-            let port = ports.iter().find(|(_, t)| **t == ty);
+            let ports = ports.iter().filter(|(_, t)| **t == ty);
+            let port = ports.min_by_key(|(p, _)| optional.contains(*p));
             port.map(|(p, _)| p.clone())
         };
         let (Some(takes), Some(output)) = (of(&step.sig.inputs, from), of(&step.sig.outputs, to))
@@ -234,6 +244,8 @@ pub fn between<'a>(
         for p in step.sig.inputs.keys() {
             let only = if *p == takes {
                 Some(wire.to_owned())
+            } else if optional.contains(p) {
+                None
             } else {
                 let all = tried(&with, &light, &id, p).into_iter();
                 let mut fit = all.filter(|s| s.problems.is_empty()).map(|s| s.wire);
@@ -254,6 +266,7 @@ pub fn between<'a>(
                 name: step.name,
                 output,
                 inputs,
+                optional,
             });
         }
     }

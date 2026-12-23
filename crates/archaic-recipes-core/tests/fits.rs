@@ -35,10 +35,22 @@ fn cat() -> Catalogue {
         ("join", sig(&[("page", Pool)], &[("alto", Alto)])),
         ("list", sig(&[("layout", Layout)], &[("list", Json)])),
         ("tiles", sig(&[("image", Image)], &[("tiles", Image)])),
+        (
+            "ask",
+            sig(
+                &[("hint", Layout), ("image", Image), ("page", Doc)],
+                &[("page", Doc)],
+            ),
+        ),
     ];
     Catalogue {
         services: services.map(|(n, s)| (n.to_string(), s)).into(),
         transforms: transforms.map(|(n, s)| (n.to_string(), s)).into(),
+        optional: [(
+            "ask".to_string(),
+            ["hint".to_string(), "image".to_string()].into(),
+        )]
+        .into(),
         many: [("tiles".to_string(), ["tiles".to_string()].into())].into(),
         ..Catalogue::default()
     }
@@ -166,11 +178,19 @@ fn gives_and_turns_by_type() {
     );
     assert_eq!(
         names(gives(&cat, PortType::Doc)),
-        is(&[("fix", false), ("join", false), ("merge", false)])
+        is(&[
+            ("ask", false),
+            ("fix", false),
+            ("join", false),
+            ("merge", false)
+        ])
     );
     let to_page = |from| names(turns(&cat, from, PortType::Alto));
-    assert_eq!(to_page(PortType::Layout), is(&[("merge", false)]));
-    assert_eq!(to_page(PortType::Image), is(&[]));
+    assert_eq!(
+        to_page(PortType::Layout),
+        is(&[("ask", false), ("merge", false)])
+    );
+    assert_eq!(to_page(PortType::Image), is(&[("ask", false)]));
 }
 
 #[test]
@@ -178,20 +198,24 @@ fn a_step_between_says_where_its_other_inputs_come_from() {
     let (r, cat) = (recipe(STEPS), cat());
     // blocks into `split`: `merge` makes a page of them, and needs lines, which one step gives
     let b = between(&r, &cat, "layout.regions", "split", "alto");
-    assert_eq!(b.len(), 1);
-    assert_eq!((b[0].name, &b[0].output[..]), ("merge", "alto"));
+    // `ask` takes blocks too, as a hint
+    assert_eq!(
+        b.iter().map(|b| b.name).collect::<Vec<_>>(),
+        ["ask", "merge"]
+    );
+    assert_eq!(b[1].output, "alto");
     let want: BTreeMap<_, _> = [
         ("layout".to_string(), Some("layout.regions".to_string())),
         ("pero".to_string(), Some("pero.pero".to_string())),
     ]
     .into();
-    assert_eq!(b[0].inputs, want);
+    assert_eq!(b[1].inputs, want);
     // two steps give lines: someone has to choose
     let two = recipe(&format!(
         "{STEPS}  - {{id: more, service: pero, path: /p, inputs: {{image: input.image}}, outputs: {{pero: pero_result}}}}\n"
     ));
     let b = between(&two, &cat, "layout.regions", "split", "alto");
-    assert_eq!(b[0].inputs["pero"], None);
+    assert_eq!(b[1].inputs["pero"], None);
     // a step that would close a circle is none
     assert!(between(&r, &cat, "join.alto", "layout", "image").is_empty());
 }
@@ -216,6 +240,38 @@ fn what_is_wrong_elsewhere_hides_nothing_here() {
     // `window` with no step that runs line by line: no pool fits, though none is better than another
     let r = recipe(&STEPS.replace("name: read, each: line, inputs", "name: read, inputs"));
     assert_eq!(fit(&r, "again", "page"), Vec::<String>::new());
+}
+
+/// An input that need not be wired is offered like any other, and left empty without being missed.
+#[test]
+fn an_input_that_may_stay_unwired_is_offered_and_never_missing() {
+    let cat = cat();
+    let ask = "  - {id: ask, name: ask, inputs: {page: merge.alto}, outputs: {page: doc}}\n";
+    let r = recipe(&format!("{STEPS}{ask}"));
+    check(&r, &cat).unwrap();
+    assert_eq!(fit(&r, "ask", "image"), ["input.image"]);
+    assert_eq!(fit(&r, "ask", "hint"), ["layout.regions"]);
+    let all = between(&r, &cat, "merge.alto", "fix", "alto");
+    let ask = all.iter().find(|b| b.name == "ask").unwrap();
+    // one image would fit, and whether the step is to see it is for a person to say
+    let page = ("page".to_string(), Some("merge.alto".to_string()));
+    assert_eq!(
+        ask.inputs,
+        [
+            ("hint".to_string(), None),
+            ("image".to_string(), None),
+            page
+        ]
+        .into()
+    );
+    assert_eq!(
+        ask.optional,
+        ["hint".to_string(), "image".to_string()].into()
+    );
+    // from an image: it is what the wire carries that is wired
+    let turned = between(&r, &cat, "input.image", "fix", "alto");
+    let ask = turned.iter().find(|b| b.name == "ask").unwrap();
+    assert_eq!(ask.inputs["image"].as_deref(), Some("input.image"));
 }
 
 #[test]
@@ -365,7 +421,11 @@ fn what_is_offered_is_what_check_accepts() {
                         format!("new.{}", b.output);
                     with.nodes.extend(new_step.nodes);
                     let before = errors(&r);
-                    let left = b.inputs.iter().filter(|(_, w)| w.is_none()).count();
+                    let left = b
+                        .inputs
+                        .iter()
+                        .filter(|(p, w)| w.is_none() && !b.optional.contains(*p))
+                        .count();
                     let new: Vec<String> = errors(&with)
                         .into_iter()
                         .filter(|e| !before.contains(e))
