@@ -1,5 +1,6 @@
 pub mod chat;
 pub mod check;
+pub mod fits;
 pub mod layout;
 pub mod params;
 pub mod ports;

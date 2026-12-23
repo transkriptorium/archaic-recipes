@@ -1,5 +1,6 @@
 use crate::transform::TransformSet;
 use archaic_recipes_core::{Catalogue, PortType, ServiceSig};
+use serde_json::json;
 
 fn sig(i: &[(&str, PortType)], o: &[(&str, PortType)]) -> ServiceSig {
     let m = |p: &[(&str, PortType)]| p.iter().map(|(n, t)| (n.to_string(), *t)).collect();
@@ -65,7 +66,72 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
         "lines.policy".into(),
         sig(&[("page", Pool)], &[("page", Pool)]),
     );
+    for n in ["pero.to_doc", "pero.lm", "lines.policy"] {
+        c.options.insert(n.into(), public_options(n));
+    }
     c
+}
+
+/// The options of the engine's own transforms, in the form every set gives them: JSON Schema, with the words in Spanish under `x-es`.
+fn public_options(name: &str) -> serde_json::Value {
+    let (properties, required) = match name {
+        "pero.lm" => (
+            json!({
+                "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+                    "title": "Letter model",
+                    "description": "The name of the model's file in the folder of the letter models, without its ending.",
+                    "x-es": {"title": "Modelo de letras", "description": "El nombre del archivo del modelo en la carpeta de los modelos de letras, sin su extensión."}
+                },
+                "map": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "default": {},
+                    "title": "Characters written otherwise",
+                    "description": "For a model written with other characters: each character of the reader, and what the model has in its place.",
+                    "x-es": {"title": "Caracteres escritos de otra forma", "description": "Para un modelo escrito con otros caracteres: cada carácter del lector y el que el modelo tiene en su lugar."}
+                },
+                "neutral": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "default": [],
+                    "title": "Characters the model may lack",
+                    "description": "Characters that stay possible although the model does not know them.",
+                    "x-es": {"title": "Caracteres que pueden faltar en el modelo", "description": "Caracteres que siguen siendo posibles aunque el modelo no los conozca."}
+                }
+            }),
+            json!(["name"]),
+        ),
+        "lines.policy" => (
+            json!({
+                "name": {
+                    "type": "string",
+                    "title": "Name of the choice",
+                    "description": "What the lines picked here are called; a later step names it in `select`.",
+                    "x-es": {"title": "Nombre de la selección", "description": "Cómo se llaman las líneas elegidas aquí; un paso posterior lo pone en `select`."}
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["on", "off", "below"],
+                    "title": "Which lines",
+                    "description": "`on`: all of them. `off`: none. `below`: those read with less certainty than the limit, and those without one.",
+                    "x-es": {"title": "Qué líneas", "description": "`on`: todas. `off`: ninguna. `below`: las leídas con menos certeza que el límite y las que no tienen ninguna."}
+                },
+                "below": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "title": "Limit of certainty",
+                    "description": "Only for `below`, which needs it.",
+                    "x-es": {"title": "Límite de certeza", "description": "Solo para `below`, que lo necesita."}
+                }
+            }),
+            json!(["name", "mode"]),
+        ),
+        _ => (json!({}), json!([])),
+    };
+    json!({"type": "object", "additionalProperties": false, "properties": properties, "required": required})
 }
 
 #[cfg(test)]
@@ -76,6 +142,50 @@ mod tests {
         assert!(c.services.contains_key("layout") && c.services.contains_key("pero"));
         assert_eq!(c.transforms.len(), 3);
         assert!(c.transforms["pero.to_doc"].outputs.contains_key("alto"));
+    }
+
+    /// What the three take is written twice, here and where they read it: both say the same.
+    #[test]
+    fn the_public_transforms_declare_what_they_take() {
+        let c = super::catalogue(&crate::transform::NoTransforms);
+        let fits = |name: &str, params: serde_json::Value| {
+            let r = archaic_recipes_core::Recipe::from_yaml(&format!(
+                "name: t\nversion: 1\nmeter: page\nnodes: [{{id: a, name: {name}, params: {params}}}]\n"
+            ));
+            let errs = archaic_recipes_core::check(&r.unwrap(), &c).unwrap_err();
+            let bad = |e: &archaic_recipes_core::CheckError| {
+                matches!(e, archaic_recipes_core::CheckError::BadParams { .. })
+            };
+            !errs.iter().any(bad)
+        };
+        use serde_json::json;
+        for (name, params, good) in [
+            ("pero.to_doc", json!({}), true),
+            ("pero.to_doc", json!({"x": 1}), false),
+            ("lines.policy", json!({"name": "a", "mode": "on"}), true),
+            (
+                "lines.policy",
+                json!({"name": "a", "mode": "below", "below": 0.5}),
+                true,
+            ),
+            (
+                "lines.policy",
+                json!({"name": "a", "mode": "below", "below": 1.5}),
+                false,
+            ),
+            ("lines.policy", json!({"mode": "on"}), false),
+            ("lines.policy", json!({"name": "a", "mode": "some"}), false),
+            (
+                "pero.lm",
+                json!({"name": "es-1900", "map": {"a": "b"}, "neutral": ["~"]}),
+                true,
+            ),
+            ("pero.lm", json!({"name": "../x"}), false),
+            ("pero.lm", json!({"name": "a", "map": {"a": 1}}), false),
+            ("pero.lm", json!({}), false),
+        ] {
+            assert_eq!(fits(name, params.clone()), good, "{name} {params}");
+        }
     }
 
     #[test]
@@ -125,10 +235,10 @@ mod tests {
             c.many,
             [("tiles".to_string(), ["tiles".to_string()].into())].into()
         );
-        assert_eq!(c.options.keys().collect::<Vec<_>>(), ["tiles"]);
+        assert!(c.options.contains_key("tiles") && !c.options.contains_key("plain"));
         // a set that says nothing of them has neither, and refuses to make items
         let c = super::catalogue(&crate::transform::NoTransforms);
-        assert!(c.many.is_empty() && c.options.is_empty());
+        assert!(c.many.is_empty() && !c.options.contains_key("tiles"));
         let e = Tiles.needs("plain", &Ports::new(), &serde_json::Value::Null);
         assert!(e.unwrap_err().contains("`plain`"));
     }
