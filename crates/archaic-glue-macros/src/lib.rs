@@ -30,10 +30,9 @@ pub fn params(input: TokenStream) -> TokenStream {
     let input = Tokens::from(input);
     let made = if input.is_empty() {
         let path = std::path::Path::new(&env("CARGO_MANIFEST_DIR")).join("params.schema.json");
-        std::fs::read_to_string(path)
+        std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|t| schema::read(&t))
-            .map(|p| params_type(&p))
+            .and_then(|t| Ok(params_type(&schema::read(&t)?, &path.display().to_string())))
     } else {
         Err("it takes nothing: a function's schema is the params.schema.json of its crate".into())
     };
@@ -44,13 +43,14 @@ pub fn params(input: TokenStream) -> TokenStream {
     made.into()
 }
 
-fn params_type(all: &[Param]) -> Tokens {
+/// `path`: where the schema is. A text and not `env!`, so that nothing of the environment counts as read (`brought_in`).
+fn params_type(all: &[Param], path: &str) -> Tokens {
     let field = |p: &Param| {
         let name = field_name(&p.name);
         let ty = match p.kind {
-            Kind::Number => quote!(f64),
-            Kind::Integer => quote!(i64),
-            Kind::Text => quote!(::std::string::String),
+            Kind::Number(..) => quote!(f64),
+            Kind::Integer(..) => quote!(i64),
+            Kind::Text(_) => quote!(::std::string::String),
             Kind::Flag => quote!(bool),
         };
         let ty = match p.required || p.default.is_some() {
@@ -62,15 +62,26 @@ fn params_type(all: &[Param]) -> Tokens {
     };
     let rule = |p: &Param| {
         let name = &p.name;
-        let kind = format_ident!("{}", format!("{:?}", p.kind));
-        let or = |v: Option<Tokens>| match v {
-            Some(v) => quote!(::core::option::Option::Some(#v)),
-            None => quote!(::core::option::Option::None),
+        fn or<T: quote::ToTokens>(v: &Option<T>) -> Tokens {
+            match v {
+                Some(v) => quote!(::core::option::Option::Some(#v)),
+                None => quote!(::core::option::Option::None),
+            }
+        }
+        let kind = match &p.kind {
+            Kind::Number(min, max) => {
+                let (min, max) = (or(min), or(max));
+                quote!(Number { min: #min, max: #max })
+            }
+            Kind::Integer(min, max) => {
+                let (min, max) = (or(min), or(max));
+                quote!(Integer { min: #min, max: #max })
+            }
+            Kind::Text(one_of) => quote!(Text(&[#(#one_of),*])),
+            Kind::Flag => quote!(Flag),
         };
-        let (min, max) = (or(p.min.map(|v| quote!(#v))), or(p.max.map(|v| quote!(#v))));
-        let default = or(p.default.as_ref().map(|v| quote!(#v)));
-        let (one_of, required) = (&p.one_of, p.required);
-        quote!(p::Rule { name: #name, kind: p::Kind::#kind, min: #min, max: #max, one_of: &[#(#one_of),*], required: #required, default: #default })
+        let (default, required) = (or(&p.default), p.required);
+        quote!(p::Rule { name: #name, kind: p::Kind::#kind, required: #required, default: #default })
     };
     let (fields, rules) = (all.iter().map(field), all.iter().map(rule));
     quote! {
@@ -82,7 +93,7 @@ fn params_type(all: &[Param]) -> Tokens {
         const _: () = {
             use ::archaic_glue::__private as p;
             impl ::archaic_glue::Params for Params {
-                const SCHEMA: &'static str = ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/params.schema.json"));
+                const SCHEMA: &'static str = ::core::include_str!(#path);
                 const RULES: &'static [p::Rule] = &[#(#rules),*];
             }
         };
@@ -243,6 +254,7 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
     // the only name this adds beside the function: with its ending it is not one the file imports, as `Lines` or `Result` would be
     let entry = format_ident!("{pascal}Function", span = name.span());
     let func = &sig.ident;
+    let (version, krate) = (env("CARGO_PKG_VERSION"), env("CARGO_PKG_NAME"));
     let names = ports.iter().map(|p| p.unraw().to_string());
     let derive = quote! {
         #[serde(crate = "::archaic_glue::__private::serde", deny_unknown_fields)]
@@ -277,8 +289,8 @@ fn expand(tokens: Tokens, f: &ItemFn) -> Result<Tokens> {
             #[linkme(crate = ::archaic_glue::__private::linkme)]
             static __GLUE_ENTRY: ::archaic_glue::GlueFn = ::archaic_glue::GlueFn {
                 name: #name,
-                version: ::core::env!("CARGO_PKG_VERSION"),
-                krate: ::core::env!("CARGO_PKG_NAME"),
+                version: #version,
+                krate: #krate,
                 inputs: &[#((#names, <#types as __glue::Port>::KIND),)*],
                 output: (#output, <#out as __glue::Port>::KIND),
                 params_schema: <#params as ::archaic_glue::Params>::SCHEMA,

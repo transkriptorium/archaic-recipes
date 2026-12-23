@@ -12,5 +12,7 @@ proc-macro = true
 [dependencies]
 proc-macro2 = "1"
 quote = "1"
-serde_json.workspace = true
+serde.workspace = true
+# a default keeps all its digits
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 syn = { version = "2", features = ["full"] }

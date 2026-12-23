@@ -24,4 +24,5 @@ fn a_name_that_is_linked_twice_is_refused() {
     let e = archaic_glue::find("same", v).err().unwrap();
     let want = format!("same@{v} is linked twice, from archaic-glue and from archaic-glue");
     assert_eq!(e, want);
+    assert_eq!(archaic_glue::check_registry(), Err(want));
 }

@@ -28,6 +28,12 @@ mod awkward {
     }
 }
 
+/// What a function sees of a value, as text.
+#[archaic_glue::function(name = "text_of")]
+fn text_of(v: Value, _: &Params) -> Result<Value, GlueError> {
+    Ok(v.to_string().into())
+}
+
 /// An input that need not be there.
 #[archaic_glue::function(name = "looks")]
 fn looks(image: Option<ImageRef>, _: &Params) -> Result<Value, GlueError> {
@@ -39,6 +45,10 @@ fn looks(image: Option<ImageRef>, _: &Params) -> Result<Value, GlueError> {
 pub fn echo(tables: Vec<Table>, extra: Value, params: &Params) -> Result<Value, GlueError> {
     if params.factor == 0.0 {
         return Err(GlueError::failed("nothing to do"));
+    }
+    if params.factor > 0.9 && params.factor < 1.0 {
+        let t = std::thread::spawn(|| panic!("a page's words"));
+        assert!(t.join().is_err());
     }
     assert!(params.factor < 1.0, "one is too much");
     Ok(json!({"n": tables.len(), "extra": extra}))
@@ -86,7 +96,11 @@ fn expands_to_a_registered_entry() {
 fn two_functions_in_one_binary_both_register() {
     let mut names: Vec<_> = registry().iter().map(|f| f.name).collect();
     names.sort();
-    assert_eq!(names, ["echo_all", "lines", "looks", "result", "scale"]);
+    assert_eq!(archaic_glue::check_registry(), Ok(()));
+    assert_eq!(
+        names,
+        ["echo_all", "lines", "looks", "result", "scale", "text_of"]
+    );
 }
 
 #[test]
@@ -128,7 +142,7 @@ fn a_param_that_is_not_as_declared_is_named() {
     for none in ["", "{}"] {
         is(none, "/", "`factor` is missing");
     }
-    is("null", "/", "null");
+    is("null", "/", "not an object");
     is("{", "/", "EOF");
     is(
         r#"{"factor": -0.1}"#,
@@ -167,6 +181,19 @@ fn defaults_and_awkward_names_work() {
     let lines = json!({"lines": [], "tomorrow": 1});
     let out = call("lines", json!({"type": lines}), r#"{"factor": 1}"#);
     assert_eq!(out.unwrap(), json!({"type": lines}));
+}
+
+/// The published schema calls 7.0 a whole number.
+#[test]
+fn a_whole_number_may_be_written_as_a_float() {
+    for seed in ["7", "7.0", "7e0"] {
+        let out = call(
+            "result",
+            json!({"params": 1}),
+            &format!("{{\"factor\": 1, \"seed\": {seed}}}"),
+        );
+        assert_eq!(out.unwrap()["self"][3], 7);
+    }
 }
 
 #[test]
@@ -220,6 +247,14 @@ fn the_output_has_its_keys_in_order() {
     let out = (f.call_json)(ins, br#"{"factor": 0.5}"#).unwrap();
     let want = r#"{"out":{"extra":[{"a":{"b":2,"y":1},"z":1}],"n":0}}"#;
     assert_eq!(String::from_utf8(out).unwrap(), want);
+    // and the function sees them in order
+    let f = find("text_of", VERSION).unwrap();
+    let out = (f.call_json)(
+        br#"{"v": {"z": 1, "a": {"y": 1, "b": 1.50}}}"#,
+        br#"{"factor": 1}"#,
+    );
+    let want = r#"{"out":"{\"a\":{\"b\":1.5,\"y\":1},\"z\":1}"}"#;
+    assert_eq!(String::from_utf8(out.unwrap()).unwrap(), want);
 }
 
 /// The text of a panic can quote a page: whoever asked gets it, the log of the program does not.
@@ -232,6 +267,15 @@ fn a_panic_is_not_quoted_in_the_log() {
             r#"{"factor": 1}"#,
         );
         assert!(e.unwrap_err().to_string().contains("one is too much"));
+        // a thread of the function's own
+        call(
+            "echo_all",
+            json!({"tables": [], "extra": null}),
+            r#"{"factor": 0.95}"#,
+        )
+        .unwrap();
+        // the host's own panics are told as ever
+        assert!(std::panic::catch_unwind(|| panic!("the host's words")).is_err());
         return;
     }
     let me = std::process::Command::new(std::env::current_exe().unwrap())
@@ -241,10 +285,14 @@ fn a_panic_is_not_quoted_in_the_log() {
         .unwrap();
     let log = String::from_utf8(me.stderr).unwrap();
     assert!(
-        me.status.success() && log.contains("a glue function panicked at "),
+        me.status.success() && log.matches("while a glue function ran").count() == 2,
         "{log}"
     );
-    assert!(!log.contains("one is too much"), "{log}");
+    assert!(
+        !log.contains("one is too much") && !log.contains("a page's words"),
+        "{log}"
+    );
+    assert!(log.contains("the host's words"), "{log}");
 }
 
 #[test]
@@ -267,6 +315,12 @@ fn bad_input_names_the_path() {
     let mut p = page(0.8);
     p["pages"] = json!([]);
     assert_eq!(field(p), "/pages");
+    let f = find("scale", VERSION).unwrap();
+    let e = (f.call_json)(
+        br#"{"page": {"lines": []}, "page": {"lines": []}}"#,
+        br#"{"factor": 1}"#,
+    );
+    assert!(e.unwrap_err().to_string().contains("`page` is there twice"));
 }
 
 #[test]

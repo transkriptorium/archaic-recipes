@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::process::Command;
 
 fn put(dir: &Path, p: &str, text: &str) {
     let p = dir.join(p);
@@ -11,7 +12,10 @@ fn now(dir: &Path) -> Result<String, String> {
 }
 
 fn a_crate() -> tempfile::TempDir {
-    let t = tempfile::tempdir().unwrap();
+    let t = tempfile::Builder::new()
+        .prefix("a crate")
+        .tempdir()
+        .unwrap();
     put(t.path(), "Cargo.toml", "[package]\n");
     put(t.path(), "params.schema.json", "{}\n");
     put(t.path(), "src/lib.rs", "fn a() {}\n");
@@ -41,54 +45,93 @@ fn it_is_stable_and_covers_every_source() {
 }
 
 #[test]
-fn what_it_can_not_cover_is_refused() {
+fn a_link_or_a_build_script_is_refused() {
     let t = a_crate();
-    for (code, what) in [
-        (
-            "const A: &str = include_str!(\"../a.txt\");",
-            "include_str!",
-        ),
-        (
-            "const A: &str = core::r#include_str /* x */ ! (\"a\");",
-            "include_str!",
-        ),
-        ("use core::include_bytes as x;", "include_bytes!"),
-        ("fn a() { include!(\"b.in\") }", "include!"),
-        (
-            "macro_rules! m { () => { include_str!(\"a\") } }",
-            "include_str!",
-        ),
-        ("#[path = \"../../x.rs\"] mod b;", "#[path]"),
-        (
-            "#[cfg_attr(all(), path = \"../../x.rs\")] mod b;",
-            "#[path]",
-        ),
-        ("const A: &str = env!(\"HOME\");", "env!"),
-        (
-            "const A: Option<&str> = option_env!(\"HOME\");",
-            "option_env!",
-        ),
-        ("fn (", "not Rust"),
+    let dir = t.path();
+    put(dir, "elsewhere/b.rs", "");
+    for (link, to) in [
+        ("src/b.rs", "elsewhere/b.rs"),
+        ("src/sub", "elsewhere"),
+        ("src/gone.rs", "nowhere"),
     ] {
-        put(t.path(), "src/lib.rs", code);
-        let e = now(t.path()).unwrap_err();
-        assert!(
-            e.starts_with("src/lib.rs: ") && e.contains(what),
-            "{code}: {e}"
-        );
+        std::os::unix::fs::symlink(dir.join(to), dir.join(link)).unwrap();
+        let e = now(dir).unwrap_err();
+        assert!(e.contains(&format!("{link} is a link")), "{e}");
+        std::fs::remove_file(dir.join(link)).unwrap();
     }
-    let fine = "//! include_str!(\"a\") and #[path = \"b\"]\nfn a(path: &str) { let path = \"include!(x)\"; let _ = std::env::args(); }";
-    put(t.path(), "src/lib.rs", fine);
-    now(t.path()).unwrap();
-    for f in ["src/linked.rs", "params.schema.json"] {
-        let _ = std::fs::remove_file(t.path().join(f));
-        std::os::unix::fs::symlink("/etc/hostname", t.path().join(f)).unwrap();
-        assert!(
-            now(t.path())
-                .unwrap_err()
-                .contains(&format!("{f} is a link"))
-        );
-        std::fs::remove_file(t.path().join(f)).unwrap();
-        put(t.path(), "params.schema.json", "{}");
+    put(dir, "build.rs", "fn main() {}");
+    assert!(now(dir).unwrap_err().contains("build.rs"));
+    std::fs::remove_file(dir.join("build.rs")).unwrap();
+    std::fs::rename(dir.join("src"), dir.join("other")).unwrap();
+    std::os::unix::fs::symlink(dir.join("other"), dir.join("src")).unwrap();
+    assert!(now(dir).unwrap_err().contains("src is a link"));
+}
+
+/// Compiles `root` of the crate as cargo would, and says what came in from outside.
+fn compiled(dir: &Path, root: &str) -> Vec<String> {
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    let out = Command::new("rustc")
+        .args(["--crate-type=lib", "--crate-name=x", "--edition=2024"])
+        .args(["--emit=metadata,dep-info", "--out-dir=out", root])
+        .env("SECRET", "s")
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let dep_info = std::fs::read_to_string(dir.join("out/x.d")).unwrap();
+    archaic_glue::brought_in(&dep_info, dir, dir).unwrap()
+}
+
+/// By the compiler's account, so that no disguise in the source helps.
+#[test]
+fn whatever_comes_in_from_outside_is_named() {
+    let t = a_crate();
+    let dir = t.path();
+    put(dir, "x.txt", "x");
+    put(dir, "y.rs", "");
+    put(dir, "src/data.txt", "x");
+    let brings = |code: &str| {
+        put(dir, "src/lib.rs", code);
+        compiled(dir, "src/lib.rs")
+    };
+    let cases = [
+        ("const _: &str = include_str!(\"../x.txt\");", "x.txt"),
+        (
+            "const _: &str = include_str!(\"data.txt\");",
+            "src/data.txt",
+        ),
+        (
+            "use core::include_bytes as f;\nconst _: &[u8] = f!(\"../x.txt\");",
+            "x.txt",
+        ),
+        ("#[path = \"../y.rs\"] mod b;", "y.rs"),
+        ("#[cfg_attr(all(), path = \"../y.rs\")] mod b;", "y.rs"),
+        (
+            "macro_rules! m { ($p:ident $f:literal) => { #[$p = $f] mod b; } }\nm!(path \"../y.rs\");",
+            "y.rs",
+        ),
+        (
+            "macro_rules! m { ($i:ident) => { $i!(\"../y.rs\"); } }\nm!(include);",
+            "y.rs",
+        ),
+        (
+            "use std::env as e;\nconst _: &str = e!(\"SECRET\");",
+            "$SECRET",
+        ),
+        (
+            "const _: Option<&str> = option_env!(\"NOT_THERE\");",
+            "$NOT_THERE",
+        ),
+    ];
+    for (code, what) in cases {
+        let got = brings(code);
+        assert!(got.len() == 1 && got[0].ends_with(what), "{code}: {got:?}");
     }
+    let fine = "mod sub;\npub fn a(path: &str) -> usize { let include = \"include_str!(x)\"; let _ = std::env::args(); path.len() + include.len() }";
+    put(dir, "src/sub/mod.rs", "pub mod deep;");
+    put(dir, "src/sub/deep.rs", "");
+    assert_eq!(brings(fine), Vec::<String>::new());
+    // `[lib] path = "../y.rs"` in Cargo.toml
+    assert_eq!(compiled(dir, "y.rs"), ["y.rs"]);
 }

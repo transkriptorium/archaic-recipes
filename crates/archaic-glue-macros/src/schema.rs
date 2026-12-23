@@ -2,11 +2,11 @@
 //! that says more than is checked.
 use serde_json::{Map, Value};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
-    Number,
-    Integer,
-    Text,
+    Number(Option<f64>, Option<f64>),
+    Integer(Option<i64>, Option<i64>),
+    Text(Vec<String>),
     Flag,
 }
 
@@ -15,23 +15,50 @@ pub struct Param {
     pub name: String,
     pub doc: String,
     pub kind: Kind,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-    pub one_of: Vec<String>,
     pub required: bool,
     /// As JSON.
     pub default: Option<String>,
 }
 
-fn only(m: &Map<String, Value>, at: &str, known: &[&str]) -> Result<(), String> {
+/// A value in which no key stands twice.
+struct Once(Value);
+
+impl<'de> serde::Deserialize<'de> for Once {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Keys;
+        impl<'de> serde::de::Visitor<'de> for Keys {
+            type Value = Value;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                write!(f, "an object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+                let mut out = Map::new();
+                while let Some(k) = a.next_key::<String>()? {
+                    let v = match k.as_str() {
+                        // each param by its name, and what it says of itself
+                        "properties" => a.next_value::<Once>()?.0,
+                        _ => a.next_value()?,
+                    };
+                    if out.insert(k.clone(), v).is_some() {
+                        return Err(serde::de::Error::custom(format!("`{k}` is there twice")));
+                    }
+                }
+                Ok(out.into())
+            }
+        }
+        d.deserialize_map(Keys).map(Once)
+    }
+}
+
+fn only(m: &Map<String, Value>, known: &[&str]) -> Result<(), String> {
     match m.keys().find(|k| !known.contains(&k.as_str())) {
-        Some(k) => Err(format!("{at}`{k}` is not one of {}", known.join(", "))),
+        Some(k) => Err(format!("`{k}` is not one of {}", known.join(", "))),
         None => Ok(()),
     }
 }
 
 pub fn read(text: &str) -> Result<Vec<Param>, String> {
-    let all: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let Once(all) = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let all = all.as_object().ok_or("it is not an object")?;
     let known = [
         "$schema",
@@ -42,7 +69,7 @@ pub fn read(text: &str) -> Result<Vec<Param>, String> {
         "properties",
         "required",
     ];
-    only(all, "", &known)?;
+    only(all, &known)?;
     if all.get("type") != Some(&"object".into()) {
         return Err("it needs \"type\": \"object\"".into());
     }
@@ -79,50 +106,49 @@ fn param(name: &str, p: &Value, required: bool) -> Result<Param, String> {
     }
     let p = p.as_object().ok_or("it is not an object")?;
     let bounds = ["minimum", "maximum"];
-    let (kind, more): (_, &[&str]) = match p.get("type").and_then(Value::as_str) {
-        Some("number") => (Kind::Number, &bounds),
-        Some("integer") => (Kind::Integer, &bounds),
-        Some("string") => (Kind::Text, &["enum"]),
-        Some("boolean") => (Kind::Flag, &[]),
+    let ty = p.get("type").and_then(Value::as_str);
+    let more: &[&str] = match ty {
+        Some("number" | "integer") => &bounds,
+        Some("string") => &["enum"],
+        Some("boolean") => &[],
         _ => return Err("its `type` must be number, integer, string or boolean".into()),
     };
     let known = [&["type", "title", "description", "default"], more].concat();
-    only(p, "", &known)?;
-    let bound = |k: &str| match p.get(k) {
-        Some(v) => v.as_f64().map(Some).ok_or(format!("`{k}` is not a number")),
-        None => Ok(None),
+    only(p, &known)?;
+    let default = p.get("default");
+    let kind = match ty {
+        Some("number") => {
+            let of = |k: &str| bound(p, k, number, "a number that can be held exactly");
+            let (min, max) = (of("minimum")?, of("maximum")?);
+            fits(default.map(number), min, max)?;
+            Kind::Number(min, max)
+        }
+        Some("integer") => {
+            let of = |k: &str| bound(p, k, whole, "a whole number of at most 64 bits");
+            let (min, max) = (of("minimum")?, of("maximum")?);
+            fits(default.map(whole), min, max)?;
+            Kind::Integer(min, max)
+        }
+        Some("string") => {
+            let one_of: Vec<String> = match p.get("enum") {
+                Some(e) => serde_json::from_value(e.clone())
+                    .map_err(|_| "`enum` is not a list of texts")?,
+                None => vec![],
+            };
+            if p.contains_key("enum") && one_of.is_empty() {
+                return Err("`enum` has no values".into());
+            }
+            let known = |t: &str| one_of.is_empty() || one_of.iter().any(|o| o == t);
+            if default.is_some_and(|d| !d.as_str().is_some_and(known)) {
+                return Err(NOT_ITS_OWN.into());
+            }
+            Kind::Text(one_of)
+        }
+        _ if default.is_some_and(|d| !d.is_boolean()) => return Err(NOT_ITS_OWN.into()),
+        _ => Kind::Flag,
     };
-    let (min, max) = (bound("minimum")?, bound("maximum")?);
-    if min.zip(max).is_some_and(|(a, b)| a > b) {
-        return Err("`minimum` is above `maximum`".into());
-    }
-    let one_of: Vec<String> = match p.get("enum") {
-        Some(e) => {
-            serde_json::from_value(e.clone()).map_err(|_| "`enum` is not a list of texts")?
-        }
-        None => vec![],
-    };
-    if p.contains_key("enum") && one_of.is_empty() {
-        return Err("`enum` has no values".into());
-    }
-    if let Some(d) = p.get("default") {
-        let fits = match kind {
-            Kind::Number => d.is_number(),
-            Kind::Integer => d.is_i64(),
-            Kind::Text => d
-                .as_str()
-                .is_some_and(|d| one_of.is_empty() || one_of.iter().any(|o| o == d)),
-            Kind::Flag => d.is_boolean(),
-        };
-        let v = d.as_f64();
-        let below = min.zip(v).is_some_and(|(m, v)| v < m);
-        let above = max.zip(v).is_some_and(|(m, v)| v > m);
-        if !fits || below || above {
-            return Err("its `default` is not one of its own values".into());
-        }
-        if required {
-            return Err("it has a `default` and is `required`: one of the two".into());
-        }
+    if required && default.is_some() {
+        return Err("it has a `default` and is `required`: one of the two".into());
     }
     Ok(Param {
         name: name.into(),
@@ -132,12 +158,53 @@ fn param(name: &str, p: &Value, required: bool) -> Result<Param, String> {
             .unwrap_or_default()
             .into(),
         kind,
-        min,
-        max,
-        one_of,
         required,
-        default: p.get("default").map(Value::to_string),
+        default: default.map(Value::to_string),
     })
+}
+
+const NOT_ITS_OWN: &str = "its `default` is not one of its own values";
+
+/// A number, if a float holds it exactly as it is written, for whole ones.
+fn number(v: &Value) -> Option<f64> {
+    let n = v.as_i64().map(i128::from).or(v.as_u64().map(i128::from));
+    v.as_f64().filter(|f| n.is_none_or(|n| *f as i128 == n))
+}
+
+/// A whole number, also when it is written `1.0`.
+fn whole(v: &Value) -> Option<i64> {
+    let float = v
+        .as_f64()
+        .filter(|f| v.is_f64() && f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_992.0);
+    v.as_i64().or(float.map(|f| f as i64))
+}
+
+fn bound<T>(
+    p: &Map<String, Value>,
+    k: &str,
+    of: impl Fn(&Value) -> Option<T>,
+    what: &str,
+) -> Result<Option<T>, String> {
+    match p.get(k) {
+        Some(v) => of(v).map(Some).ok_or(format!("`{k}` is not {what}")),
+        None => Ok(None),
+    }
+}
+
+/// `default`: none, or what it is as a value of this type.
+fn fits<T: PartialOrd>(
+    default: Option<Option<T>>,
+    min: Option<T>,
+    max: Option<T>,
+) -> Result<(), String> {
+    if min.as_ref().zip(max.as_ref()).is_some_and(|(a, b)| a > b) {
+        return Err("`minimum` is above `maximum`".into());
+    }
+    match default {
+        None => Ok(()),
+        Some(Some(d)) if min.is_none_or(|m| d >= m) && max.is_none_or(|m| d <= m) => Ok(()),
+        Some(_) => Err(NOT_ITS_OWN.into()),
+    }
 }
 
 #[cfg(test)]
@@ -157,14 +224,25 @@ mod tests {
         );
         let p = &p.unwrap()[0];
         assert_eq!(
-            (p.kind, p.min, p.max, p.required),
-            (Kind::Number, Some(0.0), Some(1.0), false)
+            (&p.kind, p.required),
+            (&Kind::Number(Some(0.0), Some(1.0)), false)
         );
         assert_eq!((p.default.as_deref(), p.doc.as_str()), (Some("0.5"), "d"));
-        assert_eq!(
-            one(json!({"type": "string", "enum": ["x", "y"]})).unwrap()[0].one_of,
-            ["x", "y"]
+        let p = one(
+            json!({"type": "integer", "minimum": 9_007_199_254_740_993_i64, "default": 9_007_199_254_740_993_i64}),
         );
+        assert_eq!(
+            p.unwrap()[0].kind,
+            Kind::Integer(Some(9_007_199_254_740_993), None)
+        );
+        let p = one(json!({"type": "integer", "minimum": 1.0, "maximum": 2}));
+        assert_eq!(p.unwrap()[0].kind, Kind::Integer(Some(1), Some(2)));
+        let p = one(json!({"type": "string", "enum": ["x", "y"]}));
+        assert_eq!(p.unwrap()[0].kind, Kind::Text(vec!["x".into(), "y".into()]));
+        // every digit of a default
+        let digits = r#"{"type": "object", "additionalProperties": false, "properties": {"a": {"type": "number", "default": 0.79808275730841213}}}"#;
+        let want: f64 = "0.79808275730841213".parse().unwrap();
+        assert_eq!(read(digits).unwrap()[0].default, Some(format!("{want:?}")));
         for (bad, why) in [
             (json!({}), "`type` must be"),
             (json!({"type": "array"}), "`type` must be"),
@@ -182,6 +260,14 @@ mod tests {
                 "`minimum` is not one of",
             ),
             (json!({"type": "number", "minimum": "0"}), "not a number"),
+            (
+                json!({"type": "number", "maximum": 9_007_199_254_740_993_i64}),
+                "held exactly",
+            ),
+            (
+                json!({"type": "integer", "maximum": 1.5}),
+                "not a whole number",
+            ),
             (
                 json!({"type": "number", "minimum": 2, "maximum": 1}),
                 "above",
@@ -202,7 +288,15 @@ mod tests {
         }
         for (bad, why) in [
             ("{", "EOF"),
-            ("[]", "not an object"),
+            ("[]", "an object"),
+            (
+                r#"{"type": "object", "type": "object"}"#,
+                "`type` is there twice",
+            ),
+            (
+                r#"{"type": "object", "additionalProperties": false, "properties": {"a": {"type": "number"}, "a": {"type": "integer"}}}"#,
+                "`a` is there twice",
+            ),
             ("{}", "\"type\": \"object\""),
             (r#"{"type": "object"}"#, "\"additionalProperties\": false"),
             (

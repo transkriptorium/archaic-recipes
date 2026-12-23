@@ -1,8 +1,10 @@
-//! The types a glue function takes and gives: a page's lines, regions and tables as plain data, images and documents as links. They know no library of page
+//! The types a glue function takes and gives: a page's lines, regions and tables as plain data, images as links. They know no library of page
 //! documents; the host turns its own pages into these and back.
 //!
 //! They can grow without breaking a function that exists. A new field is an `Option` or has a default. A type is made with `new` and not field by field.
-//! And what a function does not know of a page it still gives back: every type keeps the fields it has no name for in `rest`.
+//! And what a function
+//! does not know of a page it still gives back, if it changes the values it got: every type keeps the fields it has no name for in `rest`. A value made with
+//! `new` has only what is put into it, so a new `Line` in the place of an old one loses what the old one had.
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use schemars::JsonSchema;
@@ -34,7 +36,6 @@ impl Port for ImageRef {
 impl Port for Regions {}
 impl Port for PageRef {}
 impl Port for Table {}
-impl Port for AltoRef {}
 impl Port for Inline {}
 impl Port for Value {}
 impl<T: Port> Port for Vec<T> {}
@@ -46,13 +47,42 @@ impl<T: Port> Port for Option<T> {
 /// The fields of a newer version of a type.
 pub type Rest = Map<String, Value>;
 
+/// Writes `rest`, unless it holds a field that the type has itself: which of the two would count depends on who reads it.
+mod rest {
+    use super::Rest;
+    use serde::ser::{Error, Serialize, Serializer};
+
+    macro_rules! rest_of {
+        ($($name:ident: $($field:literal)*,)*) => { $(
+            pub fn $name<S: Serializer>(r: &Rest, s: S) -> Result<S::Ok, S::Error> {
+                match r.keys().find(|k| [$($field),*].contains(&k.as_str())) {
+                    Some(k) => Err(S::Error::custom(format!("`rest` holds `{k}`, which is a field of its own"))),
+                    None => r.serialize(s),
+                }
+            }
+        )* };
+    }
+    rest_of! {
+        lines: "lines",
+        line: "id" "source" "words",
+        word: "readings" "locked",
+        reading: "slot" "text" "source" "wc",
+        regions: "regions",
+        region: "id" "kind" "class" "polygon",
+        page_ref: "page_id" "width" "height" "image",
+        table: "id" "rows" "cols" "cells",
+        cell: "row" "col" "row_span" "col_span" "line_ids",
+        link: "uri" "sha256" "bytes",
+    }
+}
+
 /// The lines of a page, in the page's order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
 pub struct Lines {
     pub lines: Vec<Line>,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::lines")]
     pub rest: Rest,
 }
 
@@ -74,7 +104,7 @@ pub struct Line {
     pub source: Option<String>,
     pub words: Vec<Word>,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::line")]
     pub rest: Rest,
 }
 
@@ -98,7 +128,7 @@ pub struct Word {
     #[serde(default)]
     pub locked: bool,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::word")]
     pub rest: Rest,
 }
 
@@ -126,7 +156,7 @@ pub struct Reading {
     #[schemars(range(min = 0, max = 1))]
     pub wc: f64,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::reading")]
     pub rest: Rest,
 }
 
@@ -163,7 +193,7 @@ fn is_sure<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
 pub struct Regions {
     pub regions: Vec<Region>,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::regions")]
     pub rest: Rest,
 }
 
@@ -186,7 +216,7 @@ pub struct Region {
     /// Corners in pixels of the page's image.
     pub polygon: Vec<[i64; 2]>,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::region")]
     pub rest: Rest,
 }
 
@@ -211,7 +241,7 @@ pub struct PageRef {
     #[serde(default)]
     pub image: Option<ImageRef>,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::page_ref")]
     pub rest: Rest,
 }
 
@@ -235,7 +265,7 @@ pub struct Table {
     pub cols: u32,
     pub cells: Vec<Cell>,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::table")]
     pub rest: Rest,
 }
 
@@ -260,7 +290,7 @@ pub struct Cell {
     pub col_span: u32,
     pub line_ids: Vec<String>,
     /// What this version has no name for.
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "rest::cell")]
     pub rest: Rest,
 }
 
@@ -284,50 +314,76 @@ struct Link {
     uri: String,
     #[serde(default)]
     sha256: Option<String>,
+    /// Set by the host only.
+    #[serde(default)]
+    bytes: Option<String>,
     #[serde(flatten)]
     rest: Rest,
 }
 
-macro_rules! link {
-    ($(#[$doc:meta])* $name:ident) => {
-        $(#[$doc])*
-        #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-        #[serde(try_from = "Link")]
-        #[non_exhaustive]
-        pub struct $name {
-            pub uri: String,
-            pub sha256: Option<String>,
-            #[serde(flatten)]
-            pub rest: Rest,
-        }
-
-        impl $name {
-            pub fn new(uri: impl Into<String>) -> Result<Self, &'static str> {
-                let (uri, sha256, rest) = (uri.into(), None, Rest::new());
-                Link { uri, sha256, rest }.try_into()
-            }
-        }
-
-        impl TryFrom<Link> for $name {
-            type Error = &'static str;
-            fn try_from(l: Link) -> Result<Self, Self::Error> {
-                match l.uri.strip_prefix("https://") {
-                    Some(rest) if !rest.is_empty() => Ok(Self { uri: l.uri, sha256: l.sha256, rest: l.rest }),
-                    _ => Err("a link must start with https://"),
-                }
-            }
-        }
-    };
+/// An image. It travels as a link; the host fetches it before the function is called, which has no network, and lays its bytes in.
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "Link")]
+#[non_exhaustive]
+pub struct ImageRef {
+    pub uri: String,
+    pub sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "base64")]
+    bytes: Option<Vec<u8>>,
+    #[serde(flatten, serialize_with = "rest::link")]
+    pub rest: Rest,
 }
 
-link!(
-    /// An image, always as a link and never as bytes.
-    ImageRef
-);
-link!(
-    /// An ALTO document, always as a link.
-    AltoRef
-);
+fn base64<S: Serializer>(b: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+    b.as_ref().map(|b| STANDARD.encode(b)).serialize(s)
+}
+
+impl std::fmt::Debug for ImageRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let n = self.bytes.as_ref().map(Vec::len);
+        write!(f, "ImageRef({}, bytes: {n:?})", self.uri)
+    }
+}
+
+impl ImageRef {
+    pub fn new(uri: impl Into<String>) -> Result<Self, String> {
+        Link {
+            uri: uri.into(),
+            sha256: None,
+            bytes: None,
+            rest: Rest::new(),
+        }
+        .try_into()
+    }
+
+    /// The file as it is stored, JPEG or PNG for example.
+    pub fn bytes(&self) -> Result<&[u8], &'static str> {
+        let b = self.bytes.as_deref();
+        b.ok_or("the image was not fetched: that is for the host to do")
+    }
+
+    /// For a host.
+    pub fn with_bytes(mut self, bytes: Vec<u8>) -> Self {
+        self.bytes = Some(bytes);
+        self
+    }
+}
+
+impl TryFrom<Link> for ImageRef {
+    type Error = String;
+    fn try_from(l: Link) -> Result<Self, String> {
+        if l.uri.strip_prefix("https://").is_none_or(str::is_empty) {
+            return Err("a link must start with https://".into());
+        }
+        let bytes = l.bytes.map(|b| STANDARD.decode(b)).transpose();
+        Ok(Self {
+            uri: l.uri,
+            sha256: l.sha256,
+            bytes: bytes.map_err(|e| format!("base64: {e}"))?,
+            rest: l.rest,
+        })
+    }
+}
 
 /// The most bytes that travel inside a call.
 pub const INLINE_MAX: usize = 64 * 1024;

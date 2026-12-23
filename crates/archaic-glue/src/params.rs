@@ -1,13 +1,20 @@
 //! The params of a call, held against what `params.schema.json` says. `params!` reads that file when the function is compiled and leaves these rules, so
 //! a call never meets a schema that can't be used.
-use crate::GlueError;
+use crate::{GlueError, json};
 use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
-    Number,
-    Integer,
-    Text,
+    Number {
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+    Integer {
+        min: Option<i64>,
+        max: Option<i64>,
+    },
+    /// Any text, or one of these.
+    Text(&'static [&'static str]),
     Flag,
 }
 
@@ -16,10 +23,6 @@ pub enum Kind {
 pub struct Rule {
     pub name: &'static str,
     pub kind: Kind,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-    /// The texts it may be; any without them.
-    pub one_of: &'static [&'static str],
     pub required: bool,
     /// As JSON.
     pub default: Option<&'static str>,
@@ -39,55 +42,71 @@ fn bad(field: &str, message: impl ToString) -> GlueError {
     }
 }
 
-impl Rule {
-    fn check(&self, v: &Value) -> Result<(), String> {
-        let want = match self.kind {
-            Kind::Number if v.is_number() => None,
-            Kind::Integer if v.is_i64() => None,
-            Kind::Text if v.is_string() => None,
-            Kind::Flag if v.is_boolean() => None,
-            Kind::Number => Some("a number"),
-            Kind::Integer => Some("a whole number of at most 64 bits"),
-            Kind::Text => Some("a text"),
-            Kind::Flag => Some("true or false"),
-        };
-        if let Some(want) = want {
-            return Err(format!("{v} is not {want}"));
+fn within<T: PartialOrd + std::fmt::Display>(
+    v: T,
+    min: Option<T>,
+    max: Option<T>,
+) -> Result<(), String> {
+    if let Some(min) = min.filter(|min| v < *min) {
+        return Err(format!("{v} is below the minimum of {min}"));
+    }
+    match max.filter(|max| v > *max) {
+        Some(max) => Err(format!("{v} is above the maximum of {max}")),
+        None => Ok(()),
+    }
+}
+
+impl Kind {
+    /// The value as the function gets it.
+    fn read(self, v: Value) -> Result<Value, String> {
+        match self {
+            Kind::Number { min, max } => {
+                let n = v.as_f64().ok_or_else(|| format!("{v} is not a number"))?;
+                if !json::is_float(&v) {
+                    return Err(format!("{v} has more digits than a number can hold"));
+                }
+                within(n, min, max)?;
+            }
+            Kind::Integer { min, max } => {
+                let n = json::whole(&v);
+                let n = n.ok_or_else(|| format!("{v} is not a whole number of at most 64 bits"))?;
+                within(n, min, max)?;
+                return Ok(n.into());
+            }
+            Kind::Text(one_of) => {
+                let t = v.as_str().ok_or_else(|| format!("{v} is not a text"))?;
+                if !one_of.is_empty() && !one_of.contains(&t) {
+                    return Err(format!("{v} is not one of {}", one_of.join(", ")));
+                }
+            }
+            Kind::Flag if v.is_boolean() => {}
+            Kind::Flag => return Err(format!("{v} is not true or false")),
         }
-        let n = v.as_f64();
-        if let Some((n, min)) = n.zip(self.min).filter(|(n, min)| n < min) {
-            return Err(format!("{n} is below the minimum of {min}"));
-        }
-        if let Some((n, max)) = n.zip(self.max).filter(|(n, max)| n > max) {
-            return Err(format!("{n} is above the maximum of {max}"));
-        }
-        let word = v.as_str().filter(|_| !self.one_of.is_empty());
-        if word.is_some_and(|w| !self.one_of.contains(&w)) {
-            return Err(format!("{v} is not one of {}", self.one_of.join(", ")));
-        }
-        Ok(())
+        Ok(v)
     }
 }
 
 /// The params of a call: the first thing that is wrong with them, or the type with its defaults filled in.
-pub fn read<P: Params>(json: &[u8]) -> Result<P, GlueError> {
-    let json = if json.is_empty() { b"{}" } else { json };
-    let mut given: Map<String, Value> = serde_json::from_slice(json).map_err(|e| bad("", e))?;
-    if let Some(k) = given.keys().find(|k| P::RULES.iter().all(|r| r.name != *k)) {
-        return Err(bad("", format!("there is no param `{k}`")));
-    }
+pub fn read<P: Params>(text: &[u8]) -> Result<P, GlueError> {
+    let text = if text.is_empty() { b"{}" } else { text };
+    let Value::Object(mut given) = json::read(text).map_err(|e| bad("", e))? else {
+        return Err(bad("", "the params are not an object"));
+    };
+    let mut all = Map::new();
     for r in P::RULES {
-        match (given.get(r.name), r.default) {
-            (Some(v), _) => r.check(v).map_err(|e| bad(r.name, e))?,
-            (None, Some(d)) => {
-                let d = serde_json::from_str(d).map_err(|e| bad(r.name, e))?;
-                given.insert(r.name.into(), d);
-            }
+        let v = match (given.remove(r.name), r.default) {
+            (Some(v), _) => v,
+            (None, Some(d)) => json::read(d.as_bytes()).map_err(|e| bad(r.name, e))?,
             (None, None) if r.required => {
                 return Err(bad("", format!("the param `{}` is missing", r.name)));
             }
-            (None, None) => {}
-        }
+            (None, None) => continue,
+        };
+        let v = r.kind.read(v).map_err(|e| bad(r.name, e))?;
+        all.insert(r.name.into(), v);
     }
-    serde_json::from_value(Value::Object(given)).map_err(|e| bad("", e))
+    if let Some(k) = given.keys().next() {
+        return Err(bad("", format!("there is no param `{k}`")));
+    }
+    serde_json::from_value(Value::Object(all)).map_err(|e| bad("", e))
 }

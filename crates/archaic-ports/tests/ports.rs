@@ -57,6 +57,31 @@ fn unknown_fields_are_kept_everywhere() {
 }
 
 #[test]
+fn an_image_has_its_bytes_from_the_host_or_says_so() {
+    let i = ImageRef::new("https://store.example/a.jpg").unwrap();
+    assert!(i.bytes().unwrap_err().contains("not fetched"));
+    assert_eq!(to_value(&i).unwrap().get("bytes"), None);
+    let i = i.with_bytes(vec![0xff, 0xd8, 0]);
+    let back: ImageRef = from_value(to_value(&i).unwrap()).unwrap();
+    assert_eq!(back.bytes(), Ok(&[0xff, 0xd8, 0][..]));
+    assert!(!format!("{back:?}").contains("/9gA"));
+    let bad = json!({"uri": "https://store.example/a.jpg", "bytes": "?"});
+    assert!(from_value::<ImageRef>(bad).is_err());
+}
+
+/// Two fields of one name: some readers take the first and some the last.
+#[test]
+fn rest_never_stands_for_a_field_of_the_type() {
+    let mut l = Line::new("l1", vec![]);
+    l.rest.insert("id".into(), json!("other"));
+    let e = to_value(&l).unwrap_err().to_string();
+    assert!(e.contains("`rest` holds `id`"), "{e}");
+    let mut i = ImageRef::new("https://store.example/a").unwrap();
+    i.rest.insert("uri".into(), json!("http://x"));
+    assert!(serde_json::to_string(&i).is_err());
+}
+
+#[test]
 fn inline_over_cap_is_refused() {
     let of = |n| to_value(Inline::try_from(vec![7u8; n])?).map_err(|e| e.to_string());
     let e = of(INLINE_MAX + 1).unwrap_err();
@@ -85,9 +110,8 @@ fn image_ref_must_be_https() {
             from_value::<ImageRef>(json!({"uri": bad})).is_err(),
             "{bad}"
         );
-        assert!(from_value::<AltoRef>(json!({"uri": bad})).is_err(), "{bad}");
     }
-    assert!(ImageRef::new("http://x").is_err() && AltoRef::new("https://x").is_ok());
+    assert!(ImageRef::new("http://x").is_err());
     let ok = json!({"uri": "https://store.example/a.jpg", "sha256": null});
     assert_eq!(
         to_value(from_value::<ImageRef>(ok.clone()).unwrap()).unwrap(),

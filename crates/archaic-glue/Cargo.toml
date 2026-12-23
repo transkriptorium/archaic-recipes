@@ -8,14 +8,13 @@ description = "One Rust function as a step of a recipe, in the host's process or
 
 [features]
 # `fingerprint`, for the programs that build glue functions
-build = ["dep:proc-macro2", "dep:sha2"]
+build = ["dep:sha2"]
 
 [dependencies]
 archaic-glue-macros = { version = "0.13.0", path = "../archaic-glue-macros" }
 archaic-ports.workspace = true
 # exactly: the release after it was a week old
 linkme = "=0.3.38"
-proc-macro2 = { version = "1", optional = true }
 schemars.workspace = true
 serde.workspace = true
 # exact numbers, as in archaic-ports

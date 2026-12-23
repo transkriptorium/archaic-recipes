@@ -12,18 +12,22 @@
 //! against it. A param that is neither required nor has a default is an `Option`. The attribute registers the function (`find`) and makes the type
 //! `ScaleFunction`, by which a program can serve it. A host calls it in its own process or as a service; both go through the same bytes.
 //!
+//! Change the values you were given and give them back: a page holds more than a function knows of it, and that stays in them. A new `Line` has only what you
+//! put into it.
+//!
 //! What can't be seen from here: `json!(f64::NAN)` is `null` from the start.
 mod call;
 mod error;
 #[cfg(feature = "build")]
 mod fingerprint;
+mod json;
 mod openapi;
 mod params;
 
 pub use archaic_glue_macros::{function, params};
 pub use error::GlueError;
 #[cfg(feature = "build")]
-pub use fingerprint::fingerprint;
+pub use fingerprint::{brought_in, fingerprint};
 pub use params::Params;
 
 /// Inputs and params in, output or error out, all as JSON.
@@ -50,6 +54,12 @@ pub static REGISTRY: [GlueFn];
 
 pub fn registry() -> &'static [GlueFn] {
     &REGISTRY
+}
+
+/// Whether no function is linked twice under one name and version: for a host to ask when it starts. The error names both crates.
+pub fn check_registry() -> Result<(), String> {
+    let mut all = registry().iter();
+    all.try_for_each(|f| find(f.name, f.version).map(drop))
 }
 
 /// The function `name@version`. An error when none is linked, and when two are, which would leave the choice to the linker.
