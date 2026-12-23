@@ -5,7 +5,7 @@ mod elf;
 use archaic_glue_cli::compile::hex;
 use archaic_glue_cli::image::{LABEL, Registry};
 use archaic_glue_cli::program::Signature;
-use archaic_glue_cli::publisher::{Publisher, router};
+use archaic_glue_cli::publisher::{Publisher, within};
 use archaic_glue_cli::receipt::{Facts, Key, Receipt, encode, now};
 use axum::Router;
 use axum::body::Bytes;
@@ -127,6 +127,10 @@ struct Site {
 }
 
 async fn site(uploads_go_to: Option<&str>) -> Site {
+    site_within(uploads_go_to, std::time::Duration::from_secs(60)).await
+}
+
+async fn site_within(uploads_go_to: Option<&str>, time: std::time::Duration) -> Site {
     let store = Store(Arc::default(), uploads_go_to.map(String::from));
     let pin = base(&store);
     let registry = serve(Router::new().fallback(answer).with_state(store.clone())).await;
@@ -142,7 +146,7 @@ async fn site(uploads_go_to: Option<&str>) -> Site {
         registry: r.unwrap(),
         key: key("k"),
     };
-    let publisher = serve(router(p)).await;
+    let publisher = serve(within(p, time)).await;
     Site {
         store,
         registry,
@@ -206,7 +210,7 @@ async fn a_program_of_the_builder_becomes_an_image() {
     assert_eq!(
         (&c["Entrypoint"], &c["User"], c.get("Cmd")),
         (
-            &json!(["/glue", "serve", "/svc"]),
+            &json!(["/glue", "serve", "--closed", "/svc"]),
             &json!("65532:65532"),
             None
         )
@@ -301,7 +305,8 @@ async fn the_account_goes_to_no_other_host() {
     )
     .await;
     assert_eq!(status, 502);
-    assert!(v["error"].as_str().unwrap().contains("another host"), "{v}");
+    // nor does the answer say where the registry is
+    assert_eq!(v, json!({"error": "the registry did not take it"}));
     assert!(!v.to_string().contains("secret"));
     assert!(elsewhere.0.lock().unwrap().is_empty());
 }
@@ -333,4 +338,121 @@ async fn a_program_that_loads_more_is_not_pushed() {
     assert_eq!(status, 403);
     assert!(v["error"].as_str().unwrap().contains("libz.so.1"), "{v}");
     assert_eq!(s.store.0.lock().unwrap().len(), before);
+}
+
+/// Says it has 60 MiB and sends the first few bytes: the status it gets all the same.
+async fn begun(s: &Site, receipt: Option<Receipt>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut c = tokio::net::TcpStream::connect(&s.publisher).await.unwrap();
+    let receipt = receipt.map_or(String::new(), |r| format!("x-receipt: {}\r\n", encode(&r)));
+    let head = format!(
+        "POST /publish HTTP/1.1\r\nhost: x\r\n{receipt}content-length: 62914560\r\n\r\nabc"
+    );
+    c.write_all(head.as_bytes()).await.unwrap();
+    let mut b = [0; 12];
+    c.read_exact(&mut b).await.unwrap();
+    String::from_utf8_lossy(&b).into()
+}
+
+#[tokio::test]
+async fn nothing_is_read_without_a_receipt_and_one_is_read_at_a_time() {
+    let s = Arc::new(site(None).await);
+    let good = || Some(Receipt::write(&key("k"), &facts(b"x", 'a')));
+    let soon = std::time::Duration::from_secs(5);
+    for bad in [None, Some(Receipt::write(&key("z"), &facts(b"x", 'a')))] {
+        let r = tokio::time::timeout(soon, begun(&s, bad)).await;
+        assert_eq!(r.expect("it waits for the body"), "HTTP/1.1 403");
+    }
+    let slow = tokio::spawn({
+        let (s, r) = (s.clone(), good());
+        async move { begun(&s, r).await }
+    });
+    let busy = async {
+        loop {
+            let (status, v) = publish(&s, good(), b"y").await;
+            if status == 429 {
+                return v;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    let v = tokio::time::timeout(soon, busy).await;
+    assert_eq!(v.expect("two at once"), json!({"error": "busy"}));
+    slow.abort();
+}
+
+/// The registry takes connections and says nothing: one limit for the whole, and the next one has its turn.
+#[tokio::test]
+async fn a_registry_that_hangs_ends_a_publication_in_time() {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let nobody = l.local_addr().unwrap().to_string();
+    let pin = format!("sha256:{}", "0".repeat(64));
+    let r = Registry::new(
+        &format!("{nobody}/archaic"),
+        &format!("{nobody}/base@{pin}"),
+        None,
+        true,
+        b"glue".to_vec(),
+    );
+    let p = Publisher {
+        registry: r.unwrap(),
+        key: key("k"),
+    };
+    let s = Site {
+        store: Store::default(),
+        publisher: serve(within(p, std::time::Duration::from_millis(500))).await,
+        registry: nobody,
+    };
+    for _ in 0..2 {
+        let from = std::time::Instant::now();
+        let (status, v) = publish(
+            &s,
+            Some(Receipt::write(&key("k"), &facts(&elf::plain("x"), 'a'))),
+            &elf::plain("x"),
+        )
+        .await;
+        assert_eq!((status, v), (504, json!({"error": "it took too long"})));
+        assert!(from.elapsed() < std::time::Duration::from_secs(5));
+    }
+}
+
+/// The registry of the base breaks off the first two times it is asked for each thing.
+#[tokio::test]
+async fn a_base_that_comes_at_the_third_try_is_enough() {
+    let store = Store::default();
+    let pin = base(&store);
+    let seen: Arc<Mutex<BTreeMap<String, u32>>> = Arc::default();
+    let shaky = Router::new().fallback(answer).with_state(store.clone());
+    let shaky = shaky.layer(axum::middleware::from_fn(
+        move |r: axum::extract::Request, next: axum::middleware::Next| {
+            let path = r.uri().path().to_string();
+            let n = {
+                let mut seen = seen.lock().unwrap();
+                let n = seen.entry(path.clone()).or_default();
+                *n += 1;
+                *n
+            };
+            async move {
+                match path.starts_with("/v2/base/") && n < 3 {
+                    true => StatusCode::BAD_GATEWAY.into_response(),
+                    false => next.run(r).await,
+                }
+            }
+        },
+    ));
+    let registry = serve(shaky).await;
+    let auth = Some(("push".to_string(), "secret".to_string()));
+    let r = Registry::new(
+        &format!("{registry}/archaic"),
+        &format!("{registry}/base@{pin}"),
+        auth,
+        true,
+        b"glue".to_vec(),
+    );
+    let image = r.unwrap().push(&facts(b"x", 'a'), b"x").await;
+    assert!(
+        image
+            .unwrap()
+            .contains("/archaic/glue-reading-vote@sha256:")
+    );
 }

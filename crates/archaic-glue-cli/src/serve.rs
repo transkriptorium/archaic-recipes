@@ -161,6 +161,10 @@ impl Service {
         })
     }
 
+    pub fn takes_an_image(&self) -> bool {
+        self.signature.takes_an_image()
+    }
+
     pub fn router(self) -> Router {
         Router::new()
             .route("/run", post(run))

@@ -21,7 +21,7 @@ pub struct Signature {
 }
 
 impl Signature {
-    fn takes_an_image(&self) -> bool {
+    pub fn takes_an_image(&self) -> bool {
         self.inputs.values().any(|t| t == "image")
     }
 
