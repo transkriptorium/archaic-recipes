@@ -487,16 +487,18 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
 
     // Kahn's algorithm; whatever never becomes ready is on or behind a cycle.
     let mut order: Vec<&str> = Vec::new();
+    let mut done: BTreeSet<&str> = BTreeSet::new();
     while order.len() < deps.len() {
         let ready: Vec<&str> = deps
             .iter()
-            .filter(|(id, d)| !order.contains(id) && d.iter().all(|x| order.contains(x)))
+            .filter(|(id, d)| !done.contains(*id) && d.iter().all(|x| done.contains(x)))
             .map(|(id, _)| *id)
             .collect();
         if ready.is_empty() {
             errs.push(CheckError::Cycle);
             break;
         }
+        done.extend(&ready);
         order.extend(ready);
     }
 

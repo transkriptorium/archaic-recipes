@@ -165,6 +165,10 @@ pub(crate) fn schema_error(schema: &Value, v: &Value) -> Option<(String, String)
         Ok(x) => x,
         Err(e) => return Some(("(schema)".into(), e.to_string())),
     };
+    first_error(&validator, v)
+}
+
+fn first_error(validator: &jsonschema::Validator, v: &Value) -> Option<(String, String)> {
     let e = validator.iter_errors(v).next()?;
     let path = e.instance_path.to_string();
     Some((
@@ -173,18 +177,50 @@ pub(crate) fn schema_error(schema: &Value, v: &Value) -> Option<(String, String)
     ))
 }
 
+/// Why a parameter's schema is not taken. It stands in a recipe's text: references can double at each level, so that 1 KB of it takes seconds and gigabytes.
+fn unsound(schema: &Value) -> Option<String> {
+    const DEEP: usize = 32;
+    const LARGE: usize = 5000;
+    let (mut n, mut next) = (0, vec![(schema, 0)]);
+    while let Some((v, depth)) = next.pop() {
+        n += 1;
+        if depth > DEEP {
+            return Some(format!("it is nested too deep: {DEEP} levels are the most"));
+        }
+        if n > LARGE {
+            return Some(format!("it is too large: {LARGE} values are the most"));
+        }
+        match v {
+            Value::Object(m) => {
+                for r in ["$ref", "$dynamicRef", "$recursiveRef"] {
+                    if m.contains_key(r) {
+                        return Some(format!("`{r}` is not taken: write what it refers to"));
+                    }
+                }
+                next.extend(m.values().map(|v| (v, depth + 1)));
+            }
+            Value::Array(a) => next.extend(a.iter().map(|v| (v, depth + 1))),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The declaration's schema, compiled; a schema that is not valid JSON Schema is an error.
 fn compile(d: &ParamDecl) -> Result<Option<jsonschema::Validator>, ParamError> {
-    d.schema
-        .as_ref()
-        .map(|s| {
-            jsonschema::validator_for(s).map_err(|e| ParamError::Schema {
-                name: d.name.clone(),
-                path: "(schema)".into(),
-                why: e.to_string(),
-            })
-        })
-        .transpose()
+    let bad = |why: String| ParamError::Schema {
+        name: d.name.clone(),
+        path: "(schema)".into(),
+        why,
+    };
+    let Some(s) = &d.schema else {
+        return Ok(None);
+    };
+    if let Some(why) = unsound(s) {
+        return Err(bad(why));
+    }
+    let v = jsonschema::validator_for(s);
+    v.map(Some).map_err(|e| bad(e.to_string()))
 }
 
 /// A value checked against its declaration; ints and floats come back in the declared type.
@@ -215,7 +251,7 @@ fn check_value(d: &ParamDecl, v: &Value) -> Result<Value, ParamError> {
             };
         }
         ParamType::Json => {
-            if let Some((path, why)) = d.schema.as_ref().and_then(|s| schema_error(s, v)) {
+            if let Some((path, why)) = compile(d)?.and_then(|s| first_error(&s, v)) {
                 return Err(ParamError::Schema {
                     name: d.name.clone(),
                     path,
@@ -461,17 +497,23 @@ impl Recipe {
         let mut kept = vec![];
         for mut n in std::mem::take(&mut r.nodes) {
             substitute(&mut n.params, &n.id, &vals, &mut errs);
-            for (k, w) in std::mem::take(&mut n.headers_when) {
+            for (k, mut w) in std::mem::take(&mut n.headers_when) {
+                let known = errs.len();
+                // the condition and what it sends alike
+                substitute(&mut w, &n.id, &vals, &mut errs);
+                if errs.len() > known {
+                    continue;
+                }
                 // `{if: <when>, then: "<value>"}` sends the value only when the condition holds; a bare condition sends `true` or `false`
                 let then = w.get("then").and_then(Value::as_str).map(String::from);
                 let v = match (w.as_object().map(|m| m.len()), w.get("if"), then) {
                     (Some(2), Some(c), Some(then)) => {
-                        decided(c, &n.id, &vals).map(|on| on.then_some(then))
+                        eval_when(c, &n.id).map(|on| on.then_some(then))
                     }
-                    _ => decided(&w, &n.id, &vals).map(|on| Some(on.to_string())),
+                    _ => eval_when(&w, &n.id).map(|on| Some(on.to_string())),
                 };
                 let v = v.unwrap_or_else(|e| {
-                    errs.extend(e);
+                    errs.push(e);
                     None
                 });
                 let Some(v) = v else { continue };

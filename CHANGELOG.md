@@ -16,6 +16,8 @@
 
 - `fits` answers what a program that draws a recipe asks: which source fits an input and what is wrong with the others (`sources`), which steps give a type (`gives`), which turn one type into another (`turns`), and which could stand between a wire and an input, with the sources of their other inputs (`between`). Each source is tried with `check`, so there is no second set of rules.
 - `Recipe::resolve_all` tells everything that is wrong with a run's parameters, the defaults among them, where `resolve` stops at the first. `resolve` is as before.
+- A `json` parameter's `schema` may have no `$ref`, `$dynamicRef` or `$recursiveRef`, at most 32 levels and 5,000 values. References that double at each level made 1 KB of recipe text take seconds and gigabytes.
+- `check` of a recipe with hundreds of steps one behind the other is faster; what it says is the same.
 - The public transforms `pero.lm`, `lines.policy` and `pero.to_doc` declare their options, so that `check` finds a wrong one before the run. The words in Spanish are under `x-es`.
 
 API changes: `ModelReq` has the fields `service`, `source` and `version`, `CheckError` the variant `ModelService`. A service step with `model:` was accepted and the model ignored until now; its entry needs `service:`.

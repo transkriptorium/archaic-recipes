@@ -481,3 +481,73 @@ nodes:
     // the first of them is what a run says
     assert_eq!(r.resolve(&RunParams::default()).unwrap_err(), all[0]);
 }
+
+/// The value a condition sends can itself be a parameter: a run sent `${params.reader}` as it stands once.
+#[test]
+fn a_value_that_a_condition_sends_is_filled_in() {
+    let r = Recipe::from_yaml(
+        "name: t
+version: 1
+meter: page
+params: [{name: reader, type: enum, default: base, values: [base, old]}]
+nodes:
+  - {id: a, name: x, headers_when: {X-Reader: {if: {ne: ['${params.reader}', base]}, then: '${params.reader}'}, X-On: {eq: ['${params.reader}', old]}}}
+",
+    )
+    .unwrap();
+    let headers = |reader: &str| {
+        let run = RunParams::default().set("reader", reader);
+        r.resolve(&run).unwrap().nodes[0].headers.clone()
+    };
+    let of = |all: &[(&str, &str)]| -> std::collections::BTreeMap<String, String> {
+        all.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    assert_eq!(headers("base"), of(&[("X-On", "false")]));
+    assert_eq!(headers("old"), of(&[("X-On", "true"), ("X-Reader", "old")]));
+}
+
+/// References that double at each level: 1 KB of text took the checker 9 s, and three levels more eight times that.
+#[test]
+fn a_parameters_schema_has_no_references_and_a_limit() {
+    let with = |schema: serde_json::Value| {
+        let text = format!(
+            "name: t\nversion: 1\nmeter: page\nnodes: []\nparams: [{{name: p, type: json, default: {{}}, schema: {schema}}}]\n"
+        );
+        let start = std::time::Instant::now();
+        let end = Recipe::from_yaml(&text)
+            .unwrap()
+            .resolve(&RunParams::default());
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        end.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let mut defs = serde_json::Map::new();
+    for i in 0..60 {
+        let next = json!({"$ref": format!("#/$defs/l{}", i + 1)});
+        defs.insert(format!("l{i}"), json!({"allOf": [next, next]}));
+    }
+    defs.insert("l60".into(), json!({"type": "object"}));
+    let doubling = json!({"$defs": defs, "$ref": "#/$defs/l0"});
+    for (schema, why) in [
+        (doubling, "$ref"),
+        (
+            json!({"properties": {"a": {"$dynamicRef": "#x"}}}),
+            "$dynamicRef",
+        ),
+        (
+            (0..40).fold(json!({}), |s, _| json!({"allOf": [s]})),
+            "deep",
+        ),
+        (json!({"enum": (0..20_000).collect::<Vec<_>>()}), "large"),
+    ] {
+        let e = with(schema).unwrap_err();
+        assert!(e.contains("`p`") && e.contains(why), "{why}: {e}");
+    }
+    assert_eq!(
+        with(
+            json!({"type": "object", "properties": {"a": {"anyOf": [{"type": "string"}, {"type": "null"}]}}})
+        ),
+        Ok(())
+    );
+}
