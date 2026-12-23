@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Two recipes on one `--out`: a page that the first was killed on, and that a recipe with a single output then finished, counted as done for the first, though its other files were old or missing. It is now run again. Pages that an older version finished in this way still count as done. To find them, look **before the first run with this version**, for a recipe that writes `<page>.alto.xml` and, say, `<page>.regions.json`:
+- Two recipes on one `--out`: a page that the first was killed on, and that a recipe with a single output then finished, counted as done for the first, though its other files were old or missing. It no longer counts as done, and is run again. If the second recipe's result differs from the first's, as is normal with two recipes, the page then does all its work and fails with "... is already there with other content", in every run, until you remove that file or use `--force`. Nothing is overwritten. Pages that an older version finished in this way still count as done. To find them, look **before the first run with this version**, for a recipe that writes `<page>.alto.xml` and, say, `<page>.regions.json`:
   - A page with an ALTO and no JSON is one of them: `for f in *.alto.xml; do [ -e "${f%.alto.xml}.regions.json" ] || echo "$f"; done` in the output folder.
   - A page with a record in `.archaic-open/` and an ALTO may be one, with a JSON of an older run. The next run removes these records, so note the names first. Such a JSON is much older than its ALTO: one run writes both within seconds.
   - Delete the ALTO of these pages, and their old JSON, and run the recipe again; `--force` would run every page again.

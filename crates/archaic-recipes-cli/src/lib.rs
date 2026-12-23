@@ -2696,6 +2696,40 @@ mod tests {
         assert!(points > 10, "{points}");
     }
 
+    /// As above, but the other recipe gave another result: the page is refused in every run, and nothing is overwritten, until the file goes or `--force`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_another_recipe_finished_differently_is_refused_until_forced() {
+        let (a, b) = (tiles::png(40, 20), tiles::png(20, 30));
+        let (both, one) = (tiles_recipe(&format!("{SIZE}, {NOTE}")), tiles_recipe(NOTE));
+        let fresh = mem();
+        assert!(tiles_run(&both, &b, &fresh, false).await.unwrap().0);
+        for forced in [true, false] {
+            let out = mem();
+            // killed when only its record is there
+            store::kill::after(&out, Some(1));
+            assert!(tiles_run(&both, &b, &out, false).await.is_err());
+            store::kill::after(&out, None);
+            assert!(tiles_run(&one, &a, &out, false).await.unwrap().0);
+            let theirs = text(&out, "p1.note.txt").await;
+            for _ in 0..2 {
+                let (ok, s) = tiles_run(&both, &b, &out, false).await.unwrap();
+                assert!(!ok && s["skipped"] == 0, "{s}");
+                let e = s["pages_failed"][0]["error"].as_str().unwrap();
+                assert!(
+                    e.contains("p1.note.txt is already there with other content"),
+                    "{e}"
+                );
+                assert_eq!(text(&out, "p1.note.txt").await, theirs);
+                assert!(!exists(&out, "p1.size.json").await);
+            }
+            if !forced {
+                out.delete("p1.note.txt").await.unwrap();
+            }
+            assert!(tiles_run(&both, &b, &out, forced).await.unwrap().0);
+            assert_eq!(state(&out).await, state(&fresh).await, "--force {forced}");
+        }
+    }
+
     /// A shard with these pages, each as (issue, page, image).
     fn shard(rows: &[(&str, i64, Vec<u8>)]) -> PathBuf {
         use parquet::data_type::{ByteArrayType, Int64Type};
