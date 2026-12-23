@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) struct StepDir {
     dir: PathBuf,
@@ -46,7 +46,9 @@ impl StepDir {
             None => {}
             Some(Err(e)) => line["error"] = e.as_str().into(),
             Some(Ok(s)) => {
+                let began = Instant::now();
                 let body = s.page.to_json()?;
+                line["json_ms"] = (began.elapsed().as_secs_f64() * 1000.0).into();
                 let n = self.order.iter().position(|n| *n == r.node).unwrap_or(0) + 1;
                 let name = format!("{n:02}-{}.tsdo.json", safe_name(&r.node));
                 line["file"] = name.as_str().into();
