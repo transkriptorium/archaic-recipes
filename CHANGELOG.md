@@ -6,6 +6,10 @@
 
 - `check` refuses a `models:` entry with the name of another service also when no step names the entry. Once per entry, as the new variant `CheckError::ModelName`; until now it was `ModelService`, once per step.
 
+### archaic-glue-cli
+
+- `glue check` asks for `edition = "2024"`, and refuses the attributes `link`, `path`, `crate_name` and `crate_type`. In an older edition a block for the linker needs no `unsafe`, so the ban on unsafe code did not cover it.
+
 ## 0.14.0
 
 ### archaic-recipes-cli

@@ -385,7 +385,13 @@ async fn no_disguise_brings_in_what_is_not_the_functions_own() {
         .display()
         .to_string();
     for (code, file) in [
-        (format!("#[path = \"{helper}/lib.rs\"]\nmod one;"), "lib.rs"),
+        (
+            // `glue check` knows the attribute by its name, so a macro brings it here
+            format!(
+                "macro_rules! p {{ ($a:ident, $v:literal) => {{ #[$a = $v] mod one; }} }}\np!(path, \"{helper}/lib.rs\");"
+            ),
+            "lib.rs",
+        ),
         (
             format!(
                 "macro_rules! p {{ ($p:ident $f:literal) => {{ #[$p = $f] mod two; }} }}\np!(path \"{helper}/other.rs\");"
@@ -501,9 +507,11 @@ async fn no_unsafe_code_in_any_disguise() {
         format!("use core::arch::global_asm as g;\nmacro_rules! m {{ ($i:ident) => {{ $i!(\".include \\\"{file}\\\"\"); }} }}\nm!(g);"),
         format!("fn a() {{ unsafe {{ core::arch::asm!(\".pushsection .rodata\", \".incbin \\\"{file}\\\"\", \".popsection\") }} }}"),
         format!("#[unsafe(naked)]\nextern \"C\" fn b() {{ core::arch::naked_asm!(\".incbin \\\"{file}\\\"\") }}"),
-        "#[link(name = \"z\", kind = \"static\", modifiers = \"-bundle,+whole-archive\")]\nunsafe extern \"C\" {}".into(),
+        // `glue check` knows the attribute by its name, so a macro brings it here
+        "macro_rules! l { ($a:ident, $($t:tt)*) => { #[$a($($t)*)] unsafe extern \"C\" {} } }".into(),
+        "l!(link, name = \"z\", kind = \"static\", modifiers = \"-bundle,+whole-archive\");".into(),
         // a script for the linker among the function's own files
-        "#[link(name = \"../../../ws/glue-probe-fn/src/script.rs\", kind = \"dylib\", modifiers = \"+verbatim\")]\nunsafe extern \"C\" {}".into(),
+        "l!(link, name = \"../../../ws/glue-probe-fn/src/script.rs\", kind = \"dylib\", modifiers = \"+verbatim\");".into(),
         "#[used]\n#[unsafe(link_section = \".init_array\")]\nstatic C: extern \"C\" fn() = d;\nextern \"C\" fn d() {}".into(),
         "#[unsafe(no_mangle)]\npub extern \"C\" fn malloc(_: usize) -> *mut u8 { core::ptr::null_mut() }".into(),
         "#[allow(unsafe_code)]\nfn e() { unsafe {} }".into(),
