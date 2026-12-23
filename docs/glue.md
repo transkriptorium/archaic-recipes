@@ -138,4 +138,28 @@ It does one job at a time and answers 429 meanwhile. Run it in a container of it
 glue publisher --registry registry.example/archaic --registry-auth-file /run/auth --key-file /run/key 8000
 ```
 
-`POST /publish` with the program as the body and its `X-Receipt` answers `{"image": "<repository>@sha256:...", "catalogue": "...", "fingerprint": "..."}`.
+`POST /publish` with the program as the body and its `X-Receipt` answers `{"image": "<repository>@sha256:...", "catalogue": "...", "fingerprint": "..."}`. It does one at a time and answers 429 meanwhile, and 504 when the registry takes longer than three minutes.
+
+Both have an image, built from this repository:
+
+```
+docker build -f images/glue/Dockerfile --target builder -t glue-builder .
+docker build -f images/glue/Dockerfile --target publisher -t glue-publisher .
+```
+
+A compiler can read whatever is in its image, so the builder's holds Debian, the toolchain, `glue` and the sources a function can use, and `images/tests/glue.sh` fails on any other file. What a function can use is in `images/glue/offered/Cargo.toml`. Start each with `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, a user of its own, `--memory-swap` the same as `--memory`, and
+
+| | memory | processes | processors | writes to | network |
+|---|---|---|---|---|---|
+| builder | 18432 MiB | 2048 | 4 | `/work`, a tmpfs of 2 GiB that is its user's and mounted `exec` | an internal one, with no way out |
+| publisher | 512 MiB | 128 | 1 | nothing | the registry |
+| a function | what its label says: 2304 MiB, with an image 4736 | 256 | 1 | nothing | an internal one |
+
+The machine itself is on its internal networks too. A function can open no connection at all, but the builder's own process could reach whatever listens on every address of the machine. A rule closes that, for the subnet `docker network inspect` shows:
+
+```
+iptables -I INPUT -s <subnet> -j DROP
+iptables -I INPUT -s <subnet> -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+```
+
+`/work` keeps the last 16 programs. It may outlive the container: an image with another compiler or other sources begins anew. When it is full, a build says so.

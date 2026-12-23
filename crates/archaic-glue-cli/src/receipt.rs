@@ -67,8 +67,8 @@ impl Receipt {
         Self { says, mac }
     }
 
-    /// The facts, if the key signed them within the last hour and they are those of `program`.
-    pub fn read(&self, key: &Key, program: &[u8], now: u64) -> Result<Facts, &'static str> {
+    /// The facts, if the key signed them within the last hour. Whether they are those of a program is for `Facts::are_of`.
+    pub fn read(&self, key: &Key, now: u64) -> Result<Facts, &'static str> {
         let mac = unhex(&self.mac).ok_or("the receipt can't be read")?;
         let good = key.mac(&self.says).verify_slice(&mac);
         good.map_err(|_| "the receipt is not the builder's")?;
@@ -77,10 +77,16 @@ impl Receipt {
         if now > f.at + GOOD_FOR || f.at > now + 60 {
             return Err("the receipt is older than an hour: build it again");
         }
-        if hex(Sha256::digest(program)) != f.sha256 {
-            return Err("the program is not the one of the receipt");
-        }
         Ok(f)
+    }
+}
+
+impl Facts {
+    pub fn are_of(&self, program: &[u8]) -> Result<(), &'static str> {
+        match hex(Sha256::digest(program)) == self.sha256 {
+            true => Ok(()),
+            false => Err("the program is not the one of the receipt"),
+        }
     }
 }
 

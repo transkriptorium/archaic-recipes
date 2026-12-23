@@ -1,0 +1,5 @@
+# What a function that is typed on a website can use. `glue vendor` gathers it, and reads the macros of every crate it adds.
+[workspace.dependencies]
+archaic-glue = { path = "../../../crates/archaic-glue" }
+archaic-ports = { path = "../../../crates/archaic-ports" }
+serde_json = "1"
