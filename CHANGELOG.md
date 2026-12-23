@@ -21,6 +21,9 @@
 
 - The catalogue entry of a function says `closed`, without which archaic-deploy starts no such image, and has the schema of its params.
 - A kept input of a replay brings the page's images (`images`, base64), as the builder has no network. The builder refuses what is too large, and whoever comes while a job is on, before it reads the body. Its container needs 18944 MiB, 512 more than before.
+- **First update archaic-deploy** to a release after 0.5.0, then use the images of this version. An older one starts none of them.
+- `glue serve` refuses a form that can be read in two ways: a part without its empty line, a part with two names, anything behind the last mark. The JSON of a call has its limit of 1 MiB also beside images.
+- `glue builder` reads only bodies that are `application/json`, and ends a job by its name also while its body is still coming (409).
 - `glue check` refuses a name that leaves no room for the version behind it in the name of its service (58 characters in all).
 - The lines of a build show no folder of the builder, neither the job's nor that of the offered sources.
 

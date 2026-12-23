@@ -177,7 +177,8 @@ impl Builder {
         }
     }
 
-    fn turn(&self) -> Result<OwnedSemaphorePermit, Response> {
+    /// The only turn, under the name of who asks from now on: a body that comes slowly is ended by it as well.
+    fn turn(self: &Arc<Self>, h: &HeaderMap) -> Result<Turn, Response> {
         let busy = || {
             (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -185,7 +186,43 @@ impl Builder {
             )
         };
         let turn = self.one.clone().try_acquire_owned();
-        turn.map_err(|_| busy().into_response())
+        let turn = turn.map_err(|_| busy().into_response())?;
+        let stop = Arc::new(Notify::new());
+        if let Some(job) = h.get(JOB).and_then(|j| j.to_str().ok()) {
+            *self.on() = Some((job.into(), stop.clone()));
+        }
+        Ok(Turn {
+            b: self.clone(),
+            stop,
+            _turn: turn,
+        })
+    }
+}
+
+/// A job from the moment it is asked for. Its name goes before the turn does.
+struct Turn {
+    b: Arc<Builder>,
+    stop: Arc<Notify>,
+    _turn: OwnedSemaphorePermit,
+}
+
+impl Turn {
+    async fn asked<T: serde::de::DeserializeOwned>(
+        &self,
+        h: &HeaderMap,
+        body: Body,
+        most: usize,
+    ) -> Result<T, Response> {
+        tokio::select! {
+            a = asked(h, body, most) => a,
+            () = self.stop.notified() => Err((StatusCode::CONFLICT, Json(json!({"error": "cancelled"}))).into_response()),
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *self.b.on() = None;
     }
 }
 
@@ -297,6 +334,14 @@ async fn asked<T: serde::de::DeserializeOwned>(
             format!("more than {} MiB", most >> 20),
         )
     };
+    let kind = h.get(header::CONTENT_TYPE).and_then(|k| k.to_str().ok());
+    let kind = kind.and_then(|k| k.split(';').next()).unwrap_or_default();
+    if !kind.trim().eq_ignore_ascii_case("application/json") {
+        return Err(no(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "it must be application/json".into(),
+        ));
+    }
     let said = h
         .get(header::CONTENT_LENGTH)
         .and_then(|l| l.to_str().ok()?.parse().ok());
@@ -350,12 +395,7 @@ impl Teller {
 
 /// Answers at once and lets `work` go on: its events as they come, and one `result` at the end. It goes on also when nobody listens any more, until it is
 /// ended by its name.
-fn answer<F>(
-    b: Arc<Builder>,
-    h: &HeaderMap,
-    turn: OwnedSemaphorePermit,
-    work: impl FnOnce(Teller) -> F,
-) -> Events
+fn answer<F>(turn: Turn, work: impl FnOnce(Teller) -> F) -> Events
 where
     F: Future<Output = Value> + Send + 'static,
 {
@@ -365,18 +405,13 @@ where
         to: to.clone(),
         problems: 0,
     });
-    let stop = Arc::new(Notify::new());
-    if let Some(job) = h.get(JOB).and_then(|j| j.to_str().ok()) {
-        *b.on() = Some((job.into(), stop.clone()));
-    }
     tokio::spawn(async move {
-        let _turn = turn;
         // what is not finished is dropped here, and its processes end with it
         let done = tokio::select! {
             v = work => v,
-            () = stop.notified() => failed(&Failure::new(Reason::Cancelled, "it was cancelled")),
+            () = turn.stop.notified() => failed(&Failure::new(Reason::Cancelled, "it was cancelled")),
         };
-        *b.on() = None;
+        drop(turn);
         let _ = to.send(event("result", done));
     });
     let events = futures::stream::unfold(from, |mut from| async {
@@ -391,9 +426,9 @@ async fn build(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Events, Response> {
-    let turn = b.turn()?;
-    let asked: BuildAsked = asked(&headers, body, BODY_MAX).await?;
-    Ok(answer(b.clone(), &headers, turn, |mut t| async move {
+    let turn = b.turn(&headers)?;
+    let asked: BuildAsked = turn.asked(&headers, body, BODY_MAX).await?;
+    Ok(answer(turn, |mut t| async move {
         let made = b.make(&asked.files, |s| t.say(s)).await;
         t.end(match made {
             Ok(b) => json!({"ok": true, "error": null, "reason": null, "fingerprint": b.fingerprint, "signature": b.signature, "sha256": b.sha256}),
@@ -458,13 +493,13 @@ async fn replay(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Events, Response> {
-    let turn = b.turn()?;
-    let asked: ReplayAsked = asked(&headers, body, REPLAY_MAX).await?;
+    let turn = b.turn(&headers)?;
+    let asked: ReplayAsked = turn.asked(&headers, body, REPLAY_MAX).await?;
     if asked.captures.len() > CAPTURES_MAX {
         let e = json!({"error": format!("more than {CAPTURES_MAX} captures")});
         return Err((StatusCode::PAYLOAD_TOO_LARGE, Json(e)).into_response());
     }
-    Ok(answer(b.clone(), &headers, turn, |mut t| async move {
+    Ok(answer(turn, |mut t| async move {
         let built = match b.make(&asked.files, |s| t.say(s)).await {
             Ok(built) => built,
             Err(f) => return t.end(failed(&f)),

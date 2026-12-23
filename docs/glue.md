@@ -109,7 +109,7 @@ The service listens on the port of its first argument, 8000 without one.
 
 An error is JSON too: `{"error": "params", "field": "/weight", "message": "..."}` with 422, the same with `input`, `too_large` with 413, `failed` with 500.
 
-`glue serve <program>` answers. It has nothing of the function in it: for every call it starts the function's own program, which can open no file and no connection, start no other program and see no other call, and gets its input and gives its output through pipes. A call that takes more than 60 s is ended. It may use 512 MiB, or 2 GiB when the function takes an image; four or two run at once, eight times as many wait, and one more is answered with 503 and `busy`. It fetches nothing. A function that takes an image is called with `multipart/form-data`: a part `params` first, then a part for each input, the image as its file and anything else as JSON. A part the function has no input for, or one that comes twice, is a 422 that names it. All images of a call together may have 64 MiB. In the engine that is a contract with `request: multipart`. It needs Linux 6.2 or newer and a user that is not root, and does not start without them.
+`glue serve <program>` answers. It has nothing of the function in it: for every call it starts the function's own program, which can open no file and no connection, start no other program and see no other call, and gets its input and gives its output through pipes. A call that takes more than 60 s is ended. It may use 512 MiB, or 2 GiB when the function takes an image; four or two run at once, eight times as many wait, and one more is answered with 503 and `busy`. It fetches nothing. A function that takes an image is called with `multipart/form-data`: a part `params` first, then a part for each input, the image as its file and anything else as JSON. A part the function has no input for, or one that comes twice, is a 422 that names it. All images of a call together may have 64 MiB, and the JSON of a call 1 MiB, with images or without. In the engine that is a contract with `request: multipart`. It needs Linux 6.2 or newer and a user that is not root, and does not start without them.
 
 ## Functions from a website
 
@@ -127,14 +127,14 @@ glue builder --vendor /opt/glue/vendor --work /work --key-file /run/key 8000
 | `POST /build` `{"files": {"Cargo.toml": "...", "params.schema.json": "...", "src/lib.rs": "..."}}` | events: `line` for each line of the compiler, `problem` for what is wrong with its place, then one `result` with `ok`, `fingerprint`, `signature` and `sha256`, or with `error` and a `reason` (`check`, `compile`, `timeout`, `refused`, `cancelled`, `builder`) |
 | `POST /check` with the same | at once, also while something is built: `fingerprint`, `name`, `version` and `problems` |
 | `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "images": {"image": "<base64>"}, "params": {...}, "output": {...}}]}` | the same, and before `result` an event `page` for each capture: its `index`, the `output`, whether it is `equal` to the one it had and where not (`diff`), or the `error`. Without an old `output` there is only the new one |
-| `DELETE /job/{name}` | ends the build or replay that was asked for with this name in `X-Job` |
+| `DELETE /job/{name}` | ends the build or replay that was asked for with this name in `X-Job`, also while its body is still coming (that one is answered with 409) |
 | `GET /program/{fingerprint}` | the program, with a receipt in `X-Receipt` |
 
 A problem is of the compiler (`source: compiler`, with its `code` and its words) or of `glue check` (`source: gateway`, with a stable `code` and the `values` its sentence needs). Lines and columns count from 1, a column is a character. A `fix` is there only when the compiler is sure of it, and never for the head of the function, up to the line that opens its body.
 
 `glue vendor` does not offer a crate with a macro that could write unsafe code around what a function gives it, and names the macro.
 
-It does one job at a time and answers 429 meanwhile, before it reads what is asked. A replay may have 160 MiB with its images, everything else 2 MiB; more is a 413. Run it in a container of its own, without network, with a user of its own, a read-only root and limits on memory and processes, and give it no secret but the key.
+A body that is not `Content-Type: application/json` is a 415. It does one job at a time and answers 429 meanwhile, before it reads what is asked. A replay may have 160 MiB with its images, everything else 2 MiB; more is a 413. Run it in a container of its own, without network, with a user of its own, a read-only root and limits on memory and processes, and give it no secret but the key.
 
 `glue publisher` turns a program into an image and pushes it. It has the account of the registry and the same key, and takes only a program with a receipt of the last hour:
 

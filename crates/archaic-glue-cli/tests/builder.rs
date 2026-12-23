@@ -1202,6 +1202,52 @@ pub fn run(image: ImageRef, _params: &Params) -> Result<Value, GlueError> {
     }
 }
 
+/// Whoever sends slowly holds the only turn meanwhile, and is ended by the name too.
+#[tokio::test]
+async fn a_job_can_be_ended_before_its_body_is_there() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = server();
+    let at = s.url.strip_prefix("http://").unwrap();
+    let mut slow = tokio::net::TcpStream::connect(at).await.unwrap();
+    let head = "POST /build HTTP/1.1\r\nhost: x\r\nx-job: slow\r\ncontent-type: application/json\r\ncontent-length: 1000\r\n\r\n{";
+    slow.write_all(head.as_bytes()).await.unwrap();
+    let c = reqwest::Client::new();
+    let end = || c.delete(format!("{}/job/slow", s.url)).send();
+    let ended = async {
+        while end().await.unwrap().status() != 204 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
+    ended.expect("nobody knows the job yet");
+    let mut b = [0; 12];
+    slow.read_exact(&mut b).await.unwrap();
+    assert_eq!(&b[9..], b"409");
+    assert_eq!(build(&s, &files(TEMPLATE)).await.1["ok"], true);
+}
+
+/// A page elsewhere can send such a body without asking the browser first, so it must say that it is JSON.
+#[tokio::test]
+async fn only_what_says_it_is_json_is_read() {
+    let s = server();
+    let c = reqwest::Client::new();
+    let body = json!({"files": files(TEMPLATE)}).to_string();
+    for path in ["check", "build", "replay"] {
+        for kind in [
+            None,
+            Some("text/plain"),
+            Some("text/plain; application/json"),
+        ] {
+            let r = c.post(format!("{}/{path}", s.url)).body(body.clone());
+            let r = kind.into_iter().fold(r, |r, k| r.header("content-type", k));
+            assert_eq!(r.send().await.unwrap().status(), 415, "{path} {kind:?}");
+        }
+    }
+    let r = c.post(format!("{}/check", s.url)).body(body);
+    let r = r.header("content-type", "Application/JSON; charset=utf-8");
+    assert_eq!(r.send().await.unwrap().status(), 200);
+}
+
 /// What is too large, and whoever comes while another job is on, is refused before the body is read.
 #[tokio::test]
 async fn a_large_request_is_refused_unread() {

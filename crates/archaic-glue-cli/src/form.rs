@@ -1,6 +1,7 @@
 //! The body of a call that brings images: `multipart/form-data` as the engine writes it (`Request::Multipart`). The params first, then a part for each input, an
 //! image as its file and anything else as JSON. The function never fetches an image, so it has no use for a network.
 use crate::program::Signature;
+use crate::serve::BODY_MAX;
 use archaic_glue::{GlueError, sent_with_the_call};
 use memchr::memmem;
 use serde_json::value::RawValue;
@@ -16,7 +17,8 @@ pub struct Call {
 
 fn bad(field: &str, message: impl Into<String>) -> GlueError {
     GlueError::Input {
-        field: format!("/{field}"),
+        // a name can be as long as the body
+        field: format!("/{}", field.chars().take(64).collect::<String>()),
         message: message.into(),
     }
 }
@@ -32,27 +34,58 @@ pub fn boundary(kind: &str) -> Option<&str> {
     (same && (1..=70).contains(&b.len())).then_some(b)
 }
 
-/// Name and content of each part. `None` for what is not written as it must be.
+/// The name in `form-data; name="page"; filename="a.jpg"`. No quote in quotes, and nothing twice: readers don't agree on what either means.
+fn name_of(disposition: &str) -> Option<&str> {
+    let mut rest = disposition.trim().strip_prefix("form-data")?;
+    let (mut name, mut file) = (None, None);
+    while !rest.is_empty() {
+        let (key, more) = rest.strip_prefix(';')?.trim_start().split_once("=\"")?;
+        let (value, more) = more.split_once('"')?;
+        let place = match key {
+            "name" => &mut name,
+            "filename" => &mut file,
+            _ => return None,
+        };
+        if value.contains('\\') || place.replace(value).is_some() {
+            return None;
+        }
+        rest = more.trim_start();
+    }
+    name
+}
+
+/// Name and content of each part. `None` for what is not written as it must be: it is not guessed what was meant.
 fn parts<'a>(body: &'a [u8], boundary: &str) -> Option<Vec<(&'a str, &'a [u8])>> {
     let mark = format!("\r\n--{boundary}");
     // the first mark has no line before it
     let mut rest = body.strip_prefix(&mark.as_bytes()[2..])?;
     let mut out = vec![];
-    while let Some(part) = rest.strip_prefix(b"\r\n") {
-        let head = memmem::find(part, b"\r\n\r\n")?;
-        let (head, data) = (std::str::from_utf8(&part[..head]).ok()?, &part[head + 4..]);
-        let line = head.lines().find(|l| {
-            let l = l.get(..20).unwrap_or_default();
-            l.eq_ignore_ascii_case("content-disposition:")
-        })?;
-        let name = line
-            .split(';')
-            .find_map(|w| w.trim().strip_prefix("name=\""))?;
+    // after the last mark comes the end: an image that holds the mark would arrive cut
+    while rest != b"--" && rest != b"--\r\n" {
+        let at = memmem::find(rest, b"\r\n\r\n")?;
+        let (head, data) = (&rest[..at], &rest[at + 4..]);
+        // a part without its empty line would take the next one's
+        if memmem::find(head, mark.as_bytes()).is_some() {
+            return None;
+        }
+        let mut name = None;
+        for line in std::str::from_utf8(head)
+            .ok()?
+            .strip_prefix("\r\n")?
+            .split("\r\n")
+        {
+            let (key, value) = line.split_once(':')?;
+            if key.eq_ignore_ascii_case("content-disposition")
+                && name.replace(name_of(value)?).is_some()
+            {
+                return None;
+            }
+        }
         let end = memmem::find(data, mark.as_bytes())?;
-        out.push((name.strip_suffix('"')?, &data[..end]));
+        out.push((name?, &data[..end]));
         rest = &data[end + mark.len()..];
     }
-    rest.starts_with(b"--").then_some(out)
+    Some(out)
 }
 
 /// Reads a form against what the function takes: a part it has no input for, or one that comes twice, is refused by its name.
@@ -62,6 +95,8 @@ pub fn call(body: &[u8], boundary: &str, s: &Signature) -> Result<Call, GlueErro
         return Err(bad("", "the first part must be `params`"));
     };
     let mut inputs: BTreeMap<&str, Box<RawValue>> = BTreeMap::new();
+    // JSON has the limit it has in a call without images
+    let mut json_bytes = params.len();
     let mut images = vec![];
     for (name, data) in given {
         let kind = s.inputs.get(*name);
@@ -72,12 +107,21 @@ pub fn call(body: &[u8], boundary: &str, s: &Signature) -> Result<Call, GlueErro
             images.push((link, data.to_vec()));
             RawValue::from_string(json)
         } else {
+            json_bytes += data.len();
+            if json_bytes > BODY_MAX {
+                break;
+            }
             serde_json::from_slice(data)
         };
         let json = json.map_err(|e| bad(name, e.to_string()))?;
         if inputs.insert(name, json).is_some() {
             return Err(bad(name, "it comes twice"));
         }
+    }
+    if json_bytes > BODY_MAX {
+        return Err(GlueError::TooLarge {
+            limit_bytes: BODY_MAX,
+        });
     }
     let inputs = serde_json::to_vec(&inputs).map_err(GlueError::failed)?;
     Ok(Call {
@@ -208,6 +252,62 @@ mod tests {
         ] {
             assert!(call(bad, "B", &signature()).is_err());
         }
+    }
+
+    /// Each of these was read as something else than it says, without an error.
+    #[test]
+    fn a_form_that_says_two_things_is_refused() {
+        let good = "--B\r\nContent-Disposition: form-data; name=\"params\"\r\n\r\n{}\r\n";
+        let part = |head: &str| format!("{good}--B\r\n{head}\r\n\r\n1\r\n--B--\r\n");
+        let of = |b: String| call(b.as_bytes(), "B", &signature()).map_err(|e| e.to_string());
+        let page = "Content-Disposition: form-data; name=\"page\"";
+        for head in [
+            page.to_string(),
+            format!("{page}; filename=\"a; name=x.json\"\r\nContent-Type: application/json"),
+            format!("content-type: text/plain\r\n{}", page.to_lowercase()),
+        ] {
+            assert_eq!(of(part(&head)).unwrap().inputs, b"{\"page\":1}", "{head}");
+        }
+        for head in [
+            // a part without its empty line, which took the next one's
+            format!("Content-Disposition: form-data; name=\"image\"\r\n--B\r\n{page}"),
+            format!("--B\r\n{page}"),
+            format!("\r\n{page}"),
+            format!("{page}\r\n{page}"),
+            format!("{page}\r\nContent-Disposition: form-data; name=\"image\""),
+            format!("{page}; name=\"image\""),
+            format!(
+                "Content-Disposition: form-data; filename=\"a\"; name=\"b\"; {}",
+                &page[32..]
+            ),
+            "Content-Disposition: form-data; filename=\"a\\\"; name=\"page\"".into(),
+            "Content-Disposition: form-data; filename=\"a".to_string() + "\"; name=\"page",
+            "Content-Disposition: attachment; name=\"page\"".into(),
+            format!("{page} x"),
+            format!("{page}\r\nno header"),
+        ] {
+            assert!(of(part(&head)).is_err(), "{head}");
+        }
+        // an image that holds the last mark would arrive cut
+        for more in ["x", "\r\nx", "\r\n\r\n", "\r\n--B--\r\n"] {
+            let whole = format!("{good}--B--{more}");
+            assert!(of(whole).is_err(), "{more:?}");
+        }
+        assert!(of(format!("{good}--B--")).is_ok() && of(format!("{good}--B--\r\n")).is_ok());
+    }
+
+    #[test]
+    fn a_long_name_is_not_told_whole_and_json_has_the_limit_it_has_alone() {
+        let p: (&str, &[u8]) = ("params", b"{}");
+        let e = read(&[p, (&"é".repeat(1 << 19), b"1")]).unwrap_err();
+        assert!(e.len() < 300 && e.contains("no such input"), "{}", e.len());
+        let page = vec![b' '; BODY_MAX];
+        let e = read(&[p, ("page", &page)]).unwrap_err();
+        assert!(
+            e.contains("larger than") || e.contains("MiB") || e.contains(&BODY_MAX.to_string()),
+            "{e}"
+        );
+        assert!(read(&[p, ("image", &page)]).is_ok());
     }
 
     #[test]
