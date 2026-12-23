@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.14.1
+## 0.15.0
+
+### Breaking
+
+- `CheckError` has the new variant `ModelName`: a host that matches on all of them has to name it (see archaic-recipes-core).
+- `glue check` asks for `edition = "2024"`: a function of an older one has to change its `Cargo.toml`.
+- `glue builder`: the `result` of a replay has no `results` any more, each capture comes as an event `page`.
 
 ### archaic-recipes-core
 

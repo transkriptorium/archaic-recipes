@@ -136,7 +136,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "archaic-glue"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "archaic-glue-macros",
  "archaic-ports",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "archaic-glue-cli"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "archaic-glue",
  "archaic-ports",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "archaic-glue-macros"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "archaic-ports"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "base64 0.22.1",
  "schemars",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "archaic-recipes-cli"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "archaic-recipes-core",
  "archaic-recipes-run",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "archaic-recipes-core"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "archaic-recipes-run"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "archaic-recipes-core",
  "axum",
