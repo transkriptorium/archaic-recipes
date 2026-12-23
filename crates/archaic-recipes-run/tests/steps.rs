@@ -1,12 +1,14 @@
 //! `RunOptions::steps`: the page after each step, on a thread of its own, and nothing of it reaches the run.
 use archaic_recipes_core::chat::ChatClient;
 use archaic_recipes_core::{CheckError, Plan, PortType, Recipe, ServiceSig, check};
-use archaic_recipes_run::pool::{AnyPool, LineId, Pool, PoolParts, UnitNotes};
+use archaic_recipes_run::pool::{
+    AnyPool, LineId, Pool, PoolParts, RegionId, RegionInfo, UnitNotes,
+};
 use archaic_recipes_run::transform::{Applied, Deps, Ports, Unit, UnitOut};
 use archaic_recipes_run::{
-    AnyTsdo, OutputWriter, PageInput, PageState, RunOptions, RunSummary, ServiceMap, Shown,
-    StateOf, StepEnd, StepReport, StepSink, TransformSet, UsageEvent, UsageSink, Value, catalogue,
-    run_with, steps,
+    AnyTsdo, Lost, OutputWriter, PageInput, PageState, RunOptions, RunSummary, ServiceMap, Shown,
+    StateOf, StepEnd, StepReport, StepSink, StepsEnd, TransformSet, UsageEvent, UsageSink, Value,
+    catalogue, run_with, steps,
 };
 use futures::future::BoxFuture;
 use serde_json::Value as Json;
@@ -33,7 +35,7 @@ fn texts(p: &dyn AnyPool) -> Vec<String> {
     p.order().iter().map(|l| (*t.lines()[l]).clone()).collect()
 }
 
-/// `each` appends `+` to a line after `params.ms`; `count` gives the number of lines as JSON; `maybe` leaves out its only output; `after` passes its
+/// `each` appends `params.mark` (else `+`) to a line, or nothing to a region, after `params.ms`; `two` gives a page and PERO's result; `count` gives the number of lines as JSON; `maybe` leaves out its only output; `after` passes its
 /// page on; `break` fails.
 #[derive(Default)]
 struct Set {
@@ -58,6 +60,10 @@ impl TransformSet for Set {
             ("maybe", sig(&[page], &[("extra", PortType::Json)])),
             ("after", sig(&[page, ("extra", PortType::Json)], &[page])),
             ("break", sig(&[page], &[page])),
+            (
+                "two",
+                sig(&[page], &[("a_part", PortType::PeroResult), page]),
+            ),
         ]
         .map(|(n, s)| (n.to_string(), s))
         .into()
@@ -91,17 +97,21 @@ impl TransformSet for Set {
         _: &Deps,
         _: Option<&dyn ChatClient>,
     ) -> Result<(UnitOut, Option<(u64, u64)>), String> {
-        let Unit::Line { pool, id } = unit else {
-            return Err("lines only".into());
-        };
         std::thread::sleep(Duration::from_millis(params["ms"].as_u64().unwrap_or(0)));
+        let Unit::Line { pool, id } = unit else {
+            return Ok((UnitOut::Region(UnitNotes::default()), None));
+        };
         let p = pool.as_any().downcast_ref::<P>().unwrap();
-        let line = Arc::new(format!("{}+", p.lines()[id]));
+        let line = Arc::new(format!(
+            "{}{}",
+            p.lines()[id],
+            params["mark"].as_str().unwrap_or("+")
+        ));
         Ok((UnitOut::Line(line, UnitNotes::default()), None))
     }
     fn shown(&self, t: PortType) -> Option<Shown> {
         match t {
-            PortType::Pool if !self.blind => Some(Shown::Page),
+            PortType::Pool | PortType::PeroResult if !self.blind => Some(Shown::Page),
             t => Shown::of(t),
         }
     }
@@ -117,6 +127,15 @@ impl TransformSet for Set {
     }
 }
 
+fn region(i: usize) -> (RegionId, RegionInfo) {
+    let info = RegionInfo {
+        kind: "text".into(),
+        class: None,
+        bbox: [0; 4],
+    };
+    (RegionId::try_new(format!("r{i:03}")).unwrap(), info)
+}
+
 fn pool(n: usize) -> Arc<dyn AnyPool> {
     let ids: Vec<LineId> = (0..n)
         .map(|i| LineId::try_new(format!("l{i:03}")).unwrap())
@@ -125,7 +144,7 @@ fn pool(n: usize) -> Arc<dyn AnyPool> {
         shell: (),
         lines: ids.iter().map(|l| (l.clone(), l.to_string())).collect(),
         order: ids,
-        regions: HashMap::new(),
+        regions: (0..n).map(region).collect(),
         members: HashMap::new(),
         cells: HashMap::new(),
         score: HashMap::new(),
@@ -172,7 +191,7 @@ impl OutputWriter for Keep {
 enum Heard {
     Step(StepReport),
     Progress(String, usize, usize),
-    End(Lost),
+    End(Missed),
 }
 /// Tells the test everything, after `wait` for each step.
 struct Ear(Mutex<Sender<Heard>>, Duration);
@@ -188,8 +207,8 @@ impl StepSink for Ear {
             .unwrap()
             .send(Heard::Progress(node.into(), done, total));
     }
-    fn end(&self, lost: &[(String, String)]) {
-        let _ = self.0.lock().unwrap().send(Heard::End(lost.to_vec()));
+    fn end(&self, end: StepsEnd) {
+        let _ = self.0.lock().unwrap().send(Heard::End(end.lost));
     }
 }
 fn ear(wait: Duration) -> (Arc<Ear>, Receiver<Heard>) {
@@ -197,9 +216,9 @@ fn ear(wait: Duration) -> (Arc<Ear>, Receiver<Heard>) {
     (Arc::new(Ear(Mutex::new(to), wait)), from)
 }
 type Count = (String, usize, usize);
-type Lost = Vec<(String, String)>;
+type Missed = Vec<(String, String, Lost)>;
 /// Everything up to the end.
-fn all(from: &Receiver<Heard>) -> (Vec<StepReport>, Vec<Count>, Lost) {
+fn all(from: &Receiver<Heard>) -> (Vec<StepReport>, Vec<Count>, Missed) {
     let (mut steps, mut counts) = (vec![], vec![]);
     loop {
         match from
@@ -376,6 +395,7 @@ async fn no_result_depends_on_the_host_and_the_run_never_waits_for_it() {
         steps.len(),
         lost.len()
     );
+    assert!(lost.iter().all(|(.., why)| *why == Lost::TooSlow));
 }
 
 #[test]
@@ -393,4 +413,120 @@ fn a_type_nobody_shows_is_named() {
         ty: PortType::Pool,
     };
     assert_eq!(steps::check(&p, &blind), [want]);
+}
+
+/// A step that reads another line by line is told against that one, half way and at its end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_that_streams_from_another_is_told_against_what_it_gave() {
+    let first = EACH.replace("ms: 0", "ms: 90");
+    let second = "- {id: next, name: each, each: line, window: 1, concurrency: 1, inputs: {page: each.page}, outputs: {page: pool}, params: {ms: 60, mark: '-'}}\n";
+    let p = plan(&Set::default(), &format!("{first}{second}"));
+    let (to, from) = ear(Duration::ZERO);
+    run(Set::default(), &p, 1, 60, Some(to)).await;
+    let (steps, ..) = all(&from);
+    let read = |r: &StepReport| match &r.inputs["page"] {
+        Value::Pool(p) => texts(&**p),
+        _ => panic!("no page"),
+    };
+    // the page of the step before, as the host heard it last
+    let mut last = vec![];
+    let (mut half, mut whole) = (0, 0);
+    for r in &steps {
+        let now = lines(r);
+        if r.node == "each" {
+            last = now;
+            continue;
+        }
+        assert_eq!(r.base.as_deref(), Some("each.page"));
+        assert_eq!(read(r), last, "{:?}", r.end);
+        let mine = |(a, b): (&String, &String)| a == b || *a == format!("{b}-");
+        assert!(now.iter().zip(&last).all(mine), "{now:?} {last:?}");
+        match &r.end {
+            StepEnd::Open(_) => half += usize::from(now.iter().any(|l| l.ends_with("+-"))),
+            _ => whole += usize::from(now.iter().all(|l| l.ends_with("+-"))),
+        }
+    }
+    assert!(half > 0 && whole == 1, "{half} {whole}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_over_regions_names_those_that_are_open() {
+    let slow = EACH.replace("each: line", "each: region");
+    let p = plan(&Set::default(), &slow.replace("ms: 0", "ms: 100"));
+    let (to, from) = ear(Duration::ZERO);
+    run(Set::default(), &p, 1, 28, Some(to)).await;
+    let (steps, ..) = all(&from);
+    let StepEnd::Open(open) = &steps[0].end else {
+        panic!("{:?}", steps[0].end)
+    };
+    assert!((1..28).contains(&open.len()) && open.iter().all(|r| r.starts_with('r')));
+    assert_eq!(open.last().unwrap(), "r027");
+}
+
+/// The run is dropped while the host is slow: it ends, and what still waits is dropped at once and named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_run_drops_what_waits() {
+    let slow = "- {id: slow, name: each, each: line, inputs: {page: after.page}, outputs: {page: pool}, params: {ms: 3000}}\n";
+    let p = plan(&Set::default(), &format!("{EACH}{REST}{slow}"));
+    let (to, from) = ear(Duration::from_millis(300));
+    let run = run(Set::default(), &p, 10, 3, Some(to));
+    let cut = tokio::time::timeout(Duration::from_millis(900), run).await;
+    assert!(cut.is_err());
+    let began = Instant::now();
+    let (steps, _, lost) = all(&from);
+    assert!(began.elapsed() < Duration::from_secs(2));
+    assert!(steps.len() < 6 && steps.len() + lost.len() == 40);
+    assert!(lost.iter().all(|(.., why)| *why == Lost::Cancelled));
+}
+
+/// Fails on one step, and hears which one it missed.
+struct Once(Mutex<Sender<Missed>>);
+impl StepSink for Once {
+    fn step(&self, r: StepReport) {
+        assert!(r.node != "count", "not this one");
+    }
+    fn end(&self, end: StepsEnd) {
+        let _ = self.0.lock().unwrap().send(end.lost);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_the_host_panicked_on_is_named() {
+    let p = plan(&Set::default(), &format!("{EACH}{REST}"));
+    let (to, from) = channel();
+    run(
+        Set::default(),
+        &p,
+        1,
+        2,
+        Some(Arc::new(Once(Mutex::new(to)))),
+    )
+    .await;
+    let lost = from.recv_timeout(Duration::from_secs(9)).unwrap();
+    assert_eq!(lost, [("p0".into(), "count".into(), Lost::Panicked)]);
+}
+
+/// Not only how many wait is bounded, also how much they hold: here about 40 MiB each.
+#[tokio::test(flavor = "multi_thread")]
+async fn large_pages_do_not_pile_up() {
+    let p = plan(&Set::default(), EACH);
+    let (to, from) = ear(Duration::from_secs(1));
+    let (s, _) = run(Set::default(), &p, 8, 5000, Some(to)).await;
+    assert_eq!(s.pages_ok, 8);
+    let (steps, _, lost) = all(&from);
+    let done = steps.iter().filter(|s| s.end == StepEnd::Done).count();
+    assert!(
+        !lost.is_empty() && done + lost.len() == 8,
+        "{done} {lost:?}"
+    );
+}
+
+#[test]
+fn of_two_pages_the_whole_one_is_shown_and_it_is_said() {
+    let set = Set::default();
+    let two = "- {id: two, name: two, inputs: {page: input.page}, outputs: {a_part: pero_result, page: pool}}\n";
+    let p = plan(&set, two);
+    let want = ("two".into(), "page".into(), vec!["a_part".into()]);
+    assert_eq!(steps::one_of_many(&p, &set), [want]);
+    assert!(steps::one_of_many(&plan(&set, EACH), &set).is_empty());
 }

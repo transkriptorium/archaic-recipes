@@ -27,7 +27,7 @@ pub use exec::{
 pub use files::{file_names, safe_name};
 pub use items::{End, Item, Items, Ledger, Needs};
 pub use service::{CallWatch, Lease, Pool, ServiceMap};
-pub use steps::{PageState, Shown, StateOf, StepEnd, StepReport, StepSink};
+pub use steps::{Lost, PageState, Shown, StateOf, StepEnd, StepReport, StepSink, StepsEnd};
 pub use transform::{NoTransforms, TransformSet};
 pub use usage::{JsonlSink, StatsSink, UsageEvent, UsageSink};
 pub use value::{AltoText, AnyTsdo, Doc, TsdoDoc, Value};

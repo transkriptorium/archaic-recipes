@@ -184,6 +184,10 @@ impl Value {
                     return Ok(t.clone());
                 }
                 let t = Arc::new(tree::parse(s)?);
+                // else the run's own count of its parses would miss this one
+                if !tree::counted() {
+                    return Ok(t);
+                }
                 // a racing consumer may have set it first; both get the stored tree
                 Ok(s.tree.get_or_init(|| t).clone())
             }

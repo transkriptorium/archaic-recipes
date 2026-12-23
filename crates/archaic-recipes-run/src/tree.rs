@@ -7,6 +7,19 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 pub static PARSES: AtomicUsize = AtomicUsize::new(0);
 pub static SERIALISES: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! {
+    static COUNTED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// From now on what this thread parses and serialises is not counted, and not shared with the run (`Value::as_tree`).
+pub(crate) fn uncounted() {
+    COUNTED.set(false);
+}
+
+pub(crate) fn counted() -> bool {
+    COUNTED.get()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AltoTree {
     pub name: String,
@@ -49,7 +62,9 @@ fn xml_err(e: impl std::fmt::Display) -> String {
 }
 
 pub fn parse(s: &str) -> Result<AltoTree, String> {
-    PARSES.fetch_add(1, Relaxed);
+    if counted() {
+        PARSES.fetch_add(1, Relaxed);
+    }
     use quick_xml::events::{BytesStart, Event};
     fn open(e: &BytesStart) -> Result<AltoTree, String> {
         let mut el = AltoTree::new(e.name().0);
@@ -128,7 +143,9 @@ fn esc(s: &str, attr: bool, out: &mut String) {
 }
 
 pub fn ser(e: &AltoTree, out: &mut String) {
-    SERIALISES.fetch_add(1, Relaxed);
+    if counted() {
+        SERIALISES.fetch_add(1, Relaxed);
+    }
     write(e, out);
 }
 

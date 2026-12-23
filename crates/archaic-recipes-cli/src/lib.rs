@@ -70,7 +70,8 @@ enum Cmd {
         #[arg(long)]
         stats: Option<PathBuf>,
         /// Write the page as it was after each step to this folder, `<page>/<number>-<step>.tsdo.json`, and what each step was to
-        /// `<page>/steps.jsonl`. It changes no result, and a file that can't be written fails no page. Needs a set that can show every type of the recipe.
+        /// `<page>/steps.jsonl`; `....half.tsdo.json` is the page of a step that is not done. It changes no result, and a file that can't be written fails no
+        /// page. The folder must be empty or new. Needs a set that can show every type of the recipe.
         #[arg(long)]
         steps: Option<PathBuf>,
         /// For tests: wait so long before each of these files.
@@ -133,7 +134,7 @@ enum Cmd {
         /// A recipe parameter, `name=value`; repeatable.
         #[arg(long = "param")]
         params: Vec<String>,
-        /// Also refuse an output of a type that `run --steps` could not show.
+        /// Also refuse an output of a type that `run --steps` could not show, and say which page is shown of a step that gives several.
         #[arg(long)]
         steps: bool,
     },
@@ -341,10 +342,14 @@ fn open_places(
     Ok((open_input(input)?, docs, store::open(out, true)?))
 }
 
-/// Whether the page can be shown after every step.
+/// Whether the page can be shown after every step; of a step with several, which one is said.
 fn shows_all(plan: &archaic_recipes_core::Plan, set: &dyn TransformSet) -> Result<(), String> {
     let errs = archaic_recipes_run::steps::check(plan, set);
     if errs.is_empty() {
+        for (node, shown, not) in archaic_recipes_run::steps::one_of_many(plan, set) {
+            let not = not.join("`, `");
+            eprintln!("step `{node}`: `{shown}` is shown, not `{not}`");
+        }
         return Ok(());
     }
     Err(errs.iter().map(say).collect::<Vec<_>>().join("\n"))
@@ -835,6 +840,9 @@ async fn run_cmd(
     if steps.is_some() {
         shows_all(&plan, &*set)?;
     }
+    if let Some((dir, _)) = steps {
+        steps::free(dir)?;
+    }
     let (image_input, doc_input) = inputs_of(&r)?;
     if tsdo.is_some() && (doc_input.is_none() || image_input.is_none()) {
         return Err(
@@ -1077,14 +1085,14 @@ async fn run_cmd(
             StatsSink::new(p).map_err(|e| format!("{}: {e}", p.display()))?,
         ));
     }
-    let sink: Arc<dyn UsageSink> = Arc::new(Both(sinks));
     let budget = memory_budget.map_or_else(Budget::process, Budget::new);
-    let (told, all_told) = std::sync::mpsc::channel();
+    let (tell, told) = std::sync::mpsc::channel();
     let steps = steps.map(|(dir, delay)| {
         let delay = std::time::Duration::from_millis(delay);
-        let dir = steps::StepDir::new(dir.into(), &plan, delay, told);
-        Arc::new(dir) as Arc<dyn archaic_recipes_run::StepSink>
+        Arc::new(steps::StepDir::new(dir.into(), &plan, delay, tell))
     });
+    sinks.extend(steps.iter().map(|s| s.clone() as Arc<dyn UsageSink>));
+    let sink: Arc<dyn UsageSink> = Arc::new(Both(sinks));
     let mut s = run_with(
         set,
         &plan,
@@ -1095,17 +1103,13 @@ async fn run_cmd(
         RunOptions {
             timeout: std::time::Duration::from_secs(timeout_secs),
             budget: budget.clone(),
-            steps,
+            steps: steps
+                .clone()
+                .map(|s| s as Arc<dyn archaic_recipes_run::StepSink>),
             ..Default::default()
         },
     )
     .await;
-    // the pages are done; only their steps may still be on their way to the disk
-    if let Ok(said) = all_told.recv()
-        && !said.is_empty()
-    {
-        eprintln!("{said}");
-    }
     s.pages_failed.append(&mut refused.lock().unwrap());
     s.pages_failed.append(&mut clashes.lock().unwrap());
     // an image that cannot be read alone is skipped, as ever; half a pair is a failed page
@@ -1186,6 +1190,10 @@ async fn run_cmd(
         eprintln!("{memory}");
     }
     store::remove_empty(&out, OPEN).await;
+    // the run is written; only its steps may still be on their way to the disk
+    if let Some(said) = steps.and_then(|s| s.finish(&told, steps::PATIENCE)) {
+        eprintln!("{said}");
+    }
     // a run that did nothing is a success only if all there was to do is done
     let ran = s.pages_ok + degenerate.lock().unwrap().len() > 0;
     let lost = !unread.lock().unwrap().is_empty() || !skipped.lock().unwrap().is_empty();
