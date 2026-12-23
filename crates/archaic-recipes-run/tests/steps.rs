@@ -13,6 +13,7 @@ use archaic_recipes_run::{
 use futures::future::BoxFuture;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -506,19 +507,33 @@ async fn a_step_the_host_panicked_on_is_named() {
     assert_eq!(lost, [("p0".into(), "count".into(), Lost::Panicked)]);
 }
 
+/// Takes nothing before the run is over.
+struct Shut(Arc<Ear>, Arc<AtomicBool>);
+impl StepSink for Shut {
+    fn step(&self, r: StepReport) {
+        while !self.1.load(SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.0.step(r);
+    }
+    fn end(&self, end: StepsEnd) {
+        self.0.end(end);
+    }
+}
+
 /// Not only how many wait is bounded, also how much they hold: here about 20 MiB each.
 #[tokio::test(flavor = "multi_thread")]
 async fn large_pages_do_not_pile_up() {
     let p = plan(&Set::default(), EACH);
-    let (to, from) = ear(Duration::from_millis(400));
-    let (s, _) = run(Set::default(), &p, 24, 5000, Some(to)).await;
+    let ((to, from), over) = (ear(Duration::ZERO), Arc::new(AtomicBool::new(false)));
+    let host = Arc::new(Shut(to, over.clone()));
+    let (s, _) = run(Set::default(), &p, 24, 5000, Some(host)).await;
+    over.store(true, SeqCst);
     assert_eq!(s.pages_ok, 24);
     let (steps, _, lost) = all(&from);
     let done = steps.iter().filter(|s| s.end == StepEnd::Done).count();
-    assert!(
-        !lost.is_empty() && done + lost.len() == 24,
-        "{done} {lost:?}"
-    );
+    assert!((8..16).contains(&done), "{done}");
+    assert_eq!(done + lost.len(), 24);
 }
 
 #[test]
