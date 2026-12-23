@@ -174,6 +174,18 @@ fn check_names_what_breaks_the_rules() {
             "`regex`: `package`",
         ),
         (
+            toml,
+            "edition = \"2024\"",
+            "edition = \"2021\"".into(),
+            "edition = \"2024\"",
+        ),
+        (
+            toml,
+            "edition = \"2024\"\n",
+            "".into(),
+            "edition = \"2024\"",
+        ),
+        (
             "src/lib.rs",
             "#[archaic_glue::function",
             "#[other".into(),
@@ -258,4 +270,37 @@ fn lines_are_shown_and_never_obeyed() {
     let line = "a\u{1b}[31mb\u{202e}c\td\r\u{7}\u{9b}e\u{2066}ñ";
     assert_eq!(clean(line.as_bytes()), "a[31mbc\tdeñ");
     assert_eq!(clean(b"\xff\xfe"), "\u{fffd}\u{fffd}");
+}
+
+/// These say to the compiler what it is to make, where from, and what the linker gets. A function has no use for them.
+#[test]
+fn no_attribute_may_choose_what_is_compiled_or_linked() {
+    let t = root();
+    let with = |more: &str| {
+        let whole = |a: &str| format!("{more}\n{a}");
+        let from = "archaic_glue::params!();";
+        check(&changed(t.path(), "src/lib.rs", from, &whole(from)), None)
+    };
+    for (what, name) in [
+        ("#[link(name = \"x\")] unsafe extern \"C\" {}", "link"),
+        ("# [ r#link(name = \"x\") ] unsafe extern \"C\" {}", "link"),
+        ("#![crate_name = \"svc\"]", "crate_name"),
+        ("#![crate_type = \"proc-macro\"]", "crate_type"),
+        ("#[path = \"/etc/passwd\"] mod x;", "path"),
+        (
+            "mod y { fn f() { #[cfg_attr(all(), path = \"x\")] mod x; } }",
+            "path",
+        ),
+        (
+            "macro_rules! m { () => { #[link(name = \"x\")] unsafe extern \"C\" {} } }",
+            "link",
+        ),
+    ] {
+        let e = with(what).unwrap_err();
+        assert!(e.contains(&format!("`{name}`")), "{what}: {e}");
+    }
+    // the words themselves are ordinary ones
+    with("/// `#[path]`\nfn path(link: &str) -> &str { let crate_name = \"#[link]\"; if link.is_empty() { crate_name } else { link } }").unwrap();
+    // what is no Rust yet is for the compiler to say, with its place
+    with("fn f() { (").unwrap();
 }
