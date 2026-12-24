@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### archaic-recipes-run
+
+- `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
 - Fixed: a service could not be called with a param that has a letter outside ASCII, such as `ñ`. In the header `X-Params` it is now written as `\u00f1`; no service has to change for it.
 
 ## 0.16.0
