@@ -140,8 +140,12 @@ enum Cmd {
 }
 
 /// A check error for the recipe's author.
-fn say(e: &CheckError) -> String {
+fn say(set: &dyn TransformSet, e: &CheckError) -> String {
     match e {
+        CheckError::UnknownTransform(t) => {
+            let why = set.why_unknown(t).map(|w| format!(": {w}"));
+            format!("there is no transform `{t}`{}", why.unwrap_or_default())
+        }
         CheckError::Many { node, port, why } => format!("`{node}.{port}`: {why}"),
         CheckError::BadParams { node, path, why } => {
             format!("node `{node}`, params at `{path}`: {why}")
@@ -351,7 +355,11 @@ fn shows_all(plan: &archaic_recipes_core::Plan, set: &dyn TransformSet) -> Resul
         }
         return Ok(());
     }
-    Err(errs.iter().map(say).collect::<Vec<_>>().join("\n"))
+    Err(errs
+        .iter()
+        .map(|e| say(set, e))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 fn load(
@@ -364,8 +372,12 @@ fn load(
     let r = r
         .resolve(&RunParams::from_pairs(r, params).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    let plan = check(&r, &archaic_recipes_run::catalogue(set))
-        .map_err(|errs| errs.iter().map(say).collect::<Vec<_>>().join("\n"))?;
+    let plan = check(&r, &archaic_recipes_run::catalogue(set)).map_err(|errs| {
+        errs.iter()
+            .map(|e| say(set, e))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
     let map = match services {
         Some(p) => ServiceMap::from_yaml(&read(p)?)?,
         None => ServiceMap::default(),
@@ -1686,6 +1698,26 @@ mod tests {
 
     #[test]
     fn a_check_error_about_many_or_params_reads_as_a_sentence() {
+        struct Knows;
+        impl TransformSet for Knows {
+            fn signatures(&self) -> BTreeMap<String, archaic_recipes_core::TransformSig> {
+                BTreeMap::new()
+            }
+            fn apply(
+                &self,
+                _: &str,
+                _: &archaic_recipes_run::transform::Ports,
+                _: &serde_json::Value,
+                _: &archaic_recipes_run::transform::Deps,
+                _: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+            ) -> Result<archaic_recipes_run::transform::Applied, String> {
+                unreachable!()
+            }
+            fn why_unknown(&self, _: &str) -> Option<String> {
+                Some("there is 1.0.0".into())
+            }
+        }
+        let say = |e: &CheckError| super::say(&Knows, e);
         let many = CheckError::Many {
             node: "a".into(),
             port: "tiles".into(),
@@ -1702,6 +1734,8 @@ mod tests {
             "node `a`, params at `/pad`: \"3\" is not of type \"integer\""
         );
         assert_eq!(say(&CheckError::Cycle), "Cycle");
+        let say = say(&CheckError::UnknownTransform("vote@2.0.0".into()));
+        assert_eq!(say, "there is no transform `vote@2.0.0`: there is 1.0.0");
     }
 
     /// Joins a page image and its document: the ALTO names the document's file and holds its text.

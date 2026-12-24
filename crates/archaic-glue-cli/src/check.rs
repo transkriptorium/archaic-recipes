@@ -1,6 +1,6 @@
 //! What a glue crate may be. The rules are a list of what is allowed: a key nobody thought of is refused.
 use crate::problem::Wrong;
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use std::collections::BTreeSet;
 use std::path::Path;
 use toml::{Table, Value};
@@ -258,6 +258,121 @@ fn attribute(tokens: TokenStream) -> Option<&'static str> {
     None
 }
 
+/// Without what only the function's own tests have, which run in no host: the item behind `#[cfg(test)]` or `#[test]`.
+fn without_tests(tokens: TokenStream) -> TokenStream {
+    let (mut out, mut hash, mut skip) = (vec![], false, false);
+    for t in tokens {
+        let of_a_test = |g: &Group| {
+            let what = g.stream().to_string().replace(' ', "");
+            hash && ["cfg(test)", "test"].contains(&what.as_str())
+        };
+        match &t {
+            TokenTree::Group(g) if of_a_test(g) => skip = true,
+            // its body, or the end of an item without one
+            TokenTree::Group(g) if skip && g.delimiter() == Delimiter::Brace => skip = false,
+            TokenTree::Punct(p) if skip && p.as_char() == ';' => skip = false,
+            _ if skip => {}
+            TokenTree::Group(g) => {
+                let inside = Group::new(g.delimiter(), without_tests(g.stream()));
+                out.push(inside.into());
+            }
+            _ => out.push(t.clone()),
+        }
+        hash = matches!(&t, TokenTree::Punct(p) if p.as_char() == '#');
+    }
+    out.into_iter().collect()
+}
+
+/// A macro that prints. What a function prints goes to the log of its host, and it sees nothing but pages. A second net too: `std::io::stdout` is not seen here.
+fn prints(tokens: TokenStream) -> Option<&'static str> {
+    const PRINT: [&str; 5] = ["println", "print", "eprintln", "eprint", "dbg"];
+    let mut named = None;
+    let mut all = tokens.into_iter().peekable();
+    while let Some(t) = all.next() {
+        named = match t {
+            // `print != 1` compares
+            TokenTree::Punct(p) if p.as_char() == '!' && named.is_some() => match all.peek() {
+                Some(TokenTree::Group(_)) => return named,
+                _ => None,
+            },
+            TokenTree::Ident(i) => PRINT.into_iter().find(|p| i == p),
+            TokenTree::Group(g) => match prints(g.stream()) {
+                None => None,
+                found => return found,
+            },
+            _ => None,
+        };
+    }
+    None
+}
+
+/// What of a call would still be there in the next one, or after its end, when the function is linked into a host: a `static` that can change, which could carry one
+/// client's page into another's, and a thread that nobody waits for. A second net too: another name for the type is not seen here.
+fn stays(tokens: TokenStream, ours: bool) -> Option<String> {
+    const CHANGE: [&str; 6] = ["Mutex", "RwLock", "Cell", "RefCell", "OnceCell", "OnceLock"];
+    // `ours`: `Cell` is that of a table
+    let changes = |t: &str| {
+        let cell = |w: &str| {
+            w == "Cell" && (ours || t.contains("archaic_ports::Cell")) && !t.contains("cell::Cell")
+        };
+        let mut words = t.split(|c: char| !c.is_alphanumeric());
+        words.any(|w| CHANGE.contains(&w) && !cell(w) || w.starts_with("Atomic"))
+    };
+    let all: Vec<_> = tokens.into_iter().collect();
+    for (n, t) in all.iter().enumerate() {
+        let before = |k: usize| {
+            n.checked_sub(k)
+                .map(|n| all[n].to_string())
+                .unwrap_or_default()
+        };
+        let of_thread = || before(1) == ":" && before(3) == "thread";
+        match t {
+            TokenTree::Group(g) => {
+                if let Some(found) = stays(g.stream(), ours) {
+                    return Some(found);
+                }
+                // `thread::{spawn}`
+                let words = g.stream().to_string();
+                let mut words = words.split([' ', ',']);
+                if let Some(w) = words
+                    .find(|w| ["spawn", "Builder"].contains(w))
+                    .filter(|_| of_thread())
+                {
+                    return Some(format!("thread::{w}"));
+                }
+            }
+            TokenTree::Ident(i) if (i == "spawn" || i == "Builder") && of_thread() => {
+                return Some(format!("thread::{i}"));
+            }
+            // and not the lifetime
+            TokenTree::Ident(i) if i == "static" && before(1) != "'" => {
+                let item = all[n + 1..].iter().map(ToString::to_string);
+                let ty: Vec<_> = item.take_while(|t| t != "=" && t != ";").collect();
+                if changes(&ty.concat()) {
+                    return Some(format!("static {}", ty[0]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether a file calls the cell of a table `Cell`, and not the one of the standard library that can change.
+fn has_our_cell(tokens: &TokenStream) -> bool {
+    let text = tokens.to_string().replace(' ', "");
+    let mut lists = text.split("archaic_ports::").skip(1);
+    lists.any(|l| match l.strip_prefix('{') {
+        Some(l) => l
+            .split('}')
+            .next()
+            .unwrap_or_default()
+            .split(',')
+            .any(|n| n == "Cell"),
+        None => l.starts_with("Cell") || l.starts_with('*'),
+    })
+}
+
 fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
     let named = |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
     let of = |p: &Path, e: std::io::Error| Wrong::unreadable(&named(p), e);
@@ -268,7 +383,29 @@ fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
         } else if path.extension().is_some_and(|x| x == "rs") {
             let text = std::fs::read_to_string(&path).map_err(|e| of(&path, e))?;
             // what is no Rust is for the compiler to say, with its place
-            if let Some(a) = text.parse().ok().and_then(attribute) {
+            let tokens: Option<TokenStream> = text.parse().ok();
+            let own = tokens.clone().map(without_tests);
+            if let Some(m) = own.clone().and_then(prints) {
+                let file = named(&path);
+                let e = format!(
+                    "{file}: a function may not print (`{m}!`): it would be in a log, and a page's words belong in none"
+                );
+                return Err(Wrong::new("print_not_allowed", &file, &[("macro", m)], e));
+            }
+            let ours = tokens.as_ref().is_some_and(has_our_cell);
+            if let Some(what) = own.and_then(|t| stays(t, ours)) {
+                let file = named(&path);
+                let e = format!(
+                    "{file}: nothing of a call may stay when it is over (`{what}`): the next one can be another client's page. For something fixed use a `LazyLock`"
+                );
+                return Err(Wrong::new(
+                    "state_not_allowed",
+                    &file,
+                    &[("what", &what)],
+                    e,
+                ));
+            }
+            if let Some(a) = tokens.and_then(attribute) {
                 let file = named(&path);
                 let e = format!("{file}: a function may not have the attribute `{a}`");
                 return Err(Wrong::new(

@@ -189,8 +189,11 @@ say its_label_says_its_memory $?
 refuses() {
   local image=$1 word=$2 said
   shift 2
-  said=$(timeout 30 docker run --rm "$@" "$image" "${args[@]}" 2>&1) && return 1
-  [[ $said == *"this container is not closed: "*"$word"* ]] || { echo "$image without '$word': $said" | cut -c1-400; return 1; }
+  said=$(timeout 120 docker run --rm "$@" "$image" "${args[@]}" 2>&1)
+  local code=$?
+  # one that has started does not end by itself; Docker alone can take half a minute on a busy machine
+  [ $code = 124 ] && said="it did not end: $said"
+  [[ $code != 0 && $said == *"this container is not closed: "*"$word"* ]] || { echo "$image without '$word', exit $code: $said" | cut -c1-400; return 1; }
 }
 rest=(--user 2000000125:2000000125 --memory 2304m --memory-swap 2304m --pids-limit 256)
 ro=(--read-only) caps=(--cap-drop ALL) nnp=(--security-opt no-new-privileges)

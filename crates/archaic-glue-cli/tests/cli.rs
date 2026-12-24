@@ -314,6 +314,95 @@ fn a_name_leaves_room_for_the_version_behind_it() {
     assert!(e.contains("it may have 46 characters"), "{e}");
 }
 
+/// It sees nothing but pages, and what it prints is in the log of its host.
+#[test]
+fn a_function_prints_nothing() {
+    let t = root();
+    let with = |more: &str| {
+        let from = "archaic_glue::params!();";
+        check(
+            &changed(t.path(), "src/lib.rs", from, &format!("{more}\n{from}")),
+            None,
+        )
+    };
+    for (what, name) in [
+        ("fn f() { println!(\"{}\", 1); }", "println!"),
+        ("fn f() { let _ = dbg!(1); }", "dbg!"),
+        ("fn f() { std::eprint ! (\"a\"); }", "eprint!"),
+        ("macro_rules! m { () => { print!(\"a\") } }", "print!"),
+    ] {
+        let e = with(what).unwrap_err();
+        assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
+    }
+    // no macros, and what runs in its tests only is in nobody's log
+    with("fn a(print: u8, s: (u8,)) -> bool { let dbg = 1; print != 1 && dbg != 2 && s.0 != 1 }")
+        .unwrap();
+    with("#[cfg(test)] mod more { use super::*; #[test] fn a() { println!(\"{:?}\", dbg!(1)); } }")
+        .unwrap();
+    with("#[cfg(test)] use std::fmt; #[test] fn b() { eprintln!(\"b\"); }").unwrap();
+    let e = with("#[cfg(test)] use std::fmt; fn b() { eprintln!(\"b\"); }").unwrap_err();
+    assert!(e.message.contains("`eprintln!`"), "{e}");
+    with("/// `println!`\nfn print(dbg: bool) -> bool { let s = \"println!()\"; !dbg && s.is_empty() }").unwrap();
+}
+
+/// Linked into a host, the next call finds it there, and that can be another client's page.
+#[test]
+fn nothing_of_a_call_stays() {
+    let t = root();
+    let with = |more: &str| {
+        let from = "archaic_glue::params!();";
+        check(
+            &changed(t.path(), "src/lib.rs", from, &format!("{more}\n{from}")),
+            None,
+        )
+    };
+    for (what, name) in [
+        (
+            "static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);",
+            "static N",
+        ),
+        (
+            "fn f() { static LAST: Mutex<String> = Mutex::new(String::new()); }",
+            "static LAST",
+        ),
+        (
+            "static A: LazyLock<RwLock<u8>> = LazyLock::new(|| RwLock::new(0));",
+            "static A",
+        ),
+        ("fn f() { std::thread::spawn(|| ()); }", "thread::spawn"),
+        (
+            "use std::thread::{self, spawn}; fn f() { spawn(|| ()); }",
+            "thread::spawn",
+        ),
+        ("fn f() { std::thread::Builder::new(); }", "thread::Builder"),
+        (
+            "use std::thread::{Builder, sleep}; fn f() { Builder::new(); }",
+            "thread::Builder",
+        ),
+        ("static HEAD: Mutex2<Cell<u8>> = x;", "static HEAD"),
+        (
+            "use archaic_ports::Cell; static HEAD: M<std::cell::Cell<u8>> = x;",
+            "static HEAD",
+        ),
+    ] {
+        let e = with(what).unwrap_err();
+        assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
+    }
+    let e = with("static LAST: std::sync::OnceLock<u8> = std::sync::OnceLock::new();").unwrap_err();
+    assert!(e.message.contains("use a `LazyLock`"), "{e}");
+    for fine in [
+        "use archaic_ports::Cell; static HEAD: LazyLock<Vec<Cell>> = LazyLock::new(Vec::new);",
+        "use archaic_ports::{Table, Cell}; static HEAD: LazyLock<Vec<Cell>> = LazyLock::new(Vec::new);",
+        "static HEAD: LazyLock<Vec<archaic_ports::Cell>> = LazyLock::new(Vec::new);",
+        "static WORDS: [&str; 2] = [\"a\", \"b\"];",
+        "static RE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(Vec::new);",
+        "fn f(a: &'static str) { let m = std::cell::RefCell::new(a); std::thread::scope(|s| { s.spawn(|| ()); }); }",
+        "#[cfg(test)] mod more { static N: Mutex<u8> = Mutex::new(0); }",
+    ] {
+        with(fine).unwrap();
+    }
+}
+
 /// These say to the compiler what it is to make, where from, and what the linker gets. A function has no use for them.
 #[test]
 fn no_attribute_may_choose_what_is_compiled_or_linked() {

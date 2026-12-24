@@ -177,10 +177,11 @@ fn page(wc: f64) -> Value {
     json!({"page": {"lines": [{"id": "l1", "source": null, "words": [{"locked": false, "readings": [{"slot": 0, "text": "a", "source": null, "wc": wc}]}]}]}})
 }
 
-/// `factor` stays the probability's; `seed` says what else it tries.
+/// `factor` stays the probability's; `seed` says what else it tries. It prints in a way that `glue check` does not see.
 const TRIES: &str = r#"
 use archaic_glue::GlueError;
 use archaic_ports::Lines;
+use std::io::Write;
 archaic_glue::params!();
 
 #[archaic_glue::function(name = "probe_fn", output = "page")]
@@ -194,11 +195,11 @@ pub fn probe_fn(mut page: Lines, params: &Params) -> Result<Lines, GlueError> {
         3 => io(std::net::TcpStream::connect("127.0.0.1:22").map(|_| "out".into()))?,
         4 => io(std::fs::write("/tmp/glue-out", "x").map(|()| "written".into()))?,
         5 => io(std::process::Command::new("/bin/true").stdin(std::process::Stdio::inherit()).status().map(|_| "started".into()))?,
-        6 => { for _ in 0..20_000 { println!("{}", "x".repeat(1024)); } "said".into() }
+        6 => { for _ in 0..20_000 { let _ = writeln!(std::io::stdout(), "{}", "x".repeat(1024)); } "said".into() }
         7 => std::env::vars().map(|(k, _)| k).collect::<Vec<_>>().join(","),
         8 => io(std::fs::read_to_string("/proc/self/environ"))?,
         9 => std::hint::black_box(vec![7u8; 8 << 30])[3].to_string(),
-        10 => { eprintln!("its last words"); std::process::abort() }
+        10 => { let _ = writeln!(std::io::stderr(), "its last words"); std::process::abort() }
         11 => { fn deep(n: u64) -> u64 { if n == 0 { 0 } else { std::hint::black_box(1 + deep(n - 1)) } } deep(u64::MAX).to_string() }
         _ => r.text.clone(),
     };

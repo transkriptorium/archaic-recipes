@@ -2,13 +2,13 @@
 //! behind walls, whose only ways to the rest of the world are what it is given on stdin and what it says. What it says is anybody's, and read so.
 use crate::walled::{Job, Stop, run};
 use crate::walls::{LIBRARIES, Walls};
+use archaic_glue::{GlueError, OUTPUT_MAX, gave_too_much, took_too_long};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
+use serde_json::value::RawValue;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-const OUTPUT: usize = 8 << 20;
 
 /// What a function says of itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,7 +35,7 @@ impl Signature {
 
     /// Calls that run at once in one service.
     pub fn at_once(&self) -> usize {
-        if self.takes_an_image() { 2 } else { 4 }
+        archaic_glue::at_once(self.takes_an_image())
     }
 
     /// What the container of the service needs, in MiB, so that no call can end it: all calls at their limit, the images on their way through, and `glue`.
@@ -72,9 +72,35 @@ impl std::fmt::Display for NoAnswer {
     }
 }
 
+impl NoAnswer {
+    /// What the function did to get here, in the words of a call that is linked; `None` when it was not the function.
+    pub fn own(&self, time: Duration) -> Option<GlueError> {
+        match self {
+            Self::Stopped(Stop::Timeout) => Some(took_too_long(time)),
+            Self::Stopped(Stop::TooMuchOutput) => Some(gave_too_much()),
+            Self::Stopped(Stop::Other(_)) => None,
+            // it crashed or took more memory than there is; nothing of what it said, which can quote the page
+            Self::Ended(..) => Some(GlueError::failed(self)),
+        }
+    }
+}
+
 impl Program<'_> {
     /// Its answer, and whether that is an output or an error. `stdin`: see `archaic_glue::pack`.
     pub async fn ask(&self, what: &str, stdin: Vec<u8>) -> Result<(bool, Json), NoAnswer> {
+        let (ok, text) = self.text(what, stdin).await?;
+        // nested deeper than 128 it is refused by the reader
+        let v = serde_json::from_str(text.get());
+        v.map(|v| (ok, v))
+            .map_err(|_| NoAnswer::Ended("an answer that can't be read".into(), String::new()))
+    }
+
+    /// The same as it is written: a page as a value takes many times its text.
+    pub async fn text(
+        &self,
+        what: &str,
+        stdin: Vec<u8>,
+    ) -> Result<(bool, Box<RawValue>), NoAnswer> {
         let read = LIBRARIES.iter().map(PathBuf::from);
         let job = Job {
             glue: self.glue,
@@ -91,14 +117,14 @@ impl Program<'_> {
             dir: Path::new("/"),
             stdin,
             time: self.time,
-            output: OUTPUT,
+            // an output, and what the function printed before it
+            output: OUTPUT_MAX + (1 << 20),
         };
         let mut said = String::new();
         let ended = run(job, |l| said = l).await;
         let (status, out) = ended.map_err(NoAnswer::Stopped)?;
         // the answer is its last line: before it stands what the function itself printed
         let last = out.trim_ascii_end().rsplit(|b| *b == b'\n').next();
-        // nested deeper than 128 it is refused by the reader
         let answer = serde_json::from_slice(last.unwrap_or_default()).ok();
         match (status.code(), answer) {
             (Some(code @ (0 | 1)), Some(v)) => Ok((code == 0, v)),

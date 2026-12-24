@@ -1,5 +1,6 @@
 //! One call, bytes in and bytes out: the same path in the host's process and in a service, so that moving a function changes no output.
 use crate::{GlueError, GlueFn, Params, json, params};
+use archaic_ports::Port;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -68,17 +69,78 @@ fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
         }));
     });
     INSIDE.set(true);
-    let r = catch_unwind(AssertUnwindSafe(f));
-    INSIDE.set(false);
-    r.map_err(|p| {
+    let r = catch_unwind(AssertUnwindSafe(f)).map_err(|p| {
         let text = p.downcast_ref::<&str>().map(|s| s.to_string());
         let text = text.or_else(|| p.downcast_ref::<String>().cloned());
+        // what it panicked with can be anything, and panic once more when it goes. Then what that panic brings is left where it is
+        if let Err(p) = catch_unwind(AssertUnwindSafe(move || drop(p))) {
+            std::mem::forget(p);
+        }
         text.unwrap_or_else(|| "without a text".into())
+    });
+    INSIDE.set(false);
+    r
+}
+
+/// Counts the levels while something is written to nowhere, and stops where there are too many: whatever writes goes no deeper then.
+struct Levels(usize);
+
+/// No reader takes more than 128, and the output's port is one.
+const LEVELS_MAX: usize = 120;
+
+impl Levels {
+    fn down(&mut self) -> std::io::Result<()> {
+        self.0 += 1;
+        match self.0 > LEVELS_MAX {
+            true => Err(std::io::ErrorKind::InvalidData.into()),
+            false => Ok(()),
+        }
+    }
+    fn up(&mut self) -> std::io::Result<()> {
+        self.0 -= 1;
+        Ok(())
+    }
+}
+
+impl serde_json::ser::Formatter for Levels {
+    fn begin_array<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.down()
+    }
+    fn end_array<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.up()
+    }
+    fn begin_object<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.down()
+    }
+    fn end_object<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.up()
+    }
+}
+
+/// Whether it can be written, or why not.
+fn can_be_written(out: &impl Serialize) -> Result<(), String> {
+    let mut to = serde_json::Serializer::with_formatter(std::io::sink(), Levels(0));
+    out.serialize(&mut to).map_err(|e| match e.is_io() {
+        true => "its output is nested too deep".into(),
+        false => format!("its output: {e}"),
     })
 }
 
+/// Level by level, and not one within the other.
+fn throw_away(out: impl Port) {
+    let mut all = vec![];
+    out.take_apart(&mut all);
+    while let Some(v) = all.pop() {
+        match v {
+            Value::Array(a) => all.extend(a),
+            Value::Object(m) => all.extend(m.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
 /// `read` takes the inputs, `run` is the function.
-pub fn call<I, P: Params, O: Serialize>(
+pub fn call<I, P: Params, O: Port>(
     (text, given): (&[u8], &[u8]),
     f: &GlueFn,
     read: impl FnOnce(&mut Values) -> Result<I, GlueError>,
@@ -89,6 +151,12 @@ pub fn call<I, P: Params, O: Serialize>(
     // the same answer in both tiers, instead of a broken page here and a broken connection there
     let out = quiet(|| run(ins, &given));
     let out = out.map_err(|e| GlueError::failed(format!("the function panicked: {e}")))??;
+    // Asked first: with some ten thousand levels it would end the whole program, by reading it as well as by throwing it away. Whatever stopped the writing, nobody has
+    // seen what is behind it.
+    if let Err(e) = can_be_written(&out) {
+        throw_away(out);
+        return Err(GlueError::failed(e));
+    }
     let out = serde_json::to_value(&out).map(json::sorted);
     let out = out.and_then(|v| {
         serde_json::to_vec(&Value::Object(
@@ -96,4 +164,85 @@ pub fn call<I, P: Params, O: Serialize>(
         ))
     });
     out.map_err(|e| GlueError::failed(format!("its output: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use archaic_ports::{Line, Lines, Reading, Word};
+
+    /// Whatever stops the writing, what is behind it is deep all the same, and must not be dropped level within level.
+    #[test]
+    fn an_output_with_two_faults_is_an_error_and_no_overflow() {
+        struct Nothing;
+        impl Params for Nothing {
+            const SCHEMA: &'static str = "{}";
+            const RULES: &'static [params::Rule] = &[];
+            fn read(_: &mut Values) -> Result<Self, GlueError> {
+                Ok(Nothing)
+            }
+        }
+        const F: GlueFn = GlueFn {
+            name: "f",
+            version: "1.0.0",
+            krate: "",
+            inputs: &[],
+            output: ("page", "pool"),
+            params_schema: "{}",
+            call_json: |_, _| unreachable!(),
+            openapi: || Value::Null,
+        };
+        let deep = || (0..300_000).fold(Value::Null, |v, _| Value::Array(vec![v]));
+        let of = move |field: &'static str, wc: f64| {
+            let run = move |(), _: &Nothing| {
+                let mut first = Reading::new(0, "a", wc);
+                if field == "wc" {
+                    first.rest.insert("wc".into(), 1.into());
+                }
+                let mut last = Reading::new(1, "b", 0.5);
+                last.rest.insert("new".into(), deep());
+                let word = Word::new(vec![first, last]);
+                Ok(Lines::new(vec![Line::new("l", vec![word])]))
+            };
+            call((b"{}", b""), &F, |_| Ok(()), run)
+                .unwrap_err()
+                .to_string()
+        };
+        let small = std::thread::Builder::new().stack_size(256 << 10);
+        let work = move || {
+            assert!(of("", 0.5).contains("too deep"));
+            for e in [of("", 7.0), of("wc", 0.5)] {
+                assert!(e.contains("its output: "), "{e}");
+            }
+        };
+        small.spawn(work).unwrap().join().unwrap();
+    }
+
+    /// On a small stack, where a hundredth of these levels would do.
+    #[test]
+    fn what_is_nested_without_end_goes_without_a_trace() {
+        let small = std::thread::Builder::new().stack_size(256 << 10);
+        let work = || {
+            let deep = |levels: usize| {
+                (0..levels).fold(Value::Null, |v, n| match n % 2 {
+                    0 => Value::Array(vec![v]),
+                    _ => Value::Object([("a".to_string(), v)].into_iter().collect()),
+                })
+            };
+            let too_deep = |v: &Value| can_be_written(v).is_err();
+            assert!(!too_deep(&deep(120)) && too_deep(&deep(121)));
+            let many = 300_000;
+            let v = vec![Some(deep(many)), None, Some(deep(many))];
+            assert!(can_be_written(&v).is_err());
+            throw_away(v);
+            // in a field that this version has no name for
+            let mut r = Reading::new(0, "a", 0.5);
+            r.rest.insert("new".into(), deep(many));
+            let mut page = Lines::new(vec![Line::new("l", vec![Word::new(vec![r])])]);
+            page.rest.insert("new".into(), deep(many));
+            assert!(can_be_written(&page).is_err());
+            throw_away(page);
+        };
+        small.spawn(work).unwrap().join().unwrap();
+    }
 }

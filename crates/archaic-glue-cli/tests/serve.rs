@@ -1,8 +1,9 @@
 //! The service of one function, and what the function can do in it. This test is its own program (`harness = false`): asked for `signature`, `openapi` or
 //! `call` it is the function's.
+use archaic_glue::IMAGES_MAX;
 use archaic_glue::{Function, GlueError};
 use archaic_glue_cli::program::{NoAnswer, Program};
-use archaic_glue_cli::serve::{IMAGES_MAX, Service};
+use archaic_glue_cli::serve::Service;
 use archaic_glue_cli::walled::Stop;
 use archaic_ports::{ImageRef, Inline};
 use base64::Engine;
@@ -13,6 +14,14 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 archaic_glue::params!();
+
+/// What it panics with panics once more when it goes.
+struct Again;
+impl Drop for Again {
+    fn drop(&mut self) {
+        panic!("again");
+    }
+}
 
 /// Does what `blob` says and tells how it went.
 #[archaic_glue::function(name = "probe")]
@@ -27,7 +36,22 @@ fn probe(blob: Inline, image: Option<ImageRef>, params: &Params) -> Result<Value
         return Ok(json!([sum, attempt("socket")]));
     }
     let what = String::from_utf8_lossy(blob.bytes()).into_owned();
+    if let Some(why) = what.strip_prefix("fail ") {
+        return Err(GlueError::failed(why));
+    }
+    if let Some(why) = what.strip_prefix("panic ") {
+        panic!("{why}");
+    }
+    if let Some(mib) = what.strip_prefix("give ") {
+        return Ok("x".repeat(mib.parse::<usize>().unwrap() << 20).into());
+    }
     Ok(match what.as_str() {
+        "panics twice" => std::panic::panic_any(Again),
+        "abyss" => (0..100_000).fold(json!(1), |v, _| Value::Array(vec![v])),
+        "late" => {
+            std::thread::sleep(Duration::from_secs(5));
+            json!("late")
+        }
         "count" => {
             static CALLS: AtomicU64 = AtomicU64::new(0);
             json!(CALLS.fetch_add(1, Ordering::SeqCst))
@@ -36,6 +60,15 @@ fn probe(blob: Inline, image: Option<ImageRef>, params: &Params) -> Result<Value
         "deep" => (0..200).fold(json!(1), |v, _| json!([v])),
         what => json!(attempt(what)),
     })
+}
+
+/// One without an image: four run at once, each with less memory. It takes `mib` of it, and gives back what it got.
+#[archaic_glue::function(name = "plain")]
+fn plain(mib: Value, text: Value, _: &Params) -> Result<Value, GlueError> {
+    let v = vec![7u8; (mib.as_u64().unwrap_or(0) as usize) << 20];
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(v.iter().step_by(4096).find(|b| **b != 7), None);
+    Ok(text)
 }
 
 /// Code that runs before `main`, as anybody can write it.
@@ -264,7 +297,7 @@ async fn errors_have_their_status_and_field(url: &str) {
         is(422, "input", "/blob")
     );
     assert_eq!(
-        ask(Some(HALF), " ".repeat(2 << 20)).await,
+        ask(Some(HALF), " ".repeat(9 << 20)).await,
         is(413, "too_large", "")
     );
     assert_eq!(
@@ -273,7 +306,7 @@ async fn errors_have_their_status_and_field(url: &str) {
     );
     // nested deeper than any reader takes
     let (status, e) = post(url, Some(HALF), blob("deep").to_string()).await;
-    assert_eq!((status, &e["error"]), (500, &json!("failed")));
+    assert_eq!((status, &e["error"]), (422, &json!("failed")));
 }
 
 async fn a_call_is_closed(url: &str) {
@@ -359,14 +392,15 @@ async fn an_answer_is_read_as_anybodys(url: &str) {
     );
     for n in 1..MORE.len() {
         let (status, e) = post(url, Some(HALF), blob(&format!("after {n}")).to_string()).await;
-        assert_eq!((status, &e["error"]), (500, &json!("failed")), "{n}: {e}");
+        assert_eq!((status, &e["error"]), (422, &json!("failed")), "{n}: {e}");
     }
     assert_eq!(try_it(url, "count").await["out"], 0);
 }
 
 /// The service alone, in the memory it says it needs: `calls_at_their_limit_fit_the_container` asks it from outside.
-async fn at_the_limit() {
-    println!("{}", serve_for(Duration::from_secs(60)).await);
+async fn at_the_limit(program: &Path) {
+    let s = Service::new(glue(), program, Duration::from_secs(60)).await;
+    println!("{}", listen(s.unwrap().router()).await);
     std::future::pending::<()>().await;
 }
 
@@ -387,7 +421,7 @@ async fn ask_at_the_limit(url: &str) {
     }
     // one that wants more than a call may use ends alone
     let (status, e) = hold(2100, &large).await;
-    assert_eq!((status, &e["error"]), (500, &json!("failed")));
+    assert_eq!((status, &e["error"]), (422, &json!("failed")));
     // two run and sixteen wait; any more is told so at once
     let all = futures::future::join_all((0..30).map(|_| hold(1, b"1"))).await;
     let of = |s: u16| all.iter().filter(|(status, _)| *status == s).count();
@@ -428,14 +462,35 @@ async fn send_form(url: &str, body: Vec<u8>) -> (u16, Value) {
 }
 
 async fn calls_at_their_limit_fit_the_container() {
-    let program = Program {
-        glue: glue(),
-        path: &me(),
-        time: Duration::from_secs(10),
-        memory_mib: 512,
-    };
-    let mib = program.signature().await.unwrap().container_mib();
-    assert_eq!(mib, 2 * (2048 + 3 * 64) + 256);
+    // this program is the other function under another name
+    let t = tempfile::tempdir().unwrap();
+    let other = t.path().join("plain");
+    std::fs::copy(me(), &other).unwrap();
+    for (path, wanted) in [(me(), 2 * (2048 + 3 * 64) + 256), (other, 4 * 512 + 256)] {
+        let program = Program {
+            glue: glue(),
+            path: &path,
+            time: Duration::from_secs(10),
+            memory_mib: 512,
+        };
+        let mib = program.signature().await.unwrap().container_mib();
+        assert_eq!(mib, wanted);
+        in_its_memory(&path, mib).await;
+    }
+}
+
+/// Four calls with all the JSON there may be, in and out, and all the memory a call may have, and four that wait.
+async fn ask_the_plain_one_at_the_limit(url: &str) {
+    let text = "x".repeat(archaic_glue::JSON_MAX - 100);
+    let body = json!({"mib": 440, "text": text}).to_string();
+    let all = (0..8).map(|_| post(url, Some(HALF), body.clone()));
+    for (status, v) in futures::future::join_all(all).await {
+        let same = v["out"] == text;
+        assert!(status == 200 && same, "{status} {:.300}", v.to_string());
+    }
+}
+
+async fn in_its_memory(program: &Path, mib: u64) {
     let scope = |max: u64| {
         let mut c = std::process::Command::new("systemd-run");
         c.args([
@@ -455,13 +510,25 @@ async fn calls_at_their_limit_fit_the_container() {
     let mut c = scope(mib);
     c.arg(me())
         .arg("at-the-limit")
+        .arg(program)
         .stdout(std::process::Stdio::piped());
     let mut child = c.spawn().unwrap();
     let mut url = String::new();
     let mut said = std::io::BufReader::new(child.stdout.take().unwrap());
     std::io::BufRead::read_line(&mut said, &mut url).unwrap();
-    ask_at_the_limit(url.trim()).await;
+    match program == me() {
+        true => ask_at_the_limit(url.trim()).await,
+        false => ask_the_plain_one_at_the_limit(url.trim()).await,
+    }
     assert_eq!(child.try_wait().unwrap(), None, "the service has ended");
+    // `systemd-run --scope` becomes the program
+    let own = std::fs::read_to_string(format!("/proc/{}/cgroup", child.id())).unwrap();
+    let own = own.lines().find_map(|l| l.strip_prefix("0::")).unwrap();
+    let of =
+        |f: &str| std::fs::read_to_string(format!("/sys/fs/cgroup{own}/{f}")).unwrap_or_default();
+    let peak = of("memory.peak").trim().parse::<u64>().unwrap_or(0) >> 20;
+    let events = of("memory.events").replace('\n', ", ");
+    println!("  {mib} MiB for the container, {peak} at most; {events}");
     child.kill().unwrap();
     child.wait().unwrap();
 }
@@ -525,18 +592,117 @@ async fn a_call_that_ends_badly_says_so_and_nothing_else() {
     let url = serve_for(Duration::from_secs(3)).await;
     let start = Instant::now();
     for (what, why) in [
-        ("endless", "timeout"),
-        ("flood", "too much output"),
+        ("endless", "longer than 3 s"),
+        ("flood", "more than 8 MiB"),
         ("abort", "signal: "),
     ] {
         let (status, e) = post(&url, Some(HALF), blob(what).to_string()).await;
-        assert_eq!((status, &e["error"]), (500, &json!("failed")));
+        assert_eq!((status, &e["error"]), (422, &json!("failed")));
         let e = e["message"].as_str().unwrap();
         assert!(e.contains(why) && !e.contains("words"), "{what}: {e}");
     }
     assert!(start.elapsed() < Duration::from_secs(20));
     // the service goes on
     assert_eq!(try_it(&url, "count").await["out"], 0);
+}
+
+/// The one that gets no turn hears it before whoever asked gives up, and may try again.
+async fn who_gets_no_turn_is_told_so() {
+    let url = serve_for(Duration::from_secs(25)).await;
+    // it takes images, so two run at once
+    let first = [(); 2].map(|()| post(&url, Some(HALF), blob("endless").to_string()));
+    let third = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let start = Instant::now();
+        let said = post(&url, Some(HALF), blob("count").to_string()).await;
+        (said, start.elapsed().as_secs())
+    };
+    let (_, ((status, e), waited)) = tokio::join!(futures::future::join_all(first), third);
+    assert_eq!((status, &e["error"]), (503, &json!("busy")), "{e}");
+    assert!((20..24).contains(&waited), "{waited}");
+}
+
+/// A function does the same linked into a host and as a service, and says the same, to the letter: here with everything that ends a call.
+async fn both_ways_say_the_same() {
+    let time = Duration::from_secs(2);
+    let url = serve_for(time).await;
+    let large = "A".repeat(8 << 20);
+    let image = vec![0u8; IMAGES_MAX + 1];
+    let link = archaic_glue::sent_with_the_call("image");
+    let says = |what: &str| blob(what).to_string();
+    let many = json!({"factor": 0.5, "more": "x".repeat(70_000)}).to_string();
+    let cases: Vec<(&str, String, &str, Option<&[u8]>)> = vec![
+        ("good", says("floats"), HALF, None),
+        (
+            "an error of its own",
+            says("fail not on \"this\" page: ñ"),
+            HALF,
+            None,
+        ),
+        ("a panic", says("panic no words"), HALF, None),
+        ("too long", says("late"), HALF, None),
+        ("too much out", says("give 9"), HALF, None),
+        ("much out", says("give 7"), HALF, None),
+        ("nested too deep", says("deep"), HALF, None),
+        (
+            "too much in",
+            json!({"blob": large}).to_string(),
+            HALF,
+            None,
+        ),
+        ("too large an image", says("count"), HALF, Some(&image)),
+        ("a wrong param", says("count"), r#"{"factor": 7}"#, None),
+        ("too many params", says("count"), &many, None),
+        ("a panic that panics", says("panics twice"), HALF, None),
+        ("nested without end", says("abyss"), HALF, None),
+        ("no JSON", "{".into(), HALF, None),
+        ("an input it has not", r#"{"other": 1}"#.into(), HALF, None),
+        ("no input", "{}".into(), HALF, None),
+        (
+            "an input of another type",
+            r#"{"blob": [1]}"#.into(),
+            HALF,
+            None,
+        ),
+    ];
+    for (what, inputs, params, image) in cases {
+        let there = match image {
+            None => post(&url, Some(params), inputs.clone()).await,
+            Some(i) => {
+                let v: Value = serde_json::from_str(&inputs).unwrap();
+                let parts = form(&[
+                    ("params", params.as_bytes()),
+                    ("blob", v["blob"].to_string().as_bytes()),
+                    ("image", i),
+                ]);
+                send_form(&url, parts).await
+            }
+        };
+        let mut all: Value = serde_json::from_str(&inputs).unwrap_or_default();
+        let mut images = archaic_ports::Fetched::new();
+        let inputs = match image {
+            None => inputs.into_bytes(),
+            Some(i) => {
+                all["image"] = json!({"uri": link});
+                images.insert(link.clone(), i.into());
+                all.to_string().into_bytes()
+            }
+        };
+        let call = (inputs, params.as_bytes().to_vec(), images);
+        let here = tokio::task::spawn_blocking(move || {
+            archaic_glue::call_within(ProbeFunction::ENTRY, call, (time, time))
+        });
+        let here = match here.await.unwrap() {
+            Ok(out) => (200, serde_json::from_slice(&out).unwrap()),
+            Err(e) => (e.status(), json!(e)),
+        };
+        let short = |(s, v): &(u16, Value)| format!("{s} {:.300}", v.to_string());
+        assert!(there == here, "{what}\n{}\n{}", short(&there), short(&here));
+        println!(
+            "  {what}: {}",
+            short(&here).chars().take(110).collect::<String>()
+        );
+    }
 }
 
 /// The kernel says of each process that ends by a signal whether its memory was dumped, also when a helper took the dump. Here that helper would run outside.
@@ -639,7 +805,11 @@ fn main() {
     if std::env::args().len() == 2
         && ["signature", "openapi", "call"].contains(&std::env::args().nth(1).unwrap().as_str())
     {
-        return archaic_glue::program::<ProbeFunction>();
+        // behind its walls it can't ask where it is
+        return match std::env::args().next().unwrap().ends_with("/plain") {
+            true => archaic_glue::program::<PlainFunction>(),
+            false => archaic_glue::program::<ProbeFunction>(),
+        };
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "no-landlock") {
@@ -647,7 +817,7 @@ fn main() {
     }
     let rt = tokio::runtime::Runtime::new().unwrap();
     if args.first().is_some_and(|a| a == "at-the-limit") {
-        return rt.block_on(at_the_limit());
+        return rt.block_on(at_the_limit(Path::new(&args[1])));
     }
     macro_rules! all {
         ($($t:ident($($a:expr)?))*) => { $( println!("test {} ...", stringify!($t)); $t($($a)?).await; )* };
@@ -663,9 +833,11 @@ fn main() {
             without_walls_nothing_starts()
             a_call_that_ends_badly_says_so_and_nothing_else()
             a_crash_leaves_nothing_behind()
+            both_ways_say_the_same()
+            who_gets_no_turn_is_told_so()
             an_image_comes_with_the_call(url)
             what_a_call_costs(url)
         }
     });
-    println!("test result: ok. 10 passed; 0 failed; 0 ignored");
+    println!("test result: ok. 12 passed; 0 failed; 0 ignored");
 }
