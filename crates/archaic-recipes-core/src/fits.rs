@@ -1,6 +1,7 @@
 //! What a program that draws a recipe has to ask: which source fits an input, which step gives a type, and which one turns one type into another. The answers
 //! are `check`'s own; nothing here knows a rule.
 use crate::check::{CheckError, check, type_of};
+use crate::params::{ParamError, RunParams};
 use crate::ports::{Catalogue, PortType, ServiceSig};
 use crate::recipe::{Each, Node, NodeKind, Recipe, Wire};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -14,11 +15,38 @@ pub struct StepType<'a> {
     pub sig: &'a ServiceSig,
 }
 
-/// A wire of the recipe, and what connecting an input to it would bring about: with no problems it fits.
+/// A wire of the recipe, and what connecting an input to it would bring about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
     pub wire: String,
     pub problems: Vec<CheckError>,
+    /// What comes up only with the default settings, when they switch a step off and it passes on what it reads.
+    pub by_default: Vec<ByDefault>,
+}
+
+impl Source {
+    pub fn fits(&self) -> bool {
+        self.problems.is_empty() && self.by_default.is_empty()
+    }
+}
+
+/// What is wrong with a recipe once its default settings are filled in.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ByDefault {
+    /// They can't be: a step that is off has nothing to pass on, for one.
+    Params(ParamError),
+    /// Of the recipe without the steps that are off.
+    Check(CheckError),
+}
+
+fn by_default(r: &Recipe, cat: &Catalogue) -> Vec<ByDefault> {
+    match r.resolve_all(&RunParams::default()) {
+        Err(all) => all.into_iter().map(ByDefault::Params).collect(),
+        Ok(r) => {
+            let all = check(&r, cat).err().unwrap_or_default();
+            all.into_iter().map(ByDefault::Check).collect()
+        }
+    }
 }
 
 /// A step that would make what an input needs out of what a wire carries.
@@ -29,6 +57,8 @@ pub struct Between<'a> {
     /// Its output for the input that asked.
     pub output: String,
     pub inputs: BTreeMap<String, Feed>,
+    /// The options it can't do without: somebody has to give them.
+    pub needs: Vec<String>,
 }
 
 /// What an input of a step between gets.
@@ -141,13 +171,53 @@ fn tried(r: &Recipe, cat: &Catalogue, node: &str, port: &str) -> Vec<Source> {
                 && best.as_ref().is_some_and(|b| !b.contains(e)))
     };
     let behind = behind(r, node);
-    let try_one = |wire: String, from: Option<&Node>| {
+    // only a step that can be off changes what its readers get, or this one when it is off itself
+    let can_be_off = |n: &Node| n.when.is_some();
+    let mut with = r.clone();
+    let at = r
+        .nodes
+        .iter()
+        .position(|n| n.id == node)
+        .expect("just found");
+    let mut before = None;
+    let mut switched = |wire: &str| {
+        with.nodes[at].inputs.remove(port);
+        let before = before.get_or_insert_with(|| by_default(&with, cat));
+        let from = wire.to_owned();
+        with.nodes[at].inputs.insert(port.into(), Wire { from });
+        let mut new = by_default(&with, cat);
+        new.retain(|e| !before.contains(e));
+        new
+    };
+    let mut known: HashMap<String, Vec<ByDefault>> = HashMap::new();
+    let mut try_one = |wire: String, from: Option<&Node>| {
         let mut problems = small(Some(&wire), from.map(alone));
         problems.retain(|e| !not_the_wires(e));
         if from.is_some_and(|n| behind.contains(n.id.as_str())) {
             problems.push(CheckError::Cycle);
         }
-        Source { wire, problems }
+        let asks = problems.is_empty() && (can_be_off(&me) || from.is_some_and(can_be_off));
+        // when this step is off, its readers get the wire: for them two steps that are on, of one kind, are the same
+        let kind = from.filter(|n| !can_be_off(n)).map(|n| {
+            let port = wire.split_once('.').map_or("", |(_, port)| port);
+            format!(
+                "{:?} {:?} {} {port} {:?}",
+                n.kind,
+                n.each,
+                n.window,
+                n.outputs.get(port)
+            )
+        });
+        let by_default = match kind {
+            _ if !asks => vec![],
+            None => switched(&wire),
+            Some(kind) => known.entry(kind).or_insert_with(|| switched(&wire)).clone(),
+        };
+        Source {
+            wire,
+            problems,
+            by_default,
+        }
     };
     let inputs = r.inputs.iter().map(|d| (format!("input.{}", d.name), None));
     let others = r.nodes.iter().filter(|n| n.id != node);
@@ -235,6 +305,9 @@ pub fn between_while<'a>(
     let light = for_wires(cat);
     let wrong = |r: &Recipe| check(r, &light).err().unwrap_or_default();
     let before = wrong(r);
+    let off = r.nodes.iter().any(|n| n.when.is_some());
+    let default = |r: &Recipe| if off { by_default(r, &light) } else { vec![] };
+    let before_default = default(r);
     let mut out = vec![];
     for step in turns(cat, from, to) {
         if !go_on() {
@@ -269,8 +342,7 @@ pub fn between_while<'a>(
         let mut inputs = BTreeMap::new();
         for p in step.sig.inputs.keys() {
             let all = tried(&with, &light, &id, p).into_iter();
-            let fit: Vec<String> =
-                (all.filter(|s| s.problems.is_empty()).map(|s| s.wire)).collect();
+            let fit: Vec<String> = (all.filter(Source::fits).map(|s| s.wire)).collect();
             let optional = optional.contains(p);
             let wire = match &fit[..] {
                 _ if *p == takes => Some(wire.to_owned()),
@@ -294,12 +366,22 @@ pub fn between_while<'a>(
         }
         let open =
             |e: &CheckError| matches!(e, CheckError::UnwiredInput { node: n, .. } if *n == id);
-        if wrong(&with).iter().all(|e| before.contains(e) || open(e)) {
+        let open_too = |e: &ByDefault| matches!(e, ByDefault::Check(e) if open(e));
+        if wrong(&with).iter().all(|e| before.contains(e) || open(e))
+            && default(&with)
+                .iter()
+                .all(|e| before_default.contains(e) || open_too(e))
+        {
+            let options = cat.options.get(step.name).filter(|_| !step.service);
+            let needs = options.and_then(|o| o.get("required")?.as_array());
+            let needs = needs.into_iter().flatten().filter_map(|n| n.as_str());
+            let needs = needs.map(str::to_owned).collect();
             out.push(Between {
                 service: step.service,
                 name: step.name,
                 output,
                 inputs,
+                needs,
             });
         }
     }

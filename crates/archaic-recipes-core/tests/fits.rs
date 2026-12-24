@@ -1,6 +1,10 @@
 //! What fits where, as `check` says it.
-use archaic_recipes_core::fits::{Feed, StepType, between, between_while, gives, sources, turns};
-use archaic_recipes_core::{Catalogue, CheckError, PortType, Recipe, ServiceSig, check};
+use archaic_recipes_core::fits::{
+    ByDefault, Feed, StepType, between, between_while, gives, sources, turns,
+};
+use archaic_recipes_core::{
+    Catalogue, CheckError, ParamError, PortType, Recipe, RunParams, ServiceSig, check,
+};
 use std::collections::BTreeMap;
 
 fn sig(i: &[(&str, PortType)], o: &[(&str, PortType)]) -> ServiceSig {
@@ -77,16 +81,14 @@ const STEPS: &str = "
 ";
 
 fn recipe(steps: &str) -> Recipe {
-    let head = "name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\noutputs: [{name: alto, type: alto, wire: join.alto}]\nnodes:";
+    let head = "name: t\nversion: 1\nmeter: page\nparams: [{name: no, type: bool, default: false}, {name: yes, type: bool, default: true}]\ninputs: [{name: image, type: image}]\noutputs: [{name: alto, type: alto, wire: join.alto}]\nnodes:";
     Recipe::from_yaml(&format!("{head}{steps}")).unwrap()
 }
 
 /// The wires that fit this input.
 fn fit(r: &Recipe, node: &str, port: &str) -> Vec<String> {
     let all = sources(r, &cat(), node, port).into_iter();
-    all.filter(|s| s.problems.is_empty())
-        .map(|s| s.wire)
-        .collect()
+    all.filter(|s| s.fits()).map(|s| s.wire).collect()
 }
 
 #[test]
@@ -322,8 +324,15 @@ fn some_recipe(next: &mut impl FnMut(usize) -> usize) -> Recipe {
             ("read" | "all", 2) => ", window: 1",
             _ => "",
         };
+        let when = [
+            "",
+            "",
+            "",
+            ", when: '${params.no}'",
+            ", when: '${params.yes}'",
+        ][next(5)];
         text += &format!(
-            "  - {{id: s{i}, {kind}{more}, inputs: {{{}}}, outputs: {{{}}}}}\n",
+            "  - {{id: s{i}, {kind}{more}{when}, inputs: {{{}}}, outputs: {{{}}}}}\n",
             inputs.join(", "),
             outputs.join(", ")
         );
@@ -331,14 +340,18 @@ fn some_recipe(next: &mut impl FnMut(usize) -> usize) -> Recipe {
     recipe(&text)
 }
 
-/// The errors of `check`, as text, each as often as it comes.
+/// Everything that is wrong with a recipe, as text: what `check` says of it as it is written, and once more with its default settings, which switch steps off.
 fn errors(r: &Recipe) -> Vec<String> {
-    let mut all: Vec<String> = check(r, &cat())
-        .err()
-        .unwrap_or_default()
-        .iter()
-        .map(|e| format!("{e:?}"))
-        .collect();
+    let said = |r: &Recipe| check(r, &cat()).err().unwrap_or_default();
+    let mut all: Vec<String> = said(r).iter().map(|e| format!("{e:?}")).collect();
+    match r.resolve_all(&RunParams::default()) {
+        Ok(r) => all.extend(said(&r).iter().map(|e| format!("default: {e:?}"))),
+        Err(e) => all.extend(e.iter().map(|e| format!("default: {e:?}"))),
+    }
+    // one type with two names
+    for e in &mut all {
+        *e = e.replace("Doc", "Alto");
+    }
     all.sort();
     all
 }
@@ -371,7 +384,7 @@ fn what_is_offered_is_what_check_accepts() {
                     with.nodes[at].inputs.get_mut(&port).unwrap().from = s.wire.clone();
                     let new = errors(&with).iter().any(|e| !before.contains(e));
                     // nothing new, so it may fit; if it doesn't, the reason is a rule that was broken before as well
-                    if s.problems.is_empty() {
+                    if s.fits() {
                         assert!(!new, "{id}.{port} from {}: {:?}", s.wire, errors(&with));
                         fits += 1;
                     } else {
@@ -379,10 +392,8 @@ fn what_is_offered_is_what_check_accepts() {
                             matches!(e, CheckError::Cycle | CheckError::PerUnit { .. })
                         };
                         assert!(
-                            new || s.problems.iter().all(hidden),
-                            "{id}.{port} from {}: {:?}",
-                            s.wire,
-                            s.problems
+                            new || s.problems.iter().all(hidden) && s.by_default.is_empty(),
+                            "{id}.{port} from {s:?}"
                         );
                         not += 1;
                     }
@@ -433,13 +444,17 @@ fn what_is_offered_is_what_check_accepts() {
                         .into_iter()
                         .filter(|e| !before.contains(e))
                         .collect();
-                    let open = |e: &&String| e.starts_with("UnwiredInput { node: \"new\"");
+                    let open = |e: &&String| {
+                        let e = e.trim_start_matches("default: ");
+                        e.starts_with("UnwiredInput { node: \"new\"")
+                    };
                     assert_eq!(
                         new.iter().filter(open).count(),
                         new.len(),
                         "{b:?} between {wire} and {id}.{port}: {new:?}"
                     );
-                    assert_eq!(new.len(), left, "{b:?}: {new:?}");
+                    let as_written = new.iter().filter(|e| !e.starts_with("default")).count();
+                    assert_eq!(as_written, left, "{b:?}: {new:?}");
                     offers += 1;
                 }
             }
@@ -450,6 +465,80 @@ fn what_is_offered_is_what_check_accepts() {
         fits > n && not > n && offers > n / 10,
         "{fits} {not} {offers}"
     );
+}
+
+/// A step that is off passes on what it reads under the same name; one that reads nothing of that name has nothing to pass on.
+#[test]
+fn a_step_that_is_off_by_default_gives_what_it_passes_on() {
+    let off = "  - {id: half, name: tiles, when: '${params.no}', inputs: {image: input.image}, outputs: {tiles: image}}
+  - {id: lost, name: fix, when: '${params.no}', inputs: {alto: nobody.x}, outputs: {alto: doc}}
+  - {id: good, name: fix, when: '${params.no}', inputs: {alto: merge.alto}, outputs: {alto: doc}}\n";
+    let mut cat = cat();
+    cat.many.clear();
+    let r = recipe(&format!("{STEPS}{off}"));
+    let by_default = |step: &str, port: &str, wire: &str| {
+        let all = sources(&r, &cat, step, port);
+        let s = all.into_iter().find(|s| s.wire == wire).unwrap();
+        assert_eq!(
+            (&s.problems[..], s.fits()),
+            (&[][..], s.by_default.is_empty())
+        );
+        s.by_default
+    };
+    let none = ParamError::NoBypass {
+        node: "half".into(),
+        port: "tiles".into(),
+    };
+    assert_eq!(
+        by_default("layout", "image", "half.tiles"),
+        [ByDefault::Params(none)]
+    );
+    let dangling = CheckError::DanglingWire {
+        node: "split".into(),
+        wire: "nobody.x".into(),
+    };
+    assert_eq!(
+        by_default("split", "alto", "lost.alto"),
+        [ByDefault::Check(dangling)]
+    );
+    assert_eq!(by_default("split", "alto", "good.alto"), []);
+    // a step that is off itself: who reads from it gets the wire
+    let r = recipe(&STEPS.replace(
+        "{id: fix, name: fix,",
+        "{id: fix, name: fix, when: '${params.no}',",
+    ));
+    let all = sources(&r, &cat, "fix", "alto");
+    let merge = all.iter().find(|s| s.wire == "merge.alto").unwrap();
+    assert!(merge.fits());
+}
+
+/// What a step can't do without is told before it is put in.
+#[test]
+fn a_step_between_names_the_options_it_needs() {
+    let mut cat = cat();
+    let options = serde_json::json!({"type": "object", "properties": {"name": {"type": "string"}, "k": {"type": "integer"}}, "required": ["name"]});
+    cat.options.insert("fix".into(), options);
+    let all = between(&recipe(STEPS), &cat, "merge.alto", "split", "alto");
+    let needs = |name: &str| &all.iter().find(|b| b.name == name).unwrap().needs;
+    assert_eq!(
+        (&needs("fix")[..], &needs("ask")[..]),
+        (&["name".to_owned()][..], &[][..])
+    );
+}
+
+/// What a wire calls `input` is the recipe's own, and errors about its outputs name `output`.
+#[test]
+fn no_step_is_called_input_or_output() {
+    for id in ["input", "output"] {
+        let r = recipe(&format!(
+            "{STEPS}  - {{id: {id}, name: fix, inputs: {{alto: merge.alto}}, outputs: {{alto: doc}}}}\n"
+        ));
+        let all = check(&r, &cat()).unwrap_err();
+        assert!(
+            matches!(&all[..], [CheckError::BadText { at, .. }] if *at == format!("node `{id}`, id")),
+            "{all:?}"
+        );
+    }
 }
 
 /// Whoever asks can say when it has been long enough, and hears that there may be more.
@@ -521,6 +610,22 @@ fn how_long_a_dozen_candidates_take() {
     };
     let many: String = (0..490).map(step).collect();
     let r = recipe(&format!("{STEPS}{many}"));
+    // the last step off: each of the wires is looked at with the default settings
+    let off = many.replace(
+        "{id: s489, name: page0,",
+        "{id: s489, name: page0, when: '${params.no}',",
+    );
+    let last = recipe(&format!("{STEPS}{off}"));
+    let start = std::time::Instant::now();
+    let n = sources(&last, &cat, "s489", "alto")
+        .iter()
+        .filter(|s| s.fits())
+        .count();
+    println!(
+        "{} steps: {n} fit the last, which is off, in {:?}",
+        last.nodes.len(),
+        start.elapsed()
+    );
     for wire in ["merge.alto", "s400.alto"] {
         let start = std::time::Instant::now();
         let n = between(&r, &cat, wire, "s0", "alto").len();
