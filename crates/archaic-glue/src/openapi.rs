@@ -40,8 +40,8 @@ pub fn openapi(f: &GlueFn, inputs: &[(&str, Shape, bool)], output: Shape) -> Val
     let answers = json!({
         "200": {"description": "The output, by the name of its port", "content": output},
         "413": error(&mut g, "The body is too large; nothing was run"),
-        "422": error(&mut g, "A param or an input is not as declared; nothing was run"),
-        "500": error(&mut g, "The function failed"),
+        "422": error(&mut g, "A param or an input is not as declared, and nothing was run (`params`, `input`), or the function could not do its work (`failed`). A second try would give the same"),
+        "503": {"description": "`busy`: too many calls are here, or this one got no turn; try again"},
     });
     let params: Value = serde_json::from_str(f.params_schema).unwrap_or_default();
     let get = |id: &str, what: &str| {

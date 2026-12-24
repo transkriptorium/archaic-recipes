@@ -335,7 +335,7 @@ fn a_function_that_fails_or_panics_gives_an_error() {
     let e = call("echo_all", ins(), r#"{"factor": 0}"#).unwrap_err();
     assert_eq!(
         (e.status(), e.to_string().as_str()),
-        (500, "failed: nothing to do")
+        (422, "failed: nothing to do")
     );
     let e = call("echo_all", ins(), r#"{"factor": 1}"#).unwrap_err();
     assert_eq!(

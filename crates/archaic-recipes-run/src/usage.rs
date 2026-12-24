@@ -17,6 +17,9 @@ pub enum Outcome {
     Failed(String),
 }
 
+/// One call of a service step, a transform's work on one page (of one that works through units, from the first to the last), or one call that a transform makes of a
+/// service. The last comes beside the transform's own event, whose `ms` has its time already. So whoever adds up `ms` leaves out the events that name a
+/// `service`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UsageEvent {
     pub run_id: String,

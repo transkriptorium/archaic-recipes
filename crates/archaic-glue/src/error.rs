@@ -18,6 +18,7 @@ pub enum GlueError {
     TooLarge {
         limit_bytes: usize,
     },
+    /// The function could not do its work, or took more than a call may have.
     Failed {
         message: String,
     },
@@ -34,9 +35,9 @@ impl GlueError {
     /// The HTTP status of a service's answer.
     pub fn status(&self) -> u16 {
         match self {
-            Self::Params { .. } | Self::Input { .. } => 422,
+            // all of them would be the same with a second try, which an answer from 500 on asks for
+            Self::Params { .. } | Self::Input { .. } | Self::Failed { .. } => 422,
             Self::TooLarge { .. } => 413,
-            Self::Failed { .. } => 500,
         }
     }
 }

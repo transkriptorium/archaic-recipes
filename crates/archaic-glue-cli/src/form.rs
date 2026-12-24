@@ -1,8 +1,7 @@
 //! The body of a call that brings images: `multipart/form-data` as the engine writes it (`Request::Multipart`). The params first, then a part for each input, an
 //! image as its file and anything else as JSON. The function never fetches an image, so it has no use for a network.
 use crate::program::Signature;
-use crate::serve::BODY_MAX;
-use archaic_glue::{GlueError, sent_with_the_call};
+use archaic_glue::{GlueError, IMAGES_MAX, JSON_MAX, sent_with_the_call};
 use memchr::memmem;
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
@@ -100,19 +99,23 @@ pub fn call(body: &[u8], boundary: &str, s: &Signature) -> Result<Call, GlueErro
     };
     let mut inputs: BTreeMap<&str, Box<RawValue>> = BTreeMap::new();
     // JSON has the limit it has in a call without images
-    let mut json_bytes = params.len();
+    let (mut json_bytes, mut image_bytes) = (params.len(), 0);
     let mut images = vec![];
     for (name, data) in given {
         let kind = s.inputs.get(*name);
         let kind = kind.ok_or_else(|| bad(name, "there is no such input"))?;
         let json = if kind == "image" {
+            image_bytes += data.len();
+            if image_bytes > IMAGES_MAX {
+                break;
+            }
             let link = sent_with_the_call(name);
             let json = serde_json::json!({"uri": link}).to_string();
             images.push((link, data.to_vec()));
             RawValue::from_string(json)
         } else {
             json_bytes += data.len();
-            if json_bytes > BODY_MAX {
+            if json_bytes > JSON_MAX {
                 break;
             }
             serde_json::from_slice(data)
@@ -122,10 +125,10 @@ pub fn call(body: &[u8], boundary: &str, s: &Signature) -> Result<Call, GlueErro
             return Err(bad(name, "it comes twice"));
         }
     }
-    if json_bytes > BODY_MAX {
-        return Err(GlueError::TooLarge {
-            limit_bytes: BODY_MAX,
-        });
+    for (bytes, limit_bytes) in [(json_bytes, JSON_MAX), (image_bytes, IMAGES_MAX)] {
+        if bytes > limit_bytes {
+            return Err(GlueError::TooLarge { limit_bytes });
+        }
     }
     let inputs = serde_json::to_vec(&inputs).map_err(GlueError::failed)?;
     Ok(Call {
@@ -317,10 +320,10 @@ mod tests {
         let p: (&str, &[u8]) = ("params", b"{}");
         let e = read(&[p, (&"é".repeat(1 << 19), b"1")]).unwrap_err();
         assert!(e.len() < 300 && e.contains("no such input"), "{}", e.len());
-        let page = vec![b' '; BODY_MAX];
+        let page = vec![b' '; JSON_MAX];
         let e = read(&[p, ("page", &page)]).unwrap_err();
         assert!(
-            e.contains("larger than") || e.contains("MiB") || e.contains(&BODY_MAX.to_string()),
+            e.contains("larger than") || e.contains("MiB") || e.contains(&JSON_MAX.to_string()),
             "{e}"
         );
         assert!(read(&[p, ("image", &page)]).is_ok());

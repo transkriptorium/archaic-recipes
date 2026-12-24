@@ -97,6 +97,11 @@ pub trait TransformSet: Send + Sync {
     fn optional(&self, _name: &str) -> BTreeSet<String> {
         BTreeSet::new()
     }
+    /// What to say of a transform that this set does not have, when it knows more than that: other versions there are, or why one can't be used. A set that wraps another
+    /// passes this on.
+    fn why_unknown(&self, _name: &str) -> Option<String> {
+        None
+    }
     /// The JSON Schema of the transform's params; the recipe check holds a node's `params` against it (without a model transform's `priority`).
     /// A transform with one, or with a many port, gets `{}` when its node has no params.
     fn options(&self, _name: &str) -> Option<serde_json::Value> {

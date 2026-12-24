@@ -6,6 +6,20 @@
 
 - `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
 - Fixed: a service could not be called with a param that has a letter outside ASCII, such as `ñ`. In the header `X-Params` it is now written as `\u00f1`; no service has to change for it.
+- `TransformSet::why_unknown`: a set can say more of a transform it does not have, such as which versions there are. The command line shows it; until now it printed only the engine's own word for the error.
+- `UsageEvent` says in its documentation how to add up `ms`: a call that a transform makes of a service is in the transform's own time already.
+
+### archaic-glue
+
+- `call_here` calls a function that is linked into a host and holds it to what it may have as a service: 60 s, 8 MiB of JSON in, 64 MiB of images, 8 MiB out (`TIME_MAX`, `JSON_MAX`, `IMAGES_MAX`, `OUTPUT_MAX`). The errors are the same to the letter. Two things can't be: its memory is not held, and a call that never ends ends the page but keeps its thread and a processor. After two such calls the function is not called there any more; `never_ended` says which these are.
+- An output that is nested more than 120 levels deep is an error of the function in both tiers.
+
+### archaic-glue-cli
+
+- **`glue serve` answers what the function itself did with 422 and no longer with 500** (`failed`: its own error, a panic, a crash, more time or output than it may have). The engine tried such a call again, and it gave the same. 500 (`service`) is left for what is the service's fault.
+- A call may bring 8 MiB of JSON, 1 MiB until now. The memory of the container stays as it is.
+- A call that gets no turn within 20 s is answered with 503, `busy`. Until now it could wait longer than anybody waits for an answer.
+- `serve::BODY_MAX`, `IMAGES_MAX` and `CALL_TIME` are gone; `archaic-glue` has them.
 
 ## 0.16.0
 

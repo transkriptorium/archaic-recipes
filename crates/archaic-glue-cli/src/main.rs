@@ -1,3 +1,4 @@
+use archaic_glue::TIME_MAX;
 use archaic_glue_cli::builder::Builder;
 use archaic_glue_cli::check::check;
 use archaic_glue_cli::compile::{Compiler, Said, vendor};
@@ -5,7 +6,7 @@ use archaic_glue_cli::image::{BASE, Registry, catalogue};
 use archaic_glue_cli::publisher::{Publisher, router};
 use archaic_glue_cli::receipt::{Facts, Key, now};
 use archaic_glue_cli::rustc::{self, CALLED};
-use archaic_glue_cli::serve::{CALL_TIME, Service};
+use archaic_glue_cli::serve::Service;
 use archaic_glue_cli::{closed, listen, scaffold, walled};
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
@@ -200,7 +201,7 @@ async fn run(c: Command) -> Result<(), String> {
                 closed::check()?;
                 closed::no_way_out()?;
             }
-            let s = Service::new(&me()?, &program, CALL_TIME).await?;
+            let s = Service::new(&me()?, &program, TIME_MAX).await?;
             listen(s.router(), port).await
         }
         Command::Builder {

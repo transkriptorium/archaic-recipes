@@ -91,6 +91,13 @@ let f = functions.find("reading_vote", "0.1.0");
 
 `Registry::new` is an error when one function is there twice. `call_json` takes the inputs as one JSON object and the params as JSON, and gives one JSON object with the output, the same bytes as the service. The host hands an image over with `archaic_ports::with_images`, by the link `archaic_glue::sent_with_the_call(port)`.
 
+A host calls a function through `archaic_glue::call_here` and not by `call_json` alone. It holds the function to what it may have as a service, 60 s, 8 MiB of JSON in, 64 MiB of images and 8 MiB out, and gives the same errors to the letter. So a recipe does the same wherever its functions run. Two things are different:
+
+- **Memory is not held.** A function that is linked may use what the host has. One that needs more than 512 MiB (2 GiB with images) works linked and fails as a service.
+- **A thread can't be ended.** A call that takes too long ends the page, but its thread goes on and keeps a processor busy. After two such calls the function is not called there any more, until they end or the program starts anew. `archaic_glue::never_ended` says which functions have such calls and how many.
+
+`cargo test` runs the `#[test]`s of a function without walls, so also in the CI of a repository that takes functions from a website. Give that CI no secrets and only the right to read, and let a person approve what is merged.
+
 ## As a service
 
 ```
@@ -107,9 +114,9 @@ The service listens on the port of its first argument, 8000 without one.
 | `GET /health` | the function, its version and its fingerprint |
 | `GET /openapi.json` | OpenAPI 3.1 |
 
-An error is JSON too: `{"error": "params", "field": "/weight", "message": "..."}` with 422, the same with `input`, `too_large` with 413, `failed` with 500.
+An error is JSON too: `{"error": "params", "field": "/weight", "message": "..."}` with 422, the same with `input`, `failed` with 422 when the function could not do its work, crashed or took more than a call may have, and `too_large` with 413. A second try would give the same, so the engine makes none. From 500 on it does: `busy` with 503, and `service` with 500, when the service itself could not do it.
 
-`glue serve <program>` answers. It has nothing of the function in it: for every call it starts the function's own program, which can open no file and no connection, start no other program and see no other call, and gets its input and gives its output through pipes. A call that takes more than 60 s is ended. It may use 512 MiB, or 2 GiB when the function takes an image; four or two run at once, eight times as many wait, and one more is answered with 503 and `busy`. It fetches nothing. A function that takes an image is called with `multipart/form-data`: a part `params` first, then a part for each input, the image as its file and anything else as JSON. A part the function has no input for, or one that comes twice, is a 422 that names it. All images of a call together may have 64 MiB, and the JSON of a call 1 MiB, with images or without. In the engine that is a contract with `request: multipart`. It needs Linux 6.2 or newer and a user that is not root, and does not start without them.
+`glue serve <program>` answers. It has nothing of the function in it: for every call it starts the function's own program, which can open no file and no connection, start no other program and see no other call, and gets its input and gives its output through pipes. A call that takes more than 60 s is ended. It may give 8 MiB. It may use 512 MiB, or 2 GiB when the function takes an image; four or two run at once and eight times as many wait. One more, or one that gets no turn within 20 s, is answered with 503 and `busy`. So a host waits 120 s for an answer and gives up none that would have come. It fetches nothing. A function that takes an image is called with `multipart/form-data`: a part `params` first, then a part for each input, the image as its file and anything else as JSON. A part the function has no input for, or one that comes twice, is a 422 that names it. All images of a call together may have 64 MiB, and the JSON of a call 8 MiB, with images or without. In the engine that is a contract with `request: multipart`. It needs Linux 6.2 or newer and a user that is not root, and does not start without them.
 
 ## Functions from a website
 

@@ -77,6 +77,15 @@ fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 
+/// Whether there are more than `n` levels.
+fn deeper(v: &Value, n: usize) -> bool {
+    match v {
+        Value::Array(a) => n == 0 || a.iter().any(|v| deeper(v, n - 1)),
+        Value::Object(m) => n == 0 || m.values().any(|v| deeper(v, n - 1)),
+        _ => false,
+    }
+}
+
 /// `read` takes the inputs, `run` is the function.
 pub fn call<I, P: Params, O: Serialize>(
     (text, given): (&[u8], &[u8]),
@@ -90,6 +99,10 @@ pub fn call<I, P: Params, O: Serialize>(
     let out = quiet(|| run(ins, &given));
     let out = out.map_err(|e| GlueError::failed(format!("the function panicked: {e}")))??;
     let out = serde_json::to_value(&out).map(json::sorted);
+    // no reader takes more, and a service's answer is read
+    if out.as_ref().is_ok_and(|v| deeper(v, 120)) {
+        return Err(GlueError::failed("its output is nested too deep"));
+    }
     let out = out.and_then(|v| {
         serde_json::to_vec(&Value::Object(
             [(f.output.0.to_string(), v)].into_iter().collect(),
