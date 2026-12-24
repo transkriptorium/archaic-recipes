@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a service could not be called with a param that has a letter outside ASCII, such as `ñ`. In the header `X-Params` it is now written as `\u00f1`; no service has to change for it.
+
 ## 0.16.0
 
 **Update archaic-deploy to 0.6.0 first**, then use the images of this version: an older one starts none of them.
