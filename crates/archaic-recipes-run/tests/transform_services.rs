@@ -280,10 +280,10 @@ async fn a_service_the_node_does_not_use_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transform_sends_its_node_params_as_x_params() {
     let m = Arc::new(Mock::default());
-    let nodes = NODES.replace("retries: 1,", "retries: 1, params: {k: 1, s: x},");
+    let nodes = NODES.replace("retries: 1,", "retries: 1, params: {k: 1, s: año},");
     let (s, _) = run(m.clone(), &nodes).await;
     assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
-    assert_eq!(*m.params.lock().unwrap(), [r#"{"k":1,"s":"x"}"#; 2]);
+    assert_eq!(*m.params.lock().unwrap(), [r#"{"k":1,"s":"a\u00f1o"}"#; 2]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -199,6 +199,21 @@ pub(crate) fn multipart_body(params: &Json, ins: &BTreeMap<String, Value>) -> (V
     (body, boundary)
 }
 
+/// JSON for a header, which holds ASCII only: any other letter as `\u00e9`, which every reader of JSON takes for the same. Outside of strings JSON has none.
+fn ascii(v: &Json) -> String {
+    let mut out = String::new();
+    for c in v.to_string().chars() {
+        if c.is_ascii() && c != '\u{7f}' {
+            out.push(c);
+        } else {
+            for u in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{u:04x}"));
+            }
+        }
+    }
+    out
+}
+
 /// The start of what a service says about its error.
 async fn start_of(mut r: reqwest::Response) -> String {
     const MOST: usize = 512;
@@ -251,12 +266,12 @@ pub async fn call(
                 })
                 .collect::<Result<_, (String, bool)>>()?;
             req.header("content-type", "application/json")
-                .header("X-Params", params.to_string())
+                .header("X-Params", ascii(params))
                 .body(Json::Object(body).to_string())
         }
         [Value::Image(b)] if how != Some(Request::Multipart) => req
             .header("content-type", "application/octet-stream")
-            .header("X-Params", params.to_string())
+            .header("X-Params", ascii(params))
             .body((**b).clone()),
         _ => {
             let (body, boundary) = multipart_body(params, ins);
@@ -517,6 +532,16 @@ mod tests {
             t.contains("{\"k\":1}") && t.contains("<a/>") && t.ends_with(&format!("--{b}--\r\n"))
         );
         assert!(body.windows(5).any(|w| w == b"\xff\x00img"));
+    }
+
+    #[test]
+    fn params_of_any_language_go_into_a_header() {
+        let v =
+            serde_json::json!({"año": "ñandú \"quoted\" \\ \n", "eu": "etxea 🦀\u{7f}", "n": 1.5});
+        let s = ascii(&v);
+        reqwest::header::HeaderValue::from_str(&s).unwrap();
+        assert!(s.is_ascii(), "{s}");
+        assert_eq!(serde_json::from_str::<Json>(&s).unwrap(), v);
     }
 
     #[tokio::test]
