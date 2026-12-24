@@ -66,7 +66,13 @@ fn an_image_is_a_link_in_json_and_has_its_bytes_from_the_host() {
             from_value::<PageRef>(page.clone()).unwrap(),
         )
     };
-    let none = |i: &ImageRef| assert!(i.bytes().unwrap_err().contains("not fetched"));
+    let none = |i: &ImageRef| {
+        assert!(
+            i.bytes()
+                .unwrap_err()
+                .contains("did not come with the call")
+        )
+    };
     none(&read().0);
     none(&read().1.image.unwrap());
     let fetched: Fetched = [(

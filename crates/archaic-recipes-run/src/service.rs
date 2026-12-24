@@ -1,8 +1,9 @@
 use crate::value::Value;
-use archaic_recipes_core::PortType;
+use archaic_recipes_core::{PortType, Request};
 use reqwest::{Client, Url};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
+use std::hash::{BuildHasher, RandomState};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -175,12 +176,9 @@ fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
 /// The multipart body built by hand: reqwest's `multipart::Form` goes out chunked without a Content-Length, which plain HTTP/1.0 servers
 /// (the Python pass service) read as empty. A `Vec` body is sent with its length.
 pub(crate) fn multipart_body(params: &Json, ins: &BTreeMap<String, Value>) -> (Vec<u8>, String) {
-    let boundary = format!(
-        "archaic-recipes-{:x}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    );
+    // of the system's own random keys, so that no image can hold it on purpose
+    let random = || RandomState::new().hash_one(0);
+    let boundary = format!("archaic-recipes-{:016x}{:016x}", random(), random());
     let mut body = Vec::new();
     let mut part = |name: &str, data: &[u8]| {
         body.extend(
@@ -214,8 +212,7 @@ async fn start_of(mut r: reqwest::Response) -> String {
     String::from_utf8_lossy(&b).trim().into()
 }
 
-/// One attempt. `json` posts the inputs as one JSON object keyed by port (a contract service's `request: json`); otherwise one image input
-/// is the raw body and anything else goes as multipart. An error string covers transport errors, non-2xx and undecodable replies.
+/// One attempt. A contract service says how it takes its inputs (`Request`); without that one image input is the raw body and anything else goes as multipart. An error string covers transport errors, non-2xx and undecodable replies.
 /// `Err((message, retryable))`: transport errors and 5xx are retryable, the rest are not.
 #[allow(clippy::too_many_arguments)]
 pub async fn call(
@@ -226,7 +223,7 @@ pub async fn call(
     outs: &BTreeMap<String, PortType>,
     params: &Json,
     headers: &BTreeMap<String, String>,
-    json: bool,
+    how: Option<Request>,
 ) -> Result<Reply, (String, bool)> {
     // raw bytes: a page id from a non-ASCII file name is valid UTF-8 but not a visible-ASCII header string
     let id = reqwest::header::HeaderValue::from_bytes(page_id.as_bytes()).map_err(|e| {
@@ -242,7 +239,7 @@ pub async fn call(
             r.header(k, v)
         });
     let req = match ins.values().collect::<Vec<_>>().as_slice() {
-        _ if json => {
+        _ if how == Some(Request::Json) => {
             let body: serde_json::Map<String, Json> = ins
                 .iter()
                 .map(|(k, v)| {
@@ -257,7 +254,7 @@ pub async fn call(
                 .header("X-Params", params.to_string())
                 .body(Json::Object(body).to_string())
         }
-        [Value::Image(b)] => req
+        [Value::Image(b)] if how != Some(Request::Multipart) => req
             .header("content-type", "application/octet-stream")
             .header("X-Params", params.to_string())
             .body((**b).clone()),
@@ -331,7 +328,8 @@ pub struct ServiceClient {
     pub(crate) pool: Pool,
     pub(crate) path: String,
     pub(crate) headers: BTreeMap<String, String>,
-    pub(crate) json: bool,
+    /// None for a service without a contract.
+    pub(crate) how: Option<Request>,
     pub(crate) outputs: BTreeMap<String, PortType>,
     pub(crate) retries: u32,
     pub(crate) limit: std::time::Duration,
@@ -412,7 +410,7 @@ impl ServiceClient {
                     &self.outputs,
                     &self.params,
                     &self.headers,
-                    self.json,
+                    self.how,
                 );
                 let call = tokio::time::timeout(self.limit, call)
                     .await
@@ -529,7 +527,16 @@ mod tests {
         // refused before anything is sent: nothing listens there
         let url = Url::parse("http://127.0.0.1:1/").unwrap();
         let (client, headers) = (Client::new(), BTreeMap::new());
-        let r = call(&client, url, "p", &ins, &none, &Json::Null, &headers, true);
+        let r = call(
+            &client,
+            url,
+            "p",
+            &ins,
+            &none,
+            &Json::Null,
+            &headers,
+            Some(Request::Json),
+        );
         let (e, retry) = r.await.err().unwrap();
         assert!(e == "`page` has no JSON form" && !retry, "{e}");
         assert!(decode(PortType::Tsdo, &Json::Null).is_err());

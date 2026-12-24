@@ -35,9 +35,9 @@ pub fn run(page: Lines, params: &Params) -> Result<Lines, GlueError> {
 
 ### Ports
 
-The types are in `archaic-ports`: `Lines`, `Regions`, `PageRef`, `Table`, `ImageRef` and `Inline`, a `Vec` of them, or a `serde_json::Value`. An `Option` is an input that need not be there. A recipe may leave it unwired: a function with an `Option<ImageRef>` also fits a recipe that starts from a document and has no image. One with an `ImageRef` is refused there when the recipe is checked.
+The types are in `archaic-ports`: `Lines`, `Regions`, `PageRef`, `Table`, `ImageRef` and `Inline`, a `Vec` of them, or a `serde_json::Value`. An `Option` is an input that need not be there. A recipe may leave it unwired: a function with an `Option<ImageRef>` also fits a recipe that starts from a document and has no image. One with an `ImageRef` is refused there when the recipe is checked. An input that is wired and gets no value is `None` too, but a step that skips its own optional output makes the step that reads it be skipped as well, and an output of the recipe that then has no value fails the page.
 
-An image is a link in JSON. Whoever calls the function has fetched it before, and `image.bytes()` gives the file; the function itself has no network. Only an input that is an `ImageRef` is fetched, not one inside another value. `Inline` holds at most 64 KiB, and the whole body of a call 1 MiB.
+An image is a link in JSON, and its file comes beside it: whoever calls the function hands over the bytes, and `image.bytes()` gives them. A function never fetches anything and has no network. Only an input that is an `ImageRef` has its bytes, not one inside another value. An image that comes with the call has the link `https://call.invalid/<port>`, the same linked and as a service. `Inline` holds at most 64 KiB, and the whole body of a call 1 MiB.
 
 Make values with `new` and change the fields after it:
 
@@ -89,7 +89,7 @@ let functions = Registry::new(&[ReadingVoteFunction::ENTRY])?;
 let f = functions.find("reading_vote", "0.1.0");
 ```
 
-`Registry::new` is an error when one function is there twice. `call_json` takes the inputs as one JSON object and the params as JSON, and gives one JSON object with the output, the same bytes as the service. An image is fetched by the host before, and handed over with `archaic_ports::with_images`.
+`Registry::new` is an error when one function is there twice. `call_json` takes the inputs as one JSON object and the params as JSON, and gives one JSON object with the output, the same bytes as the service. The host hands an image over with `archaic_ports::with_images`, by the link `archaic_glue::sent_with_the_call(port)`.
 
 ## As a service
 
@@ -109,7 +109,7 @@ The service listens on the port of its first argument, 8000 without one.
 
 An error is JSON too: `{"error": "params", "field": "/weight", "message": "..."}` with 422, the same with `input`, `too_large` with 413, `failed` with 500.
 
-`glue serve <program>` answers. It has nothing of the function in it: for every call it starts the function's own program, which can open no file and no connection, start no other program and see no other call, and gets its input and gives its output through pipes. A call that takes more than 60 s is ended. It may use 512 MiB, or 2 GiB when the function takes an image; four or two run at once, eight times as many wait, and one more is answered with 503 and `busy`. An image it fetches itself, only from the addresses in `GLUE_IMAGES_FROM` (`https://store.example`, several with commas), up to `GLUE_IMAGE_MAX_MIB` (64), and checks its `sha256` if the link has one. It needs Linux 6.2 or newer and a user that is not root, and does not start without them.
+`glue serve <program>` answers. It has nothing of the function in it: for every call it starts the function's own program, which can open no file and no connection, start no other program and see no other call, and gets its input and gives its output through pipes. A call that takes more than 60 s is ended. It may use 512 MiB, or 2 GiB when the function takes an image; four or two run at once, eight times as many wait, and one more is answered with 503 and `busy`. It fetches nothing. A function that takes an image is called with `multipart/form-data`: a part `params` first, then a part for each input, the image as its file and anything else as JSON. A part the function has no input for, or one that comes twice, is a 422 that names it. All images of a call together may have 64 MiB, and the JSON of a call 1 MiB, with images or without. In the engine that is a contract with `request: multipart`. It needs Linux 6.2 or newer and a user that is not root, and does not start without them.
 
 ## Functions from a website
 
@@ -126,15 +126,15 @@ glue builder --vendor /opt/glue/vendor --work /work --key-file /run/key 8000
 |---|---|
 | `POST /build` `{"files": {"Cargo.toml": "...", "params.schema.json": "...", "src/lib.rs": "..."}}` | events: `line` for each line of the compiler, `problem` for what is wrong with its place, then one `result` with `ok`, `fingerprint`, `signature` and `sha256`, or with `error` and a `reason` (`check`, `compile`, `timeout`, `refused`, `cancelled`, `builder`) |
 | `POST /check` with the same | at once, also while something is built: `fingerprint`, `name`, `version` and `problems` |
-| `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "params": {...}, "output": {...}}]}` | the same, and before `result` an event `page` for each capture: its `index`, the `output`, whether it is `equal` to the one it had and where not (`diff`), or the `error`. Without an old `output` there is only the new one |
-| `DELETE /job/{name}` | ends the build or replay that was asked for with this name in `X-Job` |
+| `POST /replay` `{"files": {...}, "captures": [{"inputs": {...}, "images": {"image": "<base64>"}, "params": {...}, "output": {...}}]}` | the same, and before `result` an event `page` for each capture: its `index`, the `output`, whether it is `equal` to the one it had and where not (`diff`), or the `error`. Without an old `output` there is only the new one |
+| `DELETE /job/{name}` | ends the build or replay that was asked for with this name in `X-Job`, also while its body is still coming (that one is answered with 409) |
 | `GET /program/{fingerprint}` | the program, with a receipt in `X-Receipt` |
 
 A problem is of the compiler (`source: compiler`, with its `code` and its words) or of `glue check` (`source: gateway`, with a stable `code` and the `values` its sentence needs). Lines and columns count from 1, a column is a character. A `fix` is there only when the compiler is sure of it, and never for the head of the function, up to the line that opens its body.
 
 `glue vendor` does not offer a crate with a macro that could write unsafe code around what a function gives it, and names the macro.
 
-It does one job at a time and answers 429 meanwhile. Run it in a container of its own, without network, with a user of its own, a read-only root and limits on memory and processes, and give it no secret but the key.
+A body that is not `Content-Type: application/json` is a 415. It does one job at a time and answers 429 meanwhile, before it reads what is asked. A replay may have 160 MiB with its images, everything else 2 MiB; more is a 413. Run it in a container of its own, without network, with a user of its own, a read-only root and limits on memory and processes, and give it no secret but the key.
 
 `glue publisher` turns a program into an image and pushes it. It has the account of the registry and the same key, and takes only a program with a receipt of the last hour:
 
@@ -155,7 +155,7 @@ A compiler can read whatever is in its image, so the builder's holds Debian, the
 
 | | memory | processes | processors | writes to | network |
 |---|---|---|---|---|---|
-| builder | 18432 MiB | 2048 | 4 | `/work`, a tmpfs of 2 GiB that is its user's and mounted `exec` | an internal one, with no way out |
+| builder | 18944 MiB | 2048 | 4 | `/work`, a tmpfs of 2 GiB that is its user's and mounted `exec` | an internal one, with no way out |
 | publisher | 512 MiB | 128 | 1 | nothing | the registry |
 | a function | what its label says: 2304 MiB, with an image 4736 | 256 | 1 | nothing | an internal one |
 

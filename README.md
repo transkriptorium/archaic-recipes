@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.15.0.
+Status: v0.16.0.
 
 ## Install
 
@@ -74,7 +74,7 @@ A host's transform set may also declare contract services: any HTTP service, nam
 ```yaml
 segmenter:                # a line segmenter at /page
   path: /page             # used when the node gives no `path`
-  request: image          # the one image input as the raw body; `json`: the inputs as one JSON object keyed by port
+  request: image          # the one image input as the raw body; `json`: the inputs as one JSON object keyed by port; `multipart`: a form with a part for each
   inputs: {image: image}
   outputs: {lines: json}  # the reply is a JSON object; each output is its field of that name
   headers: {X-Mode: fast} # optional, sent on every call (a node's own `headers` win)

@@ -328,8 +328,8 @@ struct Link {
     rest: Rest,
 }
 
-/// An image. In JSON it is a link, going in and coming out, and never bytes. The host fetches the images of a call's own inputs before the function runs,
-/// which has no network, and `bytes` gives them.
+/// An image. In JSON it is a link, going in and coming out, and never bytes. The images of a call's own inputs come beside it, as the function has no
+/// network, and `bytes` gives them.
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "Link")]
 #[non_exhaustive]
@@ -342,7 +342,7 @@ pub struct ImageRef {
     pub rest: Rest,
 }
 
-/// What a host has fetched, by link.
+/// What a host hands over, by link.
 pub type Fetched = BTreeMap<String, Arc<[u8]>>;
 
 thread_local!(static FETCHED: RefCell<Fetched> = const { RefCell::new(Fetched::new()) });
@@ -372,10 +372,10 @@ impl ImageRef {
         Link { uri, sha256, rest }.try_into()
     }
 
-    /// The file as it is stored, JPEG or PNG for example. Only an image that is an input of its own is fetched: one inside another value is not.
+    /// The file as it is stored, JPEG or PNG for example. Only an image that is an input of its own comes with the call: one inside another value is not.
     pub fn bytes(&self) -> Result<&[u8], &'static str> {
         let b = self.bytes.as_deref();
-        b.ok_or("this image was not fetched: only an input that is an image is")
+        b.ok_or("this image did not come with the call: only an input that is an image does")
     }
 }
 

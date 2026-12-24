@@ -45,12 +45,14 @@ pub struct ServiceSig {
 
 pub type TransformSig = ServiceSig;
 
-/// How a contract service takes its inputs: `image` posts the one image input as the raw body, `json` posts the inputs as one JSON object keyed by port.
+/// How a contract service takes its inputs: `image` posts the one image input as the raw body, `json` posts the inputs as one JSON object keyed by port,
+/// `multipart` posts a form with the params first and then a part for each input that is wired, an image as its file and anything else as text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Request {
     Image,
     Json,
+    Multipart,
 }
 
 /// A service declared as data by a transform set, called by the engine's one generic client: POST `<base url><path>` with `X-Page-Id` (and the

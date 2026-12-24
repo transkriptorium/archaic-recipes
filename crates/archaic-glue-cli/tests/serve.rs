@@ -2,7 +2,7 @@
 //! `call` it is the function's.
 use archaic_glue::{Function, GlueError};
 use archaic_glue_cli::program::{NoAnswer, Program};
-use archaic_glue_cli::serve::{Images, Service};
+use archaic_glue_cli::serve::{IMAGES_MAX, Service};
 use archaic_glue_cli::walled::Stop;
 use archaic_ports::{ImageRef, Inline};
 use base64::Engine;
@@ -171,8 +171,7 @@ fn me() -> PathBuf {
 }
 
 async fn serve_for(time: Duration) -> String {
-    let images = Images::new(&["https://store.example".into()], 64 << 20).unwrap();
-    let s = Service::new(glue(), &me(), images, time).await.unwrap();
+    let s = Service::new(glue(), &me(), time).await.unwrap();
     listen(s.router()).await
 }
 
@@ -365,33 +364,32 @@ async fn an_answer_is_read_as_anybodys(url: &str) {
     assert_eq!(try_it(url, "count").await["out"], 0);
 }
 
-/// The images of a service come from a store of its own here.
-async fn with_a_store() -> Service {
-    let store = axum::Router::new().route("/a", axum::routing::get(async || vec![1u8; 64 << 20]));
-    let store = listen(store).await;
-    let images = Images::new(&["https://store.example".into()], 64 << 20).unwrap();
-    let images = images.really_at("https://store.example", &store);
-    Service::new(glue(), &me(), images, Duration::from_secs(60))
-        .await
-        .unwrap()
+/// The service alone, in the memory it says it needs: `calls_at_their_limit_fit_the_container` asks it from outside.
+async fn at_the_limit() {
+    println!("{}", serve_for(Duration::from_secs(60)).await);
+    std::future::pending::<()>().await;
 }
 
-/// All calls at their limit at once, each with a large image, and more that wait: in the memory the service says it needs, and none is lost.
-/// Run by `calls_at_their_limit_fit_the_container` inside that limit.
-async fn at_the_limit() {
-    let url = &listen(with_a_store().await.router()).await;
-    let hold = |mib: usize| {
-        let body = json!({"blob": STANDARD.encode(format!("hold {mib}")), "image": {"uri": "https://store.example/a"}});
-        post(url, Some(HALF), body.to_string())
+/// All calls at their limit at once, each with the largest image, and more that wait: none is lost, and the service lives.
+async fn ask_at_the_limit(url: &str) {
+    let hold = |mib: usize, image: &[u8]| {
+        let what = STANDARD.encode(format!("hold {mib}"));
+        let body = form(&[
+            ("params", HALF.as_bytes()),
+            ("blob", format!("\"{what}\"").as_bytes()),
+            ("image", image),
+        ]);
+        send_form(url, body)
     };
-    for (status, v) in futures::future::join_all((0..5).map(|_| hold(1700))).await {
+    let large = vec![1u8; IMAGES_MAX];
+    for (status, v) in futures::future::join_all((0..5).map(|_| hold(1700, &large))).await {
         assert_eq!((status, &v["out"]), (200, &json!("held 7")), "{v}");
     }
     // one that wants more than a call may use ends alone
-    let (status, e) = hold(2100).await;
+    let (status, e) = hold(2100, &large).await;
     assert_eq!((status, &e["error"]), (500, &json!("failed")));
     // two run and sixteen wait; any more is told so at once
-    let all = futures::future::join_all((0..30).map(|_| hold(1))).await;
+    let all = futures::future::join_all((0..30).map(|_| hold(1, b"1"))).await;
     let of = |s: u16| all.iter().filter(|(status, _)| *status == s).count();
     assert!(
         of(200) >= 18 && of(200) + of(503) == 30,
@@ -404,7 +402,29 @@ async fn at_the_limit() {
             .filter(|(s, _)| *s == 503)
             .all(|(_, e)| e["error"] == "busy")
     );
-    println!("at the limit: ok");
+}
+
+/// A body as the engine writes it.
+fn form(parts: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut body = vec![];
+    for (name, data) in parts {
+        body.extend(
+            format!("--B\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n").bytes(),
+        );
+        body.extend(*data);
+        body.extend(b"\r\n");
+    }
+    body.extend(b"--B--\r\n");
+    body
+}
+
+async fn send_form(url: &str, body: Vec<u8>) -> (u16, Value) {
+    let r = reqwest::Client::new().post(format!("{url}/run"));
+    let r = r
+        .header("Content-Type", "multipart/form-data; boundary=B")
+        .body(body);
+    let r = r.send().await.unwrap();
+    (r.status().as_u16(), r.json::<Value>().await.unwrap())
 }
 
 async fn calls_at_their_limit_fit_the_container() {
@@ -432,13 +452,18 @@ async fn calls_at_their_limit_fit_the_container() {
     if !scope(64).arg("true").status().is_ok_and(|s| s.success()) {
         return eprintln!("SKIPPED: no systemd-run here to set a limit on memory");
     }
-    let out = scope(mib).arg(me()).arg("at-the-limit").output().unwrap();
-    let said = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && said.contains("at the limit: ok"),
-        "{said}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let mut c = scope(mib);
+    c.arg(me())
+        .arg("at-the-limit")
+        .stdout(std::process::Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    let mut url = String::new();
+    let mut said = std::io::BufReader::new(child.stdout.take().unwrap());
+    std::io::BufRead::read_line(&mut said, &mut url).unwrap();
+    ask_at_the_limit(url.trim()).await;
+    assert_eq!(child.try_wait().unwrap(), None, "the service has ended");
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 /// On a kernel that has no Landlock nothing starts, and it says why.
@@ -548,90 +573,40 @@ async fn a_crash_leaves_nothing_behind() {
     );
 }
 
-/// The service fetches it, the function gets bytes and has no socket.
-async fn an_image_is_fetched_from_where_it_may_be(url: &str) {
-    let store = axum::Router::new()
-        .route("/a.jpg", axum::routing::get(async || vec![1u8, 2, 3]))
-        .route(
-            "/large",
-            axum::routing::get(async || vec![0u8; (1 << 20) + 1]),
-        )
-        .route(
-            "/away",
-            axum::routing::get(async || axum::response::Redirect::temporary("/a.jpg")),
-        );
-    let store = listen(store).await;
-    let images = Images::new(std::slice::from_ref(&store), 1 << 20).unwrap();
-    let at = |p: &str| format!("{store}/{p}");
-    assert_eq!(images.fetch(&at("a.jpg"), None).await, Ok(vec![1, 2, 3]));
-    let sum = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
-    assert!(images.fetch(&at("a.jpg"), Some(sum)).await.is_ok());
-    assert!(
-        images
-            .fetch(&at("a.jpg"), Some("00"))
-            .await
-            .unwrap_err()
-            .contains("another image")
-    );
-    assert!(
-        images
-            .fetch(&at("large"), None)
-            .await
-            .unwrap_err()
-            .contains("too large")
-    );
-    assert!(
-        images
-            .fetch(&at("away"), None)
-            .await
-            .unwrap_err()
-            .contains("can't be fetched")
-    );
-    for other in [
-        "http://169.254.169.254/latest",
-        "https://store.example/a",
-        "file:///etc/passwd",
-        "http://127.0.0.1:1/a.jpg",
-    ] {
-        assert!(
-            images
-                .fetch(other, None)
-                .await
-                .unwrap_err()
-                .contains("not fetched from there"),
-            "{other}"
-        );
-    }
-    assert!(Images::new(&["https://store.example/path".into()], 1).is_err());
-
-    let link = |v: Value| json!({"blob": "", "image": v}).to_string();
-    let (status, e) = post(url, Some(HALF), link(json!({"uri": "https://127.0.0.1/a"}))).await;
-    assert_eq!((status, &e["field"]), (422, &json!("/image/uri")));
-    // bytes from a caller are refused by the type itself
-    let sent = link(json!({"uri": "https://store.example/a", "bytes": "AAAA"}));
-    let own = ProbeFunction::ENTRY;
-    let e = (own.call_json)(sent.as_bytes(), HALF.as_bytes()).unwrap_err();
-    assert!(
-        e.to_string()
-            .starts_with("input /image: an image is sent as a link"),
-        "{e}"
-    );
-    let program = Program {
-        glue: glue(),
-        path: &me(),
-        time: Duration::from_secs(10),
-        memory_mib: 2048,
-    };
-    let inputs = link(json!({"uri": "https://store.example/a"}));
-    let stdin = archaic_glue::pack(
-        inputs.as_bytes(),
-        HALF.as_bytes(),
-        &[("https://store.example/a".into(), vec![1, 2, 3])],
-    );
+/// The image comes with the call. The function gets its bytes and has no socket, and the service has fetched nothing.
+async fn an_image_comes_with_the_call(url: &str) {
+    let form = async |parts: &[(&str, &[u8])]| send_form(url, form(parts)).await;
+    let half = ("params", HALF.as_bytes());
+    let blob = ("blob", b"\"\"".as_slice());
+    let (status, v) = form(&[half, blob, ("image", &[1, 2, 3])]).await;
     assert_eq!(
-        program.ask("call", stdin).await,
-        Ok((true, json!({"out": [6, "no: PermissionDenied"]})))
+        (status, v),
+        (200, json!({"out": [6, "no: PermissionDenied"]}))
     );
+    // one that need not be there
+    let count = STANDARD.encode("count");
+    let (status, v) = form(&[half, ("blob", format!("\"{count}\"").as_bytes())]).await;
+    assert_eq!((status, v), (200, json!({"out": 0})));
+    for (parts, code, field) in [
+        (vec![half, ("image", &[1u8][..])], 422, "/blob"),
+        (vec![half, blob, ("other", b"1")], 422, "/other"),
+        (
+            vec![half, blob, ("image", b"1"), ("image", b"2")],
+            422,
+            "/image",
+        ),
+        (vec![("params", br#"{"factor": 7}"#), blob], 422, "/factor"),
+    ] {
+        let (status, e) = form(&parts).await;
+        assert_eq!((status, &e["field"]), (code, &json!(field)), "{e}");
+    }
+    let large = vec![0u8; IMAGES_MAX + (1 << 20)];
+    let (status, e) = form(&[half, blob, ("image", &large)]).await;
+    assert_eq!((status, &e["error"]), (413, &json!("too_large")));
+    // as JSON it can only be a link, and nobody follows one
+    let link = json!({"blob": "", "image": {"uri": "https://127.0.0.1/a"}}).to_string();
+    let (status, e) = post(url, Some(HALF), link).await;
+    assert_eq!((status, &e["field"]), (422, &json!("/image")));
 }
 
 /// Printed with `--nocapture`-like openness: this test has no harness.
@@ -688,7 +663,7 @@ fn main() {
             without_walls_nothing_starts()
             a_call_that_ends_badly_says_so_and_nothing_else()
             a_crash_leaves_nothing_behind()
-            an_image_is_fetched_from_where_it_may_be(url)
+            an_image_comes_with_the_call(url)
             what_a_call_costs(url)
         }
     });
