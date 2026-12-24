@@ -34,24 +34,75 @@ pub trait Port: Serialize + DeserializeOwned + JsonSchema {
     const KIND: &'static str = "json";
     /// An input of this type may be left out.
     const OPTIONAL: bool = false;
+
+    /// Puts all it holds that can be nested without end into `out`. To throw such a value away as it is takes a call for each level, and some ten thousand of them end
+    /// the program.
+    #[doc(hidden)]
+    fn take_apart(self, _: &mut Vec<Value>)
+    where
+        Self: Sized,
+    {
+    }
+}
+
+fn apart(rest: Rest, out: &mut Vec<Value>) {
+    out.extend(rest.into_iter().map(|(_, v)| v));
 }
 
 impl Port for Lines {
     const KIND: &'static str = "pool";
+    fn take_apart(self, out: &mut Vec<Value>) {
+        apart(self.rest, out);
+        for l in self.lines {
+            apart(l.rest, out);
+            for w in l.words {
+                apart(w.rest, out);
+                w.readings.into_iter().for_each(|r| apart(r.rest, out));
+            }
+        }
+    }
 }
 impl Port for ImageRef {
     const KIND: &'static str = "image";
+    fn take_apart(self, out: &mut Vec<Value>) {
+        apart(self.rest, out);
+    }
 }
-impl Port for Regions {}
-impl Port for PageRef {}
-impl Port for Table {}
+impl Port for Regions {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        apart(self.rest, out);
+        self.regions.into_iter().for_each(|r| apart(r.rest, out));
+    }
+}
+impl Port for PageRef {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        apart(self.rest, out);
+    }
+}
+impl Port for Table {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        apart(self.rest, out);
+        self.cells.into_iter().for_each(|c| apart(c.rest, out));
+    }
+}
 impl Port for Inline {}
-impl Port for Value {}
-impl<T: Port> Port for Vec<T> {}
+impl Port for Value {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        out.push(self);
+    }
+}
+impl<T: Port> Port for Vec<T> {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        self.into_iter().for_each(|v| v.take_apart(out));
+    }
+}
 /// An input that need not be there.
 impl<T: Port> Port for Option<T> {
     const KIND: &'static str = T::KIND;
     const OPTIONAL: bool = true;
+    fn take_apart(self, out: &mut Vec<Value>) {
+        self.into_iter().for_each(|v| v.take_apart(out));
+    }
 }
 
 /// The fields of a newer version of a type.

@@ -1,5 +1,6 @@
 //! One call, bytes in and bytes out: the same path in the host's process and in a service, so that moving a function changes no output.
 use crate::{GlueError, GlueFn, Params, json, params};
+use archaic_ports::Port;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -122,8 +123,21 @@ fn too_deep(out: &impl Serialize) -> bool {
     out.serialize(&mut to).is_err_and(|e| e.is_io())
 }
 
+/// Level by level, and not one within the other.
+fn throw_away(out: impl Port) {
+    let mut all = vec![];
+    out.take_apart(&mut all);
+    while let Some(v) = all.pop() {
+        match v {
+            Value::Array(a) => all.extend(a),
+            Value::Object(m) => all.extend(m.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
 /// `read` takes the inputs, `run` is the function.
-pub fn call<I, P: Params, O: Serialize>(
+pub fn call<I, P: Params, O: Port>(
     (text, given): (&[u8], &[u8]),
     f: &GlueFn,
     read: impl FnOnce(&mut Values) -> Result<I, GlueError>,
@@ -134,9 +148,9 @@ pub fn call<I, P: Params, O: Serialize>(
     // the same answer in both tiers, instead of a broken page here and a broken connection there
     let out = quiet(|| run(ins, &given));
     let out = out.map_err(|e| GlueError::failed(format!("the function panicked: {e}")))??;
-    // Asked first: with some ten thousand levels it would end the whole program, by reading it as well as by throwing it away. So it is not thrown away.
+    // asked first: with some ten thousand levels it would end the whole program, by reading it as well as by throwing it away
     if too_deep(&out) {
-        std::mem::forget(out);
+        throw_away(out);
         return Err(GlueError::failed("its output is nested too deep"));
     }
     let out = serde_json::to_value(&out).map(json::sorted);
@@ -146,4 +160,37 @@ pub fn call<I, P: Params, O: Serialize>(
         ))
     });
     out.map_err(|e| GlueError::failed(format!("its output: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use archaic_ports::{Line, Lines, Reading, Word};
+
+    /// On a small stack, where a hundredth of these levels would do.
+    #[test]
+    fn what_is_nested_without_end_goes_without_a_trace() {
+        let small = std::thread::Builder::new().stack_size(256 << 10);
+        let work = || {
+            let deep = |levels: usize| {
+                (0..levels).fold(Value::Null, |v, n| match n % 2 {
+                    0 => Value::Array(vec![v]),
+                    _ => Value::Object([("a".to_string(), v)].into_iter().collect()),
+                })
+            };
+            assert!(!too_deep(&deep(120)) && too_deep(&deep(121)));
+            let many = 300_000;
+            let v = vec![Some(deep(many)), None, Some(deep(many))];
+            assert!(too_deep(&v));
+            throw_away(v);
+            // in a field that this version has no name for
+            let mut r = Reading::new(0, "a", 0.5);
+            r.rest.insert("new".into(), deep(many));
+            let mut page = Lines::new(vec![Line::new("l", vec![Word::new(vec![r])])]);
+            page.rest.insert("new".into(), deep(many));
+            assert!(too_deep(&page));
+            throw_away(page);
+        };
+        small.spawn(work).unwrap().join().unwrap();
+    }
 }
