@@ -261,6 +261,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
     let mut one_to_many = false;
     let mut seen = BTreeSet::new();
     for n in &r.nodes {
+        if ["input", "output"].contains(&n.id.as_str()) {
+            errs.push(CheckError::BadText {
+                at: format!("node `{}`, id", n.id),
+                why: "this is what the recipe's own inputs and outputs are called".into(),
+            });
+        }
         if !seen.insert(n.id.as_str()) {
             errs.push(CheckError::DuplicateNode(n.id.clone()));
         }

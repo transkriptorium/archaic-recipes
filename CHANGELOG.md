@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### archaic-recipes-core
+
+- `fits` is quicker with long recipes: `sources` takes 2 ms with 500 steps where it took 110, and `between` 0.1 to 0.6 s where it took 2 to 2.6. For every wire that was tried the whole recipe had been copied.
+- `fits::between_while` is `between` with an end: it asks before each step it tries whether to go on, and says whether it tried them all.
+- Fixed: `fits::sources` and `between` did not look at steps that the default settings switch off. A wire from such a step fitted that has nothing to pass on, or passes on one that leads nowhere. `Source` has `by_default` for what comes up then, beside `problems`, and `fits()` asks for both. A program that makes a `Source` or a `Between` itself has to name the new fields.
+- `fits::Between` has `needs`: the options that the step can't do without.
+- `check` refuses a step with the id `input` or `output`, as wires and errors call the recipe's own ends so.
+
 ### archaic-recipes-run
 
 - `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
