@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### archaic-recipes-run
+
+- `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
+
 ## 0.16.0
 
 **Update archaic-deploy to 0.6.0 first**, then use the images of this version: an older one starts none of them.
@@ -21,10 +27,6 @@
 - A `json` parameter's `schema` may have no `$ref`, `$dynamicRef`, `$recursiveRef`, `pattern` or `patternProperties`, no `format` `regex` or `uri-template`, at most 32 levels and 5,000 values, and fewer with a large default. With references that double at each level 1 KB of recipe text took seconds and gigabytes, and patterns can do the same.
 - `check` of a recipe with hundreds of steps one behind the other is faster; what it says is the same.
 - The public transforms `pero.lm`, `lines.policy` and `pero.to_doc` declare their options, so that `check` finds a wrong one before the run. The words in Spanish are under `x-es`.
-
-### archaic-recipes-run
-
-- `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
 
 ### archaic-glue
 
