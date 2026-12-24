@@ -184,6 +184,7 @@ async fn a_node_sends_its_headers_and_a_binary_reply_keeps_its_blob() {
         &json!({}),
         &headers,
         None,
+        &Default::default(),
     )
     .await
     .unwrap();

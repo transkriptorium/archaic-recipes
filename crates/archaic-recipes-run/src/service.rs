@@ -1,3 +1,4 @@
+use crate::answer::Limit;
 use crate::value::Value;
 use archaic_recipes_core::{PortType, Request};
 use reqwest::{Client, Url};
@@ -23,6 +24,8 @@ pub struct Pool {
     next: Arc<AtomicUsize>,
     /// The name the server serves its model under, when not the one the recipe declares.
     pub served_as: Option<String>,
+    /// How much an answer may have, and what an error calls the service.
+    pub answer: Limit,
     /// For a caller that counts the calls.
     pub watch: Option<Arc<dyn CallWatch>>,
 }
@@ -49,6 +52,7 @@ impl Pool {
             inflight,
             next: Arc::default(),
             served_as: None,
+            answer: Limit::default(),
             watch: None,
         }
     }
@@ -94,7 +98,7 @@ impl Pool {
 }
 
 /// `services.yaml`: `name: url`, or `name: {urls: [url, ...]}` to spread the calls over several servers. `vllm` may add `served_as: <name>` (with `url` or `urls`)
-/// when the server serves its model under a name other than the recipe's declared one.
+/// when the server serves its model under a name other than the recipe's declared one. `max_answer_mib` is the most a service may answer (64).
 #[derive(Debug, Clone, Default)]
 pub struct ServiceMap(pub BTreeMap<String, Pool>);
 
@@ -106,6 +110,7 @@ enum Entry {
         url: Option<String>,
         urls: Option<Vec<String>>,
         served_as: Option<String>,
+        max_answer_mib: Option<std::num::NonZeroU16>,
     },
 }
 
@@ -114,15 +119,17 @@ impl ServiceMap {
         let raw: BTreeMap<String, Entry> = serde_yaml::from_str(s).map_err(|e| e.to_string())?;
         raw.into_iter()
             .map(|(k, v)| {
-                let (urls, served_as) = match v {
-                    Entry::One(u) => (vec![u], None),
+                let (urls, served_as, most) = match v {
+                    Entry::One(u) => (vec![u], None, None),
                     Entry::Full {
                         url,
                         urls,
                         served_as,
+                        max_answer_mib,
                     } => (
                         url.into_iter().chain(urls.into_iter().flatten()).collect(),
                         served_as,
+                        max_answer_mib,
                     ),
                 };
                 if urls.is_empty() {
@@ -134,6 +141,10 @@ impl ServiceMap {
                     .map(|v| {
                         let mut p = Pool::new(v);
                         p.served_as = served_as;
+                        p.answer.service = k.clone();
+                        if let Some(n) = most {
+                            p.answer.most = usize::from(n.get()) << 20;
+                        }
                         (k, p)
                     })
             })
@@ -254,6 +265,7 @@ pub async fn call(
     params: &Json,
     headers: &BTreeMap<String, String>,
     how: Option<Request>,
+    limit: &Limit,
 ) -> Result<Reply, (String, bool)> {
     // raw bytes: a page id from a non-ASCII file name is valid UTF-8 but not a visible-ASCII header string
     let id = reqwest::header::HeaderValue::from_bytes(page_id.as_bytes()).map_err(|e| {
@@ -320,14 +332,12 @@ pub async fn call(
         .headers()
         .get("content-type")
         .is_some_and(|v| v.as_bytes().starts_with(b"application/x-pero-v2"));
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| (format!("bad response body: {e}"), false))?;
+    let bytes = limit.read(resp).await.map_err(|(e, _)| (e, false))?;
     let body: Json = if binary {
+        limit.fits(&bytes)?;
         crate::pero::read_binary(&bytes).map_err(|e| (e, false))?
     } else {
-        serde_json::from_slice(&bytes).map_err(|e| (format!("bad response body: {e}"), false))?
+        limit.json(&bytes).map_err(|(e, _)| (e, false))?
     };
     let tokens = body.get("usage").map(|u| {
         let n = |k| u[k].as_u64().unwrap_or(0);
@@ -441,6 +451,7 @@ impl ServiceClient {
                     &self.params,
                     &self.headers,
                     self.how,
+                    &self.pool.answer,
                 );
                 let call = tokio::time::timeout(self.limit, call)
                     .await
@@ -570,7 +581,7 @@ mod tests {
         let none = BTreeMap::new();
         // refused before anything is sent: nothing listens there
         let url = Url::parse("http://127.0.0.1:1/").unwrap();
-        let (client, headers) = (Client::new(), BTreeMap::new());
+        let (client, headers, limit) = (Client::new(), BTreeMap::new(), Limit::default());
         let r = call(
             &client,
             url,
@@ -580,6 +591,7 @@ mod tests {
             &Json::Null,
             &headers,
             Some(Request::Json),
+            &limit,
         );
         let (e, retry) = r.await.err().unwrap();
         assert!(e == "`page` has no JSON form" && !retry, "{e}");

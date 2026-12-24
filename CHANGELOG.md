@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0
+
+### Breaking
+
+- A step's `id` has letters without accents, digits, `-` and `_`: `check` refuses others. The id stands in front of everything a step says, and one with a colon in it could pass for more of that.
+
+### archaic-recipes-run
+
+- **What a service answers has a limit.** It is read up to 64 MiB, and not further: "the answer of `reader` is larger than 64 MiB". Until now a server that never stopped sending, or one that was broken, filled the memory of the host. Such an answer is not asked for a second time. When the client unpacks answers (gzip), the unpacked size counts. In the services file `max_answer_mib` sets it for one service; in a host, `Pool::answer`.
+- An answer that would take more than eight times this limit as values is refused before it is parsed: 64 MiB of `0,0,0,` would take some 2.5 GB.
+- `service::call` takes the limit as its last argument.
+
 ## 0.16.1
 
 ### archaic-recipes-core

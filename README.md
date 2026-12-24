@@ -4,7 +4,7 @@ Open recipe runner for document processing. A recipe is a versioned graph of ste
 
 This repository is the engine: the recipe model, the runner, the service clients and the CLI. The recipes and the transforms they use live in a private pack available to archAIc customers; to ask for it, write to info@transkriptorium.com. The public example `examples/pero-basic` runs end to end with nothing private. Its transform `pero.to_doc` is a shortcut that passes PERO's own ALTO through unchanged; the example's e2e test proves the engine path (service call, transform, writer, summary), not the pack's recipes.
 
-Status: v0.16.1.
+Status: v0.17.0.
 
 ## Install
 
@@ -284,7 +284,7 @@ models:
   vllm: {model: org/model-name, kind: openai-chat, min_context: 32768}
 ```
 
-`model` is required; `kind` and `min_context` are optional and informational. `check` rejects a model-calling transform in a recipe with no `models: vllm`. The run sends the declared name in every chat request. If the server serves the model under another name, say so in the services file: `vllm: {url: http://host:8000, served_as: local-name}` (`urls:` works too). `archaic-recipes requirements <recipe>` prints the declared models as JSON (`Recipe::model_requirements()` in the library), so a deployer can provision or verify them. A recipe that only calls PERO and layout, like `examples/pero-basic`, declares none.
+`model` is required; `kind` and `min_context` are optional and informational. `check` rejects a model-calling transform in a recipe with no `models: vllm`. The run sends the declared name in every chat request. If the server serves the model under another name, say so in the services file: `vllm: {url: http://host:8000, served_as: local-name}` (`urls:` works too). Any service there can have `max_answer_mib`, the most it may answer; without it that is 64 MiB, some 80 times the largest answer that was measured (PERO's of a page with 539 lines). `archaic-recipes requirements <recipe>` prints the declared models as JSON (`Recipe::model_requirements()` in the library), so a deployer can provision or verify them. A recipe that only calls PERO and layout, like `examples/pero-basic`, declares none.
 
 A recipe may declare more than one model, each keyed by the services entry that serves it, and a model-calling node names the one it calls with `model:` (without it, `vllm`). For a second fine-tuned model `reader`:
 

@@ -267,6 +267,14 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 why: "this is what the recipe's own inputs and outputs are called".into(),
             });
         }
+        // it stands in front of everything the step says, and in the names of its outputs
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if n.id.is_empty() || !n.id.chars().all(plain) {
+            errs.push(CheckError::BadText {
+                at: format!("node `{}`, id", n.id),
+                why: "an id has letters without accents, digits, `-` and `_`".into(),
+            });
+        }
         if !seen.insert(n.id.as_str()) {
             errs.push(CheckError::DuplicateNode(n.id.clone()));
         }

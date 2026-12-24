@@ -93,14 +93,19 @@ impl HttpChat {
                         .json(&body)
                         .send()
                         .await?
-                        .error_for_status()?
-                        .json::<Value>()
-                        .await
+                        .error_for_status()
                 };
-                match sent.await {
+                let limit = &self.pool.answer;
+                let got = async {
+                    let r = sent.await.map_err(|e| (e.to_string(), true))?;
+                    limit.json(&limit.read(r).await?)
+                };
+                match got.await {
                     Ok(v) => return Ok(v),
-                    Err(e) => {
-                        last = e.to_string();
+                    // too large: another try would bring the same again
+                    Err((e, false)) => return Err(format!("vLLM service request failed: {e}")),
+                    Err((e, true)) => {
+                        last = e;
                         tried.push(lease.index);
                     }
                 }
