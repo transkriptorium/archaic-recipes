@@ -20,14 +20,14 @@
 
 ### archaic-glue
 
-- `call_here` calls a function that is linked into a host and holds it to what it may have as a service: 60 s, 8 MiB of JSON in, 64 KiB of params, 64 MiB of images, 8 MiB out, and four calls at once, two with images (`TIME_MAX`, `JSON_MAX`, `PARAMS_MAX`, `IMAGES_MAX`, `OUTPUT_MAX`, `at_once`). The errors are the same to the letter. What can't be the same is in `docs/glue.md`: **`process::exit`, `abort` and a stack that is used up end the host**, its memory is not held, a call that never ends keeps a thread, a processor and its turn, and what it prints is in the host's log. When all turns of a function are lost, it is not called there any more; `never_ended` says which these are.
+- `call_here` calls a function that is linked into a host and holds it to what it may have as a service: 60 s, 8 MiB of JSON in, 64 KiB of params, 64 MiB of images, 8 MiB out, and four calls at once, two with images (`TIME_MAX`, `JSON_MAX`, `PARAMS_MAX`, `IMAGES_MAX`, `OUTPUT_MAX`, `at_once`). The errors are the same to the letter. What can't be the same is in `docs/glue.md`: **`process::exit`, `abort` and a stack that is used up end the host**, a `static` keeps its value from call to call, its memory is not held, a call that never ends keeps a thread, a processor and its turn, and what it prints is in the host's log. When all turns of a function are lost, a call waits its 20 s for nothing and says so; `never_ended` says which these are.
 - An output that is nested more than 120 levels deep is an error of the function in both tiers, found before anything reads or drops it. Params have a limit of 64 KiB in both.
 
 ### archaic-glue-cli
 
 - **`glue serve` answers what the function itself did with 422 and no longer with 500** (`failed`: its own error, a panic, a crash, more time or output than it may have). The engine tried such a call again, and it gave the same. 500 (`service`) is left for what is the service's fault.
 - A call may bring 8 MiB of JSON, 1 MiB until now. The memory of the container stays as it is.
-- `glue check` refuses a function that prints (`print_not_allowed`).
+- `glue check` refuses a function that prints (`print_not_allowed`), or that leaves something behind for the next call: a `static` that can change, or a thread (`state_not_allowed`). Its own tests may do both.
 - A call that gets no turn within 20 s is answered with 503, `busy`. Until now it could wait longer than anybody waits for an answer.
 - `serve::BODY_MAX`, `IMAGES_MAX` and `CALL_TIME` are gone; `archaic-glue` has them.
 

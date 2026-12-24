@@ -334,7 +334,59 @@ fn a_function_prints_nothing() {
         let e = with(what).unwrap_err();
         assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
     }
+    // no macros, and what runs in its tests only is in nobody's log
+    with("fn a(print: u8, s: (u8,)) -> bool { let dbg = 1; print != 1 && dbg != 2 && s.0 != 1 }")
+        .unwrap();
+    with("#[cfg(test)] mod more { use super::*; #[test] fn a() { println!(\"{:?}\", dbg!(1)); } }")
+        .unwrap();
+    with("#[cfg(test)] use std::fmt; #[test] fn b() { eprintln!(\"b\"); }").unwrap();
+    let e = with("#[cfg(test)] use std::fmt; fn b() { eprintln!(\"b\"); }").unwrap_err();
+    assert!(e.message.contains("`eprintln!`"), "{e}");
     with("/// `println!`\nfn print(dbg: bool) -> bool { let s = \"println!()\"; !dbg && s.is_empty() }").unwrap();
+}
+
+/// Linked into a host, the next call finds it there, and that can be another client's page.
+#[test]
+fn nothing_of_a_call_stays() {
+    let t = root();
+    let with = |more: &str| {
+        let from = "archaic_glue::params!();";
+        check(
+            &changed(t.path(), "src/lib.rs", from, &format!("{more}\n{from}")),
+            None,
+        )
+    };
+    for (what, name) in [
+        (
+            "static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);",
+            "static N",
+        ),
+        (
+            "fn f() { static LAST: Mutex<String> = Mutex::new(String::new()); }",
+            "static LAST",
+        ),
+        (
+            "static A: LazyLock<RwLock<u8>> = LazyLock::new(|| RwLock::new(0));",
+            "static A",
+        ),
+        ("fn f() { std::thread::spawn(|| ()); }", "thread::spawn"),
+        (
+            "use std::thread::{self, spawn}; fn f() { spawn(|| ()); }",
+            "thread::spawn",
+        ),
+        ("fn f() { std::thread::Builder::new(); }", "thread::Builder"),
+    ] {
+        let e = with(what).unwrap_err();
+        assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
+    }
+    for fine in [
+        "static WORDS: [&str; 2] = [\"a\", \"b\"];",
+        "static RE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(Vec::new);",
+        "fn f(a: &'static str) { let m = std::cell::RefCell::new(a); std::thread::scope(|s| { s.spawn(|| ()); }); }",
+        "#[cfg(test)] mod more { static N: Mutex<u8> = Mutex::new(0); }",
+    ] {
+        with(fine).unwrap();
+    }
 }
 
 /// These say to the compiler what it is to make, where from, and what the linker gets. A function has no use for them.

@@ -49,40 +49,118 @@ fn apart(rest: Rest, out: &mut Vec<Value>) {
     out.extend(rest.into_iter().map(|(_, v)| v));
 }
 
+// Every field by its name and no `..`: whoever adds one to a type has to say here whether it can hold something that is nested without end.
 impl Port for Lines {
     const KIND: &'static str = "pool";
     fn take_apart(self, out: &mut Vec<Value>) {
-        apart(self.rest, out);
-        for l in self.lines {
-            apart(l.rest, out);
-            for w in l.words {
-                apart(w.rest, out);
-                w.readings.into_iter().for_each(|r| apart(r.rest, out));
-            }
-        }
+        let Self { lines, rest } = self;
+        lines.into_iter().for_each(|l| l.take_apart(out));
+        apart(rest, out);
     }
 }
 impl Port for ImageRef {
     const KIND: &'static str = "image";
     fn take_apart(self, out: &mut Vec<Value>) {
-        apart(self.rest, out);
+        let Self {
+            uri: _,
+            sha256: _,
+            bytes: _,
+            rest,
+        } = self;
+        apart(rest, out);
     }
 }
 impl Port for Regions {
     fn take_apart(self, out: &mut Vec<Value>) {
-        apart(self.rest, out);
-        self.regions.into_iter().for_each(|r| apart(r.rest, out));
+        let Self { regions, rest } = self;
+        regions.into_iter().for_each(|r| r.take_apart(out));
+        apart(rest, out);
     }
 }
 impl Port for PageRef {
     fn take_apart(self, out: &mut Vec<Value>) {
-        apart(self.rest, out);
+        let Self {
+            page_id: _,
+            width: _,
+            height: _,
+            image,
+            rest,
+        } = self;
+        image.take_apart(out);
+        apart(rest, out);
     }
 }
 impl Port for Table {
     fn take_apart(self, out: &mut Vec<Value>) {
-        apart(self.rest, out);
-        self.cells.into_iter().for_each(|c| apart(c.rest, out));
+        let Self {
+            id: _,
+            rows: _,
+            cols: _,
+            cells,
+            rest,
+        } = self;
+        cells.into_iter().for_each(|c| c.take_apart(out));
+        apart(rest, out);
+    }
+}
+impl Line {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        let Self {
+            id: _,
+            source: _,
+            words,
+            rest,
+        } = self;
+        words.into_iter().for_each(|w| w.take_apart(out));
+        apart(rest, out);
+    }
+}
+impl Word {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        let Self {
+            readings,
+            locked: _,
+            rest,
+        } = self;
+        readings.into_iter().for_each(|r| r.take_apart(out));
+        apart(rest, out);
+    }
+}
+impl Reading {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        let Self {
+            slot: _,
+            text: _,
+            source: _,
+            wc: _,
+            rest,
+        } = self;
+        apart(rest, out);
+    }
+}
+impl Region {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        let Self {
+            id: _,
+            kind: _,
+            class: _,
+            polygon: _,
+            rest,
+        } = self;
+        apart(rest, out);
+    }
+}
+impl Cell {
+    fn take_apart(self, out: &mut Vec<Value>) {
+        let Self {
+            row: _,
+            col: _,
+            row_span: _,
+            col_span: _,
+            line_ids: _,
+            rest,
+        } = self;
+        apart(rest, out);
     }
 }
 impl Port for Inline {}

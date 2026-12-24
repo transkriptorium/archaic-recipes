@@ -5,7 +5,8 @@
 //!
 //! - A host can't take memory away from a part of itself: a function that is linked may use what the host has.
 //! - A thread can't be ended: a call that takes too long ends the page, but its thread goes on. See `never_ended`.
-//! - What ends a service's program ends the host: `std::process::exit`, `abort`, a stack that is used up.
+//! - What ends a service's program ends the host: `std::process::exit`, `abort`, a stack that is used up, a panic in the destructor of a `thread_local!`.
+//! - A service's program is new for each call. Here a `static` keeps its value, and a thread that the function starts goes on.
 //! - What a function prints goes where the host prints, and can be a page's words.
 use crate::{GlueError, GlueFn};
 use archaic_ports::{Fetched, with_images};
@@ -49,7 +50,7 @@ struct Here {
 
 /// By function, `name@version`.
 static HERE: Mutex<BTreeMap<String, Here>> = Mutex::new(BTreeMap::new());
-/// Somebody has given a turn back, or has kept it for good.
+/// Somebody has given a turn back.
 static TURN: Condvar = Condvar::new();
 
 fn all() -> MutexGuard<'static, BTreeMap<String, Here>> {
@@ -57,7 +58,7 @@ fn all() -> MutexGuard<'static, BTreeMap<String, Here>> {
 }
 
 /// The linked functions (`name@version`) with calls that should have ended and still run, and how many: so many processors this program has lost to them. When all turns
-/// of a function are lost, it is not called here any more.
+/// of a function are lost, a call of it waits for its turn in vain.
 pub fn never_ended() -> BTreeMap<String, usize> {
     let late = all()
         .iter()
@@ -76,15 +77,15 @@ fn turn(name: &str, turns: usize, wait: Duration) -> Result<(), GlueError> {
             h.on += 1;
             return Ok(());
         }
-        if h.late >= turns {
-            let n = h.late;
-            return Err(GlueError::failed(format!(
-                "it is not called any more, as {n} of its calls never ended"
-            )));
-        }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(GlueError::failed("it got no turn in time"));
+            // only now: a call that is a moment late gives its turn back
+            return Err(match h.late {
+                n if n >= turns => GlueError::failed(format!(
+                    "it is not called any more, as {n} of its calls never ended"
+                )),
+                _ => GlueError::failed("it got no turn in time"),
+            });
         }
         let woken = TURN.wait_timeout(all, left);
         all = woken.unwrap_or_else(PoisonError::into_inner).0;
@@ -187,7 +188,6 @@ pub fn call_within(
                     "a call of the glue function {name} goes on after its time; that makes {}, and each keeps a processor busy",
                     h.late
                 );
-                TURN.notify_all();
             }
             return Err(took_too_long(time));
         }
@@ -252,10 +252,11 @@ mod tests {
             (call(&F, "go", (SHORT, SHORT)), late(&F)),
             (Ok(b"{}".to_vec()), None)
         );
-        // many at once, as a host calls: no more are lost than there are turns
+        // many at once, as a host calls: no more are lost than there are turns, and the others hear why once their time to wait is over
+        let wait = SHORT * 6;
         let said: Vec<_> = std::thread::scope(|s| {
             let all: Vec<_> = (0..10)
-                .map(|_| s.spawn(|| call(&F, "wait", (SHORT, LONG))))
+                .map(|_| s.spawn(move || call(&F, "wait", (SHORT, wait))))
                 .collect();
             all.into_iter()
                 .map(|t| t.join().unwrap().unwrap_err().to_string())
@@ -267,13 +268,33 @@ mod tests {
             .filter(|e| e.contains("not called any more, as 4 of its calls"))
             .count();
         assert_eq!((long, alone, late(&F)), (4, 6, Some(4)), "{said:?}");
-        // also one that would end, and at once
-        let start = Instant::now();
-        assert!(call(&F, "go", (LONG, LONG)).is_err() && start.elapsed() < LONG / 2);
+        // also one that would end
+        assert!(call(&F, "go", (LONG, SHORT)).is_err());
         // they end after all, and it is called again
         drop(held);
         until(|| late(&F).is_none());
         assert!(call(&F, "go", (LONG, LONG)).is_ok());
+    }
+
+    /// All four can be a moment late at once, and a turn is free again right after.
+    #[test]
+    fn calls_that_are_a_moment_late_cost_no_other_call_its_turn() {
+        static F: GlueFn = one("brisk", |_, _| {
+            std::thread::sleep(Duration::from_millis(2));
+            Ok(b"{}".to_vec())
+        });
+        let few = Duration::from_millis(3);
+        let refused: usize = std::thread::scope(|s| {
+            let work = || (0..250).filter_map(|_| call(&F, "", (few, LONG)).err());
+            let count = move || {
+                work()
+                    .filter(|e| e.to_string().contains("not called"))
+                    .count()
+            };
+            let all: Vec<_> = (0..16).map(|_| s.spawn(count)).collect();
+            all.into_iter().map(|t| t.join().unwrap()).sum()
+        });
+        assert_eq!(refused, 0);
     }
 
     #[test]
