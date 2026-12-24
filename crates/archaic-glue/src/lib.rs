@@ -30,7 +30,7 @@ pub use error::GlueError;
 #[cfg(feature = "build")]
 pub use fingerprint::{brought_in, fingerprint};
 pub use params::Params;
-pub use program::{pack, program};
+pub use program::{pack, program, sent_with_the_call};
 
 /// Inputs and params in, output or error out, all as JSON.
 pub type CallJson = fn(inputs: &[u8], params: &[u8]) -> Result<Vec<u8>, GlueError>;

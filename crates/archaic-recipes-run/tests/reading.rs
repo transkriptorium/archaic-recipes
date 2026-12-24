@@ -20,7 +20,28 @@ const MIB: u64 = 1 << 20;
 /// What a document of `document()` takes when it is parsed, in lengths of its file; measured. Many small objects make it so much: a bad case, not a usual one.
 const PARSED: u64 = 25;
 
-struct Doc(Json);
+/// A parsed document. `Held` counts it from before the first byte is parsed until its memory is given back.
+struct Doc(Json, #[allow(dead_code)] Held);
+
+/// Documents in memory now, and the most there have been since `HELD_MOST` was set to 0.
+static HELD: AtomicUsize = AtomicUsize::new(0);
+static HELD_MOST: AtomicUsize = AtomicUsize::new(0);
+
+struct Held;
+impl Held {
+    fn new() -> Self {
+        HELD_MOST.fetch_max(HELD.fetch_add(1, SeqCst) + 1, SeqCst);
+        Held
+    }
+}
+impl Drop for Held {
+    fn drop(&mut self) {
+        // a document that is slow to go: whoever is let in before it is gone is counted beside it
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        HELD.fetch_sub(1, SeqCst);
+    }
+}
+
 impl AnyTsdo for Doc {
     fn to_json(&self) -> Result<Vec<u8>, String> {
         serde_json::to_vec(&self.0).map_err(|e| e.to_string())
@@ -72,8 +93,9 @@ impl TransformSet for Lines {
     fn needs(&self, _: &str, ins: &Ports, _: &Json) -> Result<Needs, String> {
         let d = doc(ins);
         d.page(|_, b| {
+            let held = Held::new();
             let page = serde_json::from_slice(b).map_err(|e| e.to_string())?;
-            Ok(Arc::new(Doc(page)))
+            Ok(Arc::new(Doc(page, held)))
         })?;
         self.read.fetch_add(1, SeqCst);
         // Nothing keeps the four apart, so they may all be in memory at once. Here they are, however busy the machine is.
@@ -165,7 +187,9 @@ async fn measure(tells: bool, file: &[u8], budget: u64) -> (u64, u64) {
             }
         })
         .collect();
-    std::fs::write("/proc/self/clear_refs", "5").unwrap();
+    HELD_MOST.store(0, SeqCst);
+    // where the peak can't be reset, only the figure of the process is wrong
+    let _ = std::fs::write("/proc/self/clear_refs", "5");
     let before = status("VmRSS:");
     let map = ServiceMap::default();
     let runs = pages.into_iter().map(|p| {
@@ -187,33 +211,27 @@ async fn measure(tells: bool, file: &[u8], budget: u64) -> (u64, u64) {
         assert_eq!(sum.pages_ok, 1, "{sum:?}");
     }
     assert_eq!(budget.reserved(), 0);
-    (status("VmHWM:") - before, budget.peak())
+    (status("VmHWM:").saturating_sub(before), budget.peak())
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn documents_are_read_inside_the_budget() {
     let mb = std::env::var("READING_MB").map_or(12, |n| n.parse().unwrap());
     let file = document(mb << 20);
-    if let Err(e) = std::fs::write("/proc/self/clear_refs", "5") {
-        eprintln!("SKIPPED: the memory peak cannot be reset here: {e}");
-        return;
-    }
     // room for one document and its reading, not for two
     let budget = file.len() as u64 * (PARSED + 1) * 3 / 2;
-    let mut took = vec![];
-    for tells in [true, false] {
+    for (tells, at_once) in [(true, 1), (false, 4)] {
         let (process, reserved) = measure(tells, &file, budget).await;
+        let held = HELD_MOST.load(SeqCst);
         println!(
-            "document {} MiB, `reading` {tells}: process {} MiB, reserved {} MiB, budget {} MiB",
+            "document {} MiB, `reading` {tells}: {held} at once, process {} MiB, reserved {} MiB, budget {} MiB",
             file.len() as u64 / MIB,
             process / MIB,
             reserved / MIB,
             budget / MIB
         );
-        took.push(process);
+        // The process says less: the allocator (glibc) keeps some of what a document gave back when the next one is read in another thread, so one
+        // document at a time can look like two. With `MALLOC_ARENA_MAX=1` it does not.
+        assert_eq!(held, at_once, "documents at once, `reading` {tells}");
     }
-    // One document and not four. Not the exact sum: the allocator keeps some of what each run gave back, more or less by which threads it ran on
-    // (`MALLOC_ARENA_MAX=1` keeps least).
-    let [with, without] = [took[0] / MIB, took[1] / MIB];
-    assert!(with * 8 < without * 5, "{with} MiB with, {without} without");
 }

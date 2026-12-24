@@ -1,14 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
+
+**Update archaic-deploy to 0.6.0 first**, then use the images of this version: an older one starts none of them.
 
 ### Breaking
 
 - `GlueFn::inputs` is a list of `Input { name, kind, optional }` and no longer of pairs.
+- The catalogue entry of a function says `closed`, and has `params_schema` and `optional`: an archaic-deploy that does not know these refuses it, and one that does refuses an entry without `closed`.
+- `Request` of a contract has the new variant `Multipart`.
+- `glue serve` fetches no images any more, and has no `--images-from` and `--image-max-mib` (`GLUE_IMAGES_FROM`, `GLUE_IMAGE_MAX_MIB`): the image comes with the call. So no function needs a way out of its network, and with `--closed` none starts with one.
+- Recipes that passed until now can be refused by `check`: a wrong option of `pero.lm`, `lines.policy` or `pero.to_doc`, and a `json` parameter whose `schema` has references, patterns or more than it may (see archaic-recipes-core).
 
 ### archaic-recipes-core, archaic-recipes-run
 
 - A set can say which inputs of a transform a recipe may leave unwired (`TransformSet::optional`, `Catalogue::optional`). A step that also works without the page's image then fits a recipe that starts from a document; one that needs the image is refused by `check`, as before.
+- A contract service can take an image and JSON in one request: `request: multipart` posts a form with the params first and a part for each input.
+- `fits` answers what a program that draws a recipe asks: which source fits an input and what is wrong with the others (`sources`), which steps give a type (`gives`), which turn one type into another (`turns`), and which could stand between a wire and an input, with the sources of their other inputs (`between`). Each source is tried with `check`, so there is no second set of rules. For each input of a step between, `Feed` says which wire it gets, how many fit (none is not the same as several) and whether it may stay unwired.
+- `Recipe::resolve_all` tells everything that is wrong with a run's parameters, the defaults among them, where `resolve` stops at the first. `resolve` is as before.
+- A `json` parameter's `schema` may have no `$ref`, `$dynamicRef`, `$recursiveRef`, `pattern` or `patternProperties`, no `format` `regex` or `uri-template`, at most 32 levels and 5,000 values, and fewer with a large default. With references that double at each level 1 KB of recipe text took seconds and gigabytes, and patterns can do the same.
+- `check` of a recipe with hundreds of steps one behind the other is faster; what it says is the same.
+- The public transforms `pero.lm`, `lines.policy` and `pero.to_doc` declare their options, so that `check` finds a wrong one before the run. The words in Spanish are under `x-es`.
 
 ### archaic-recipes-run
 
@@ -21,6 +33,11 @@
 ### archaic-glue-cli
 
 - The catalogue entry of a function says `closed`, without which archaic-deploy starts no such image, and has the schema of its params.
+- A kept input of a replay brings the page's images (`images`, base64), as the builder has no network. The builder refuses what is too large, and whoever comes while a job is on, before it reads the body. Its container needs 18944 MiB, 512 more than before.
+- `glue serve` refuses a form that can be read in two ways: a part without its empty line, a part with two names, anything behind the last mark. The JSON of a call has its limit of 1 MiB also beside images.
+- `glue builder` reads only bodies that are `application/json`, and ends a job by its name also while its body is still coming (409).
+- `glue check` refuses a name that leaves no room for the version behind it in the name of its service (58 characters in all).
+- The lines of a build show no folder of the builder, neither the job's nor that of the offered sources.
 
 ## 0.15.0
 

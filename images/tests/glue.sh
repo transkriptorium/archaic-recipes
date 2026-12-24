@@ -72,7 +72,7 @@ chmod 644 "$work/receipt"
 closed=(--read-only --cap-drop ALL --security-opt no-new-privileges)
 docker network create --internal $id-closed >/dev/null && docker network create $id-open >/dev/null
 folder() { echo "/work:rw,$1,nosuid,nodev,size=$2,mode=0700,uid=2000000123,gid=2000000123"; }
-docker run -d --name $id-builder --network $id-closed "${closed[@]}" --user 2000000123:2000000123 --memory 18432m --memory-swap 18432m --pids-limit 2048 \
+docker run -d --name $id-builder --network $id-closed "${closed[@]}" --user 2000000123:2000000123 --memory 18944m --memory-swap 18944m --pids-limit 2048 \
   --cpus 4 --tmpfs "$(folder exec 2048m)" -v "$work/receipt:/run/secrets/receipt:ro" "$builder" 8000 >/dev/null
 at() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
 b=http://$(at $id-builder):8000

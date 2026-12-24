@@ -141,6 +141,13 @@ fn contract_problem(
                 "`request: json` takes no image, pool or tsdo input",
             ))
         }
+        Request::Multipart
+            if k.inputs
+                .values()
+                .any(|t| matches!(t, PortType::Pool | PortType::Tsdo)) =>
+        {
+            Some(("inputs", "`request: multipart` takes no pool or tsdo input"))
+        }
         _ => None,
     }
 }
@@ -164,6 +171,11 @@ fn resolve<'a>(r: &'a Recipe, wire: &str) -> Option<(PortType, Option<&'a str>)>
     }
     let n = r.nodes.iter().find(|n| n.id == head)?;
     Some((*n.outputs.get(port)?, Some(n.id.as_str())))
+}
+
+/// The type of what a wire carries.
+pub(crate) fn type_of(r: &Recipe, wire: &str) -> Option<PortType> {
+    resolve(r, wire).map(|(t, _)| t)
 }
 
 /// Whether transform `n` carries many on its port `port`.
@@ -492,16 +504,18 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
 
     // Kahn's algorithm; whatever never becomes ready is on or behind a cycle.
     let mut order: Vec<&str> = Vec::new();
+    let mut done: BTreeSet<&str> = BTreeSet::new();
     while order.len() < deps.len() {
         let ready: Vec<&str> = deps
             .iter()
-            .filter(|(id, d)| !order.contains(id) && d.iter().all(|x| order.contains(x)))
+            .filter(|(id, d)| !done.contains(*id) && d.iter().all(|x| done.contains(x)))
             .map(|(id, _)| *id)
             .collect();
         if ready.is_empty() {
             errs.push(CheckError::Cycle);
             break;
         }
+        done.extend(&ready);
         order.extend(ready);
     }
 

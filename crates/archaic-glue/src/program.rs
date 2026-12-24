@@ -13,6 +13,11 @@ pub struct Head {
     pub images: Vec<(String, usize)>,
 }
 
+/// The link a function sees for an image that comes with the call, by its port. It leads nowhere, and is the same in every host, so the function's output is too.
+pub fn sent_with_the_call(port: &str) -> String {
+    format!("https://call.invalid/{port}")
+}
+
 /// One call as the program reads it; `images` by their links.
 pub fn pack(inputs: &[u8], params: &[u8], images: &[(String, Vec<u8>)]) -> Vec<u8> {
     let head = Head {
