@@ -3,7 +3,7 @@
 use crate::check::{CheckError, check, type_of};
 use crate::ports::{Catalogue, PortType, ServiceSig};
 use crate::recipe::{Each, Node, NodeKind, Recipe, Wire};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// A step that a recipe could have, with its ports.
 #[derive(Debug, Clone)]
@@ -28,10 +28,18 @@ pub struct Between<'a> {
     pub name: &'a str,
     /// Its output for the input that asked.
     pub output: String,
-    /// The source of each of its inputs: the wire itself, and for the others the only one that fits. None: there is no such one, someone has to choose.
-    pub inputs: BTreeMap<String, Option<String>>,
-    /// Those of its inputs that may stay unwired. Only the wire itself goes into one of them: whether the step is to have more is for a person to say.
-    pub optional: BTreeSet<String>,
+    pub inputs: BTreeMap<String, Feed>,
+}
+
+/// What an input of a step between gets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Feed {
+    /// The wire that was asked for, or the only one that fits. None: someone has to choose, `fit` says out of how many.
+    pub wire: Option<String>,
+    /// How many wires of the recipe fit. 0: nothing in it gives this yet.
+    pub fit: usize,
+    /// It may stay unwired. Only the wire that was asked for goes into such an input: whether the step is to have more is for a person to say.
+    pub optional: bool,
 }
 
 fn steps(cat: &Catalogue) -> impl Iterator<Item = StepType<'_>> {
@@ -242,19 +250,27 @@ pub fn between<'a>(
         with.nodes[at].inputs.insert(takes.clone(), Wire { from });
         let mut inputs = BTreeMap::new();
         for p in step.sig.inputs.keys() {
-            let only = if *p == takes {
-                Some(wire.to_owned())
-            } else if optional.contains(p) {
-                None
-            } else {
-                let all = tried(&with, &light, &id, p).into_iter();
-                let mut fit = all.filter(|s| s.problems.is_empty()).map(|s| s.wire);
-                fit.next().filter(|_| fit.next().is_none())
+            let all = tried(&with, &light, &id, p).into_iter();
+            let fit: Vec<String> =
+                (all.filter(|s| s.problems.is_empty()).map(|s| s.wire)).collect();
+            let optional = optional.contains(p);
+            let wire = match &fit[..] {
+                _ if *p == takes => Some(wire.to_owned()),
+                [only] if !optional => Some(only.clone()),
+                _ => None,
             };
-            inputs.insert(p.clone(), only);
+            let fit = fit.len();
+            inputs.insert(
+                p.clone(),
+                Feed {
+                    wire,
+                    fit,
+                    optional,
+                },
+            );
         }
-        for (p, only) in &inputs {
-            if let Some(from) = only.clone() {
+        for (p, feed) in &inputs {
+            if let Some(from) = feed.wire.clone() {
                 with.nodes[at].inputs.insert(p.clone(), Wire { from });
             }
         }
@@ -266,7 +282,6 @@ pub fn between<'a>(
                 name: step.name,
                 output,
                 inputs,
-                optional,
             });
         }
     }
