@@ -175,7 +175,9 @@ pub fn layout_client(services: &ServiceMap, client: &reqwest::Client) -> Option<
 
 /// The env var if set (one URL), else the service's entry.
 fn pool(var: &str, service: &str, services: &ServiceMap) -> Option<Pool> {
-    pool_at(std::env::var(var).ok(), services.0.get(service))
+    let mut p = pool_at(std::env::var(var).ok(), services.0.get(service))?;
+    p.answer.service = service.to_string();
+    Some(p)
 }
 
 /// `url`, if there is a good one, in the place of `entry`'s: its calls are still those of the service, so its watch stays.
@@ -185,7 +187,9 @@ fn pool_at(url: Option<String>, entry: Option<&Pool>) -> Option<Pool> {
         .and_then(|u| Pool::single(&u).ok());
     match own {
         Some(mut p) => {
-            p.watch = entry.and_then(|e| e.watch.clone());
+            if let Some(e) = entry {
+                (p.watch, p.answer) = (e.watch.clone(), e.answer.clone());
+            }
             Some(p)
         }
         None => entry.cloned(),
@@ -239,10 +243,11 @@ pub fn chats(
     let keys = models.iter().filter(|(_, m)| served(m));
     let keys = keys.map(|(k, _)| k.as_str()).chain(["vllm"]);
     keys.filter_map(|k| {
-        let p = match k {
+        let mut p = match k {
             "vllm" => vllm_pool(services),
             _ => services.0.get(k).cloned(),
         }?;
+        p.answer.service = k.to_string();
         let model = services
             .0
             .get(k)

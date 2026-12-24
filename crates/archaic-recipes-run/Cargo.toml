@@ -16,7 +16,7 @@ flate2 = "1.1.11"
 futures = "0.3.34"
 nutype.workspace = true
 quick-xml.workspace = true
-archaic-recipes-core = { version = "0.16.1", path = "../archaic-recipes-core" }
+archaic-recipes-core = { version = "0.17.0", path = "../archaic-recipes-core" }
 reqwest.workspace = true
 rustc-hash = "2.1.4"
 serde = { workspace = true, features = ["derive"] }
@@ -25,5 +25,8 @@ serde_yaml.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+flate2 = "1.1"
+# unpacks answers, as the client of a host may
+reqwest = { workspace = true, features = ["gzip"] }
 axum = "0.8.9"
 jsonschema.workspace = true

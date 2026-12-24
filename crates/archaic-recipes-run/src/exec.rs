@@ -205,12 +205,15 @@ impl Ctx<'_> {
             .0
             .get(entry)
             .ok_or(format!("service `{entry}` is not in services.yaml"))?;
+        let mut pool = pool.clone();
+        // a host that makes its own pools gives them no name
+        pool.answer.service = service.to_string();
         let k = self.contracts.get(service);
         let mut headers = k.map(|k| k.headers.clone()).unwrap_or_default();
         headers.extend(n.headers.clone());
         Ok(service::ServiceClient {
             client: self.client.clone(),
-            pool: pool.clone(),
+            pool,
             path: match k {
                 Some(k) if path.is_empty() => k.path.clone(),
                 _ => path.to_string(),

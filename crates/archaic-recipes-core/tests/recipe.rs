@@ -181,6 +181,26 @@ fn text_recipe(nodes: &str) -> Recipe {
     .unwrap()
 }
 
+/// It stands in front of what the step says: `a: b` would make more of it.
+#[test]
+fn an_id_is_a_plain_word() {
+    let of = |id: &str| {
+        let r = text_recipe(&format!(
+            "  - {{id: \"{id}\", name: one, inputs: {{x: input.t}}, outputs: {{o: text}}}}\n"
+        ));
+        let all = check(&r, &text_cat()).err().unwrap_or_default();
+        let bad =
+            |e: &&CheckError| matches!(e, CheckError::BadText { at, .. } if at.ends_with(", id"));
+        all.iter().filter(bad).count()
+    };
+    for good in ["read", "layout-fix", "A_1"] {
+        assert_eq!(of(good), 0, "{good}");
+    }
+    for bad in ["a: b", "a b", "a.b", "é", "a\\nb", ""] {
+        assert_eq!(of(bad), 1, "{bad}");
+    }
+}
+
 #[test]
 fn rejects_self_loop() {
     let r = text_recipe("  - {id: a, name: one, inputs: {x: a.o}, outputs: {o: text}}\n");

@@ -48,7 +48,9 @@ impl LayoutClient for HttpLayout {
                     .and_then(|r| r.error_for_status());
                 match r {
                     Ok(r) => {
-                        let j: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
+                        let limit = &self.pool.answer;
+                        let body = limit.read(r).await.map_err(|(e, _)| e)?;
+                        let j = limit.json(&body).map_err(|(e, _)| e)?;
                         return serde_json::from_value(j["regions"].clone())
                             .map_err(|e| format!("no `regions`: {e}"));
                     }
