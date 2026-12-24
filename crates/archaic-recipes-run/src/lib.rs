@@ -9,6 +9,7 @@ pub mod ink;
 pub mod items;
 pub mod jpeg;
 pub mod layout_http;
+pub mod pairs;
 pub mod pero;
 pub mod pool;
 pub mod service;

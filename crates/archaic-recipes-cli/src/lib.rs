@@ -17,7 +17,6 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
-mod pairs;
 mod steps;
 mod store;
 #[cfg(test)]
@@ -25,7 +24,7 @@ mod store;
 mod tiles;
 mod writer;
 use archaic_recipes_run::TransformSet;
-use pairs::Paired;
+use archaic_recipes_run::pairs::{self, Paired};
 use store::put;
 use writer::{OPEN, Writer, suffixes};
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### archaic-recipes-run
+
+- `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
+
 ## 0.16.0
 
 **Update archaic-deploy to 0.6.0 first**, then use the images of this version: an older one starts none of them.
