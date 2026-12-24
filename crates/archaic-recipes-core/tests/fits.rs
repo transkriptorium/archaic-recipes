@@ -1,5 +1,5 @@
 //! What fits where, as `check` says it.
-use archaic_recipes_core::fits::{Feed, StepType, between, gives, sources, turns};
+use archaic_recipes_core::fits::{Feed, StepType, between, between_while, gives, sources, turns};
 use archaic_recipes_core::{Catalogue, CheckError, PortType, Recipe, ServiceSig, check};
 use std::collections::BTreeMap;
 
@@ -452,6 +452,24 @@ fn what_is_offered_is_what_check_accepts() {
     );
 }
 
+/// Whoever asks can say when it has been long enough, and hears that there may be more.
+#[test]
+fn what_could_stand_between_ends_when_it_is_told_to() {
+    let (r, cat) = (recipe(STEPS), cat());
+    let ask = |mut left: usize| {
+        between_while(&r, &cat, "layout.regions", "split", "alto", &mut || {
+            left = left.wrapping_sub(1);
+            left != usize::MAX
+        })
+    };
+    let (all, whole) = ask(9);
+    assert_eq!((all.len(), whole), (2, true));
+    assert_eq!(all, between(&r, &cat, "layout.regions", "split", "alto"));
+    let (some, whole) = ask(1);
+    assert_eq!((&some[..], whole), (&all[..1], false));
+    assert_eq!(ask(0), (vec![], false));
+}
+
 /// By hand, in a release build: `cargo test --release -p archaic-recipes-core --test fits -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -480,4 +498,36 @@ fn how_long(steps: usize) {
         r.nodes.len(),
         start.elapsed()
     );
+}
+
+/// By hand, in a release build: a real pack has a dozen steps that make a page of a page, and each is tried.
+#[test]
+#[ignore]
+fn how_long_a_dozen_candidates_take() {
+    let mut cat = cat();
+    for i in 0..12 {
+        let page = [("alto", PortType::Doc)];
+        cat.transforms.insert(format!("page{i}"), sig(&page, &page));
+    }
+    let step = |i: usize| {
+        let from = if i == 0 {
+            "merge".to_owned()
+        } else {
+            format!("s{}", i - 1)
+        };
+        format!(
+            "  - {{id: s{i}, name: page0, inputs: {{alto: {from}.alto}}, outputs: {{alto: doc}}}}\n"
+        )
+    };
+    let many: String = (0..490).map(step).collect();
+    let r = recipe(&format!("{STEPS}{many}"));
+    for wire in ["merge.alto", "s400.alto"] {
+        let start = std::time::Instant::now();
+        let n = between(&r, &cat, wire, "s0", "alto").len();
+        println!(
+            "{} steps: {n} between {wire} and the first in {:?}",
+            r.nodes.len(),
+            start.elapsed()
+        );
+    }
 }

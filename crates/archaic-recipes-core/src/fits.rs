@@ -109,6 +109,14 @@ fn tried(r: &Recipe, cat: &Catalogue, node: &str, port: &str) -> Vec<Source> {
     let reads: HashSet<&str> = me.inputs.values().map(|w| step_of(&w.from)).collect();
     let near = r.nodes.iter().filter(|n| reads.contains(n.id.as_str()));
     let near: Vec<Node> = near.filter(|n| n.id != node).map(alone).collect();
+    // copied once and without its steps: a long recipe has hundreds of wires to try
+    let mut bare = r.clone();
+    bare.nodes.clear();
+    bare.outputs.clear();
+    bare.params.clear();
+    bare.stages.clear();
+    bare.service_models.clear();
+    bare.types.clear();
     let small = |wire: Option<&str>, more: Option<Node>| {
         let mut me = me.clone();
         if let Some(from) = wire.map(str::to_owned) {
@@ -118,12 +126,7 @@ fn tried(r: &Recipe, cat: &Catalogue, node: &str, port: &str) -> Vec<Source> {
         let nodes = near.iter().cloned().chain(more).chain([me]).collect();
         let small = Recipe {
             nodes,
-            outputs: vec![],
-            params: vec![],
-            stages: vec![],
-            service_models: BTreeMap::new(),
-            types: BTreeMap::new(),
-            ..r.clone()
+            ..bare.clone()
         };
         let errs = check(&small, cat).err().unwrap_or_default();
         let errs = errs.into_iter().filter(|e| of(e, node));
@@ -207,10 +210,22 @@ pub fn between<'a>(
     node: &str,
     port: &str,
 ) -> Vec<Between<'a>> {
+    between_while(r, cat, wire, node, port, &mut || true).0
+}
+
+/// `between`, for as long as `go_on` says so; it is asked before each step is tried. False beside the answer: there may be more.
+pub fn between_while<'a>(
+    r: &Recipe,
+    cat: &'a Catalogue,
+    wire: &str,
+    node: &str,
+    port: &str,
+    go_on: &mut dyn FnMut() -> bool,
+) -> (Vec<Between<'a>>, bool) {
     let to = r.nodes.iter().find(|n| n.id == node);
     let to = to.and_then(|n| sig_of(cat, n)?.inputs.get(port).copied());
     let (Some(from), Some(to)) = (type_of(r, wire), to) else {
-        return vec![];
+        return (vec![], true);
     };
     // a name no step of the recipe has
     let mut id = String::from("between");
@@ -222,6 +237,9 @@ pub fn between<'a>(
     let before = wrong(r);
     let mut out = vec![];
     for step in turns(cat, from, to) {
+        if !go_on() {
+            return (out, false);
+        }
         // of a service every input is needed
         let optional = match step.service {
             true => None,
@@ -285,7 +303,7 @@ pub fn between<'a>(
             });
         }
     }
-    out
+    (out, true)
 }
 
 fn new_node(id: &str, step: &StepType) -> Node {

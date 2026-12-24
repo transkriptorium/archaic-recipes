@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### archaic-recipes-core
+
+- `fits` is quicker with long recipes: `sources` takes 2 ms with 500 steps where it took 110, and `between` 0.1 to 0.6 s where it took 2 to 2.6. For every wire that was tried the whole recipe had been copied.
+- `fits::between_while` is `between` with an end: it asks before each step it tries whether to go on, and says whether it tried them all.
+
 ### archaic-recipes-run
 
 - `pairs`: which page image goes with which page document, by name. It was in the command line, which works as before; a host that takes both can now use the same rules.
