@@ -1,5 +1,5 @@
 //! What fits where, as `check` says it.
-use archaic_recipes_core::fits::{StepType, between, gives, sources, turns};
+use archaic_recipes_core::fits::{Feed, StepType, between, gives, sources, turns};
 use archaic_recipes_core::{Catalogue, CheckError, PortType, Recipe, ServiceSig, check};
 use std::collections::BTreeMap;
 
@@ -8,6 +8,15 @@ fn sig(i: &[(&str, PortType)], o: &[(&str, PortType)]) -> ServiceSig {
     ServiceSig {
         inputs: m(i),
         outputs: m(o),
+    }
+}
+
+fn feed(wire: Option<&str>, fit: usize, optional: bool) -> Feed {
+    let wire = wire.map(String::from);
+    Feed {
+        wire,
+        fit,
+        optional,
     }
 }
 
@@ -205,8 +214,8 @@ fn a_step_between_says_where_its_other_inputs_come_from() {
     );
     assert_eq!(b[1].output, "alto");
     let want: BTreeMap<_, _> = [
-        ("layout".to_string(), Some("layout.regions".to_string())),
-        ("pero".to_string(), Some("pero.pero".to_string())),
+        ("layout".to_string(), feed(Some("layout.regions"), 1, false)),
+        ("pero".to_string(), feed(Some("pero.pero"), 1, false)),
     ]
     .into();
     assert_eq!(b[1].inputs, want);
@@ -215,7 +224,12 @@ fn a_step_between_says_where_its_other_inputs_come_from() {
         "{STEPS}  - {{id: more, service: pero, path: /p, inputs: {{image: input.image}}, outputs: {{pero: pero_result}}}}\n"
     ));
     let b = between(&two, &cat, "layout.regions", "split", "alto");
-    assert_eq!(b[1].inputs["pero"], None);
+    assert_eq!(b[1].inputs["pero"], feed(None, 2, false));
+    // no step gives lines: that is another thing to say
+    let none = recipe(&STEPS.replace("{id: pero, service: pero, path: /p, inputs: {image: input.image}, outputs: {pero: pero_result}}", "{id: pero, name: list, inputs: {layout: layout.regions}, outputs: {list: json}}"));
+    let b = between(&none, &cat, "layout.regions", "split", "alto");
+    let merge = b.iter().find(|b| b.name == "merge").unwrap();
+    assert_eq!(merge.inputs["pero"], feed(None, 0, false));
     // a step that would close a circle is none
     assert!(between(&r, &cat, "join.alto", "layout", "image").is_empty());
 }
@@ -254,24 +268,13 @@ fn an_input_that_may_stay_unwired_is_offered_and_never_missing() {
     let all = between(&r, &cat, "merge.alto", "fix", "alto");
     let ask = all.iter().find(|b| b.name == "ask").unwrap();
     // one image would fit, and whether the step is to see it is for a person to say
-    let page = ("page".to_string(), Some("merge.alto".to_string()));
-    assert_eq!(
-        ask.inputs,
-        [
-            ("hint".to_string(), None),
-            ("image".to_string(), None),
-            page
-        ]
-        .into()
-    );
-    assert_eq!(
-        ask.optional,
-        ["hint".to_string(), "image".to_string()].into()
-    );
+    assert_eq!(ask.inputs["image"], feed(None, 1, true));
+    assert_eq!(ask.inputs["hint"], feed(None, 1, true));
+    assert_eq!(ask.inputs["page"].wire.as_deref(), Some("merge.alto"));
     // from an image: it is what the wire carries that is wired
     let turned = between(&r, &cat, "input.image", "fix", "alto");
     let ask = turned.iter().find(|b| b.name == "ask").unwrap();
-    assert_eq!(ask.inputs["image"].as_deref(), Some("input.image"));
+    assert_eq!(ask.inputs["image"].wire.as_deref(), Some("input.image"));
 }
 
 #[test]
@@ -399,7 +402,7 @@ fn what_is_offered_is_what_check_accepts() {
                     let inputs: Vec<String> = b
                         .inputs
                         .iter()
-                        .filter_map(|(p, w)| Some(format!("{p}: {}", w.as_ref()?)))
+                        .filter_map(|(p, w)| Some(format!("{p}: {}", w.wire.as_ref()?)))
                         .collect();
                     let outputs: Vec<String> = sig
                         .outputs
@@ -424,7 +427,7 @@ fn what_is_offered_is_what_check_accepts() {
                     let left = b
                         .inputs
                         .iter()
-                        .filter(|(p, w)| w.is_none() && !b.optional.contains(*p))
+                        .filter(|(_, f)| f.wire.is_none() && !f.optional)
                         .count();
                     let new: Vec<String> = errors(&with)
                         .into_iter()
