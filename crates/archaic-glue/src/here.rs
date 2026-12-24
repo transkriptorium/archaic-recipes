@@ -46,6 +46,8 @@ struct Here {
     on: usize,
     /// Of these, the ones that go on after their time. They keep their turn.
     late: usize,
+    /// When the last of them became late.
+    lost: Option<Instant>,
 }
 
 /// By function, `name@version`.
@@ -77,7 +79,10 @@ fn turn(name: &str, turns: usize, wait: Duration) -> Result<(), GlueError> {
             h.on += 1;
             return Ok(());
         }
-        let left = until.saturating_duration_since(Instant::now());
+        // all are lost: whoever comes later waits only as long as the first one, or a run of a thousand pages would wait a thousand times
+        let lost = h.lost.filter(|_| h.late >= turns).map(|t| t + wait);
+        let end = lost.map_or(until, |l| l.min(until));
+        let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             // only now: a call that is a moment late gives its turn back
             return Err(match h.late {
@@ -184,6 +189,7 @@ pub fn call_within(
                 let mut all = all();
                 let h = all.entry(name.clone()).or_default();
                 h.late += 1;
+                h.lost = Some(Instant::now());
                 eprintln!(
                     "a call of the glue function {name} goes on after its time; that makes {}, and each keeps a processor busy",
                     h.late
@@ -274,6 +280,30 @@ mod tests {
         drop(held);
         until(|| late(&F).is_none());
         assert!(call(&F, "go", (LONG, LONG)).is_ok());
+    }
+
+    /// A run of a thousand pages must not wait a thousand times for a function that is lost.
+    #[test]
+    fn who_comes_when_all_turns_are_lost_waits_no_longer_than_the_first() {
+        static GO: Mutex<()> = Mutex::new(());
+        static F: GlueFn = one("lost", |_, _| {
+            drop(GO.lock());
+            Ok(b"{}".to_vec())
+        });
+        let held = GO.lock().unwrap();
+        std::thread::scope(|s| (0..4).for_each(|_| drop(s.spawn(|| call(&F, "", (SHORT, LONG))))));
+        assert_eq!(late(&F), Some(4));
+        let start = Instant::now();
+        let wait = Duration::from_millis(400);
+        for _ in 0..10 {
+            let e = call(&F, "", (LONG, wait)).unwrap_err().to_string();
+            assert!(e.contains("not called any more"), "{e}");
+        }
+        assert!(start.elapsed() < wait * 3, "{:?}", start.elapsed());
+        // a turn that comes back is taken, however long ago they were lost
+        drop(held);
+        until(|| late(&F).is_none());
+        assert!(call(&F, "", (LONG, Duration::ZERO)).is_ok());
     }
 
     /// All four can be a moment late at once, and a turn is free again right after.

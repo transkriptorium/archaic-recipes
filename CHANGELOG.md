@@ -20,7 +20,7 @@
 
 ### archaic-glue
 
-- `call_here` calls a function that is linked into a host and holds it to what it may have as a service: 60 s, 8 MiB of JSON in, 64 KiB of params, 64 MiB of images, 8 MiB out, and four calls at once, two with images (`TIME_MAX`, `JSON_MAX`, `PARAMS_MAX`, `IMAGES_MAX`, `OUTPUT_MAX`, `at_once`). The errors are the same to the letter. What can't be the same is in `docs/glue.md`: **`process::exit`, `abort` and a stack that is used up end the host**, a `static` keeps its value from call to call, its memory is not held, a call that never ends keeps a thread, a processor and its turn, and what it prints is in the host's log. When all turns of a function are lost, a call waits its 20 s for nothing and says so; `never_ended` says which these are.
+- `call_here` calls a function that is linked into a host and holds it to what it may have as a service: 60 s, 8 MiB of JSON in, 64 KiB of params, 64 MiB of images, 8 MiB out, and four calls at once, two with images (`TIME_MAX`, `JSON_MAX`, `PARAMS_MAX`, `IMAGES_MAX`, `OUTPUT_MAX`, `at_once`). The errors are the same to the letter. What can't be the same is in `docs/glue.md`: **`process::exit`, `abort` and a stack that is used up end the host**, a `static` keeps its value from call to call, its memory is not held, a call that never ends keeps a thread, a processor and its turn, and what it prints is in the host's log. When all turns of a function are lost, calls say so, at the latest 20 s after the last turn was lost; `never_ended` says which these are.
 - An output that is nested more than 120 levels deep is an error of the function in both tiers, found before anything reads or drops it. Params have a limit of 64 KiB in both.
 
 ### archaic-glue-cli

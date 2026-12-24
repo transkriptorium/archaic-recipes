@@ -308,13 +308,15 @@ fn prints(tokens: TokenStream) -> Option<&'static str> {
 
 /// What of a call would still be there in the next one, or after its end, when the function is linked into a host: a `static` that can change, which could carry one
 /// client's page into another's, and a thread that nobody waits for. A second net too: another name for the type is not seen here.
-fn stays(tokens: TokenStream) -> Option<String> {
+fn stays(tokens: TokenStream, ours: bool) -> Option<String> {
     const CHANGE: [&str; 6] = ["Mutex", "RwLock", "Cell", "RefCell", "OnceCell", "OnceLock"];
+    // `ours`: `Cell` is that of a table
     let changes = |t: &str| {
+        let cell = |w: &str| {
+            w == "Cell" && (ours || t.contains("archaic_ports::Cell")) && !t.contains("cell::Cell")
+        };
         let mut words = t.split(|c: char| !c.is_alphanumeric());
-        words
-            .find(|w| CHANGE.contains(w) || w.starts_with("Atomic"))
-            .is_some()
+        words.any(|w| CHANGE.contains(&w) && !cell(w) || w.starts_with("Atomic"))
     };
     let all: Vec<_> = tokens.into_iter().collect();
     for (n, t) in all.iter().enumerate() {
@@ -323,30 +325,30 @@ fn stays(tokens: TokenStream) -> Option<String> {
                 .map(|n| all[n].to_string())
                 .unwrap_or_default()
         };
+        let of_thread = || before(1) == ":" && before(3) == "thread";
         match t {
             TokenTree::Group(g) => {
-                if let Some(found) = stays(g.stream()) {
+                if let Some(found) = stays(g.stream(), ours) {
                     return Some(found);
                 }
                 // `thread::{spawn}`
                 let words = g.stream().to_string();
-                if before(1) == ":"
-                    && before(3) == "thread"
-                    && words.split([' ', ',']).any(|w| w == "spawn")
+                let mut words = words.split([' ', ',']);
+                if let Some(w) = words
+                    .find(|w| ["spawn", "Builder"].contains(w))
+                    .filter(|_| of_thread())
                 {
-                    return Some("thread::spawn".into());
+                    return Some(format!("thread::{w}"));
                 }
             }
-            TokenTree::Ident(i) if i == "spawn" || i == "Builder" => {
-                if before(1) == ":" && before(3) == "thread" {
-                    return Some(format!("thread::{i}"));
-                }
+            TokenTree::Ident(i) if (i == "spawn" || i == "Builder") && of_thread() => {
+                return Some(format!("thread::{i}"));
             }
             // and not the lifetime
             TokenTree::Ident(i) if i == "static" && before(1) != "'" => {
                 let item = all[n + 1..].iter().map(ToString::to_string);
                 let ty: Vec<_> = item.take_while(|t| t != "=" && t != ";").collect();
-                if changes(&ty.join(" ")) {
+                if changes(&ty.concat()) {
                     return Some(format!("static {}", ty[0]));
                 }
             }
@@ -354,6 +356,21 @@ fn stays(tokens: TokenStream) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether a file calls the cell of a table `Cell`, and not the one of the standard library that can change.
+fn has_our_cell(tokens: &TokenStream) -> bool {
+    let text = tokens.to_string().replace(' ', "");
+    let mut lists = text.split("archaic_ports::").skip(1);
+    lists.any(|l| match l.strip_prefix('{') {
+        Some(l) => l
+            .split('}')
+            .next()
+            .unwrap_or_default()
+            .split(',')
+            .any(|n| n == "Cell"),
+        None => l.starts_with("Cell") || l.starts_with('*'),
+    })
 }
 
 fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
@@ -375,10 +392,11 @@ fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
                 );
                 return Err(Wrong::new("print_not_allowed", &file, &[("macro", m)], e));
             }
-            if let Some(what) = own.and_then(stays) {
+            let ours = tokens.as_ref().is_some_and(has_our_cell);
+            if let Some(what) = own.and_then(|t| stays(t, ours)) {
                 let file = named(&path);
                 let e = format!(
-                    "{file}: nothing of a call may stay when it is over (`{what}`): the next one can be another client's page"
+                    "{file}: nothing of a call may stay when it is over (`{what}`): the next one can be another client's page. For something fixed use a `LazyLock`"
                 );
                 return Err(Wrong::new(
                     "state_not_allowed",

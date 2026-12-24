@@ -375,11 +375,25 @@ fn nothing_of_a_call_stays() {
             "thread::spawn",
         ),
         ("fn f() { std::thread::Builder::new(); }", "thread::Builder"),
+        (
+            "use std::thread::{Builder, sleep}; fn f() { Builder::new(); }",
+            "thread::Builder",
+        ),
+        ("static HEAD: Mutex2<Cell<u8>> = x;", "static HEAD"),
+        (
+            "use archaic_ports::Cell; static HEAD: M<std::cell::Cell<u8>> = x;",
+            "static HEAD",
+        ),
     ] {
         let e = with(what).unwrap_err();
         assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
     }
+    let e = with("static LAST: std::sync::OnceLock<u8> = std::sync::OnceLock::new();").unwrap_err();
+    assert!(e.message.contains("use a `LazyLock`"), "{e}");
     for fine in [
+        "use archaic_ports::Cell; static HEAD: LazyLock<Vec<Cell>> = LazyLock::new(Vec::new);",
+        "use archaic_ports::{Table, Cell}; static HEAD: LazyLock<Vec<Cell>> = LazyLock::new(Vec::new);",
+        "static HEAD: LazyLock<Vec<archaic_ports::Cell>> = LazyLock::new(Vec::new);",
         "static WORDS: [&str; 2] = [\"a\", \"b\"];",
         "static RE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(Vec::new);",
         "fn f(a: &'static str) { let m = std::cell::RefCell::new(a); std::thread::scope(|s| { s.spawn(|| ()); }); }",
