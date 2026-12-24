@@ -35,7 +35,7 @@ impl Signature {
 
     /// Calls that run at once in one service.
     pub fn at_once(&self) -> usize {
-        if self.takes_an_image() { 2 } else { 4 }
+        archaic_glue::at_once(self.takes_an_image())
     }
 
     /// What the container of the service needs, in MiB, so that no call can end it: all calls at their limit, the images on their way through, and `glue`.

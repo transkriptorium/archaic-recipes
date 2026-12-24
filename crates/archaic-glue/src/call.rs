@@ -68,22 +68,58 @@ fn quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
         }));
     });
     INSIDE.set(true);
-    let r = catch_unwind(AssertUnwindSafe(f));
-    INSIDE.set(false);
-    r.map_err(|p| {
+    let r = catch_unwind(AssertUnwindSafe(f)).map_err(|p| {
         let text = p.downcast_ref::<&str>().map(|s| s.to_string());
         let text = text.or_else(|| p.downcast_ref::<String>().cloned());
+        // what it panicked with can be anything, and panic once more when it goes. Then what that panic brings is left where it is
+        if let Err(p) = catch_unwind(AssertUnwindSafe(move || drop(p))) {
+            std::mem::forget(p);
+        }
         text.unwrap_or_else(|| "without a text".into())
-    })
+    });
+    INSIDE.set(false);
+    r
 }
 
-/// Whether there are more than `n` levels.
-fn deeper(v: &Value, n: usize) -> bool {
-    match v {
-        Value::Array(a) => n == 0 || a.iter().any(|v| deeper(v, n - 1)),
-        Value::Object(m) => n == 0 || m.values().any(|v| deeper(v, n - 1)),
-        _ => false,
+/// Counts the levels while something is written to nowhere, and stops where there are too many: whatever writes goes no deeper then.
+struct Levels(usize);
+
+/// No reader takes more than 128, and the output's port is one.
+const LEVELS_MAX: usize = 120;
+
+impl Levels {
+    fn down(&mut self) -> std::io::Result<()> {
+        self.0 += 1;
+        match self.0 > LEVELS_MAX {
+            true => Err(std::io::ErrorKind::InvalidData.into()),
+            false => Ok(()),
+        }
     }
+    fn up(&mut self) -> std::io::Result<()> {
+        self.0 -= 1;
+        Ok(())
+    }
+}
+
+impl serde_json::ser::Formatter for Levels {
+    fn begin_array<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.down()
+    }
+    fn end_array<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.up()
+    }
+    fn begin_object<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.down()
+    }
+    fn end_object<W: ?Sized + std::io::Write>(&mut self, _: &mut W) -> std::io::Result<()> {
+        self.up()
+    }
+}
+
+fn too_deep(out: &impl Serialize) -> bool {
+    let mut to = serde_json::Serializer::with_formatter(std::io::sink(), Levels(0));
+    // any other error comes again where it is told
+    out.serialize(&mut to).is_err_and(|e| e.is_io())
 }
 
 /// `read` takes the inputs, `run` is the function.
@@ -98,11 +134,12 @@ pub fn call<I, P: Params, O: Serialize>(
     // the same answer in both tiers, instead of a broken page here and a broken connection there
     let out = quiet(|| run(ins, &given));
     let out = out.map_err(|e| GlueError::failed(format!("the function panicked: {e}")))??;
-    let out = serde_json::to_value(&out).map(json::sorted);
-    // no reader takes more, and a service's answer is read
-    if out.as_ref().is_ok_and(|v| deeper(v, 120)) {
+    // Asked first: with some ten thousand levels it would end the whole program, by reading it as well as by throwing it away. So it is not thrown away.
+    if too_deep(&out) {
+        std::mem::forget(out);
         return Err(GlueError::failed("its output is nested too deep"));
     }
+    let out = serde_json::to_value(&out).map(json::sorted);
     let out = out.and_then(|v| {
         serde_json::to_vec(&Value::Object(
             [(f.output.0.to_string(), v)].into_iter().collect(),

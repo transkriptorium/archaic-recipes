@@ -15,6 +15,14 @@ use std::time::{Duration, Instant};
 
 archaic_glue::params!();
 
+/// What it panics with panics once more when it goes.
+struct Again;
+impl Drop for Again {
+    fn drop(&mut self) {
+        panic!("again");
+    }
+}
+
 /// Does what `blob` says and tells how it went.
 #[archaic_glue::function(name = "probe")]
 fn probe(blob: Inline, image: Option<ImageRef>, params: &Params) -> Result<Value, GlueError> {
@@ -38,6 +46,8 @@ fn probe(blob: Inline, image: Option<ImageRef>, params: &Params) -> Result<Value
         return Ok("x".repeat(mib.parse::<usize>().unwrap() << 20).into());
     }
     Ok(match what.as_str() {
+        "panics twice" => std::panic::panic_any(Again),
+        "abyss" => (0..100_000).fold(json!(1), |v, _| Value::Array(vec![v])),
         "late" => {
             std::thread::sleep(Duration::from_secs(5));
             json!("late")
@@ -620,6 +630,7 @@ async fn both_ways_say_the_same() {
     let image = vec![0u8; IMAGES_MAX + 1];
     let link = archaic_glue::sent_with_the_call("image");
     let says = |what: &str| blob(what).to_string();
+    let many = json!({"factor": 0.5, "more": "x".repeat(70_000)}).to_string();
     let cases: Vec<(&str, String, &str, Option<&[u8]>)> = vec![
         ("good", says("floats"), HALF, None),
         (
@@ -641,6 +652,9 @@ async fn both_ways_say_the_same() {
         ),
         ("too large an image", says("count"), HALF, Some(&image)),
         ("a wrong param", says("count"), r#"{"factor": 7}"#, None),
+        ("too many params", says("count"), &many, None),
+        ("a panic that panics", says("panics twice"), HALF, None),
+        ("nested without end", says("abyss"), HALF, None),
         ("no JSON", "{".into(), HALF, None),
         ("an input it has not", r#"{"other": 1}"#.into(), HALF, None),
         ("no input", "{}".into(), HALF, None),
@@ -676,7 +690,7 @@ async fn both_ways_say_the_same() {
         };
         let call = (inputs, params.as_bytes().to_vec(), images);
         let here = tokio::task::spawn_blocking(move || {
-            archaic_glue::call_within(ProbeFunction::ENTRY, call, time)
+            archaic_glue::call_within(ProbeFunction::ENTRY, call, (time, time))
         });
         let here = match here.await.unwrap() {
             Ok(out) => (200, serde_json::from_slice(&out).unwrap()),

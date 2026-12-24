@@ -314,6 +314,29 @@ fn a_name_leaves_room_for_the_version_behind_it() {
     assert!(e.contains("it may have 46 characters"), "{e}");
 }
 
+/// It sees nothing but pages, and what it prints is in the log of its host.
+#[test]
+fn a_function_prints_nothing() {
+    let t = root();
+    let with = |more: &str| {
+        let from = "archaic_glue::params!();";
+        check(
+            &changed(t.path(), "src/lib.rs", from, &format!("{more}\n{from}")),
+            None,
+        )
+    };
+    for (what, name) in [
+        ("fn f() { println!(\"{}\", 1); }", "println!"),
+        ("fn f() { let _ = dbg!(1); }", "dbg!"),
+        ("fn f() { std::eprint ! (\"a\"); }", "eprint!"),
+        ("macro_rules! m { () => { print!(\"a\") } }", "print!"),
+    ] {
+        let e = with(what).unwrap_err();
+        assert!(e.message.contains(&format!("`{name}`")), "{what}: {e}");
+    }
+    with("/// `println!`\nfn print(dbg: bool) -> bool { let s = \"println!()\"; !dbg && s.is_empty() }").unwrap();
+}
+
 /// These say to the compiler what it is to make, where from, and what the linker gets. A function has no use for them.
 #[test]
 fn no_attribute_may_choose_what_is_compiled_or_linked() {

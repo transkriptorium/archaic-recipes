@@ -258,6 +258,24 @@ fn attribute(tokens: TokenStream) -> Option<&'static str> {
     None
 }
 
+/// A macro that prints. What a function prints goes to the log of its host, and it sees nothing but pages. A second net too: `std::io::stdout` is not seen here.
+fn prints(tokens: TokenStream) -> Option<&'static str> {
+    const PRINT: [&str; 5] = ["println", "print", "eprintln", "eprint", "dbg"];
+    let mut named = None;
+    for t in tokens {
+        named = match t {
+            TokenTree::Punct(p) if p.as_char() == '!' && named.is_some() => return named,
+            TokenTree::Ident(i) => PRINT.into_iter().find(|p| i == p),
+            TokenTree::Group(g) => match prints(g.stream()) {
+                None => None,
+                found => return found,
+            },
+            _ => None,
+        };
+    }
+    None
+}
+
 fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
     let named = |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
     let of = |p: &Path, e: std::io::Error| Wrong::unreadable(&named(p), e);
@@ -268,7 +286,15 @@ fn sources(root: &Path, dir: &Path, out: &mut String) -> Result<(), Wrong> {
         } else if path.extension().is_some_and(|x| x == "rs") {
             let text = std::fs::read_to_string(&path).map_err(|e| of(&path, e))?;
             // what is no Rust is for the compiler to say, with its place
-            if let Some(a) = text.parse().ok().and_then(attribute) {
+            let tokens: Option<TokenStream> = text.parse().ok();
+            if let Some(m) = tokens.clone().and_then(prints) {
+                let file = named(&path);
+                let e = format!(
+                    "{file}: a function may not print (`{m}!`): it would be in a log, and a page's words belong in none"
+                );
+                return Err(Wrong::new("print_not_allowed", &file, &[("macro", m)], e));
+            }
+            if let Some(a) = tokens.and_then(attribute) {
                 let file = named(&path);
                 let e = format!("{file}: a function may not have the attribute `{a}`");
                 return Err(Wrong::new(

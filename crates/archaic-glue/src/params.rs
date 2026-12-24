@@ -95,6 +95,13 @@ pub fn read<P: Params>(text: &[u8]) -> Result<P, GlueError> {
     let Value::Object(mut given) = json::read(text).map_err(|e| bad("", e))? else {
         return Err(bad("", "the params are not an object"));
     };
+    // as text without spaces and escapes, so that it does not matter how they came
+    let size = Value::Object(given.clone()).to_string().len();
+    if size > crate::PARAMS_MAX {
+        return Err(GlueError::TooLarge {
+            limit_bytes: crate::PARAMS_MAX,
+        });
+    }
     let mut all = Map::new();
     for r in P::RULES {
         let v = match (given.remove(r.name), r.default) {

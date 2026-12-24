@@ -1,23 +1,34 @@
 //! What one call may have, and the call of a function that is linked into its host. It is held to what the same function may have as a service (`glue serve`), with the
 //! same words, so that a recipe does the same wherever its functions run.
 //!
-//! Two things can't be the same. A host can't take memory away from a part of itself: a function that is linked may use what the host has. And a thread can't be ended: a
-//! call that takes too long ends the page, but its thread goes on. See `never_ended`.
+//! Not everything can be the same:
+//!
+//! - A host can't take memory away from a part of itself: a function that is linked may use what the host has.
+//! - A thread can't be ended: a call that takes too long ends the page, but its thread goes on. See `never_ended`.
+//! - What ends a service's program ends the host: `std::process::exit`, `abort`, a stack that is used up.
+//! - What a function prints goes where the host prints, and can be a page's words.
 use crate::{GlueError, GlueFn};
 use archaic_ports::{Fetched, with_images};
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::{Duration, Instant};
 
 /// The inputs of a call as JSON: about 50,000 words.
 pub const JSON_MAX: usize = 8 << 20;
 /// All images of a call together.
 pub const IMAGES_MAX: usize = 64 << 20;
+/// The params as JSON. A service gets them in a header.
+pub const PARAMS_MAX: usize = 64 << 10;
 /// What it gives, as JSON.
 pub const OUTPUT_MAX: usize = 8 << 20;
 pub const TIME_MAX: Duration = Duration::from_secs(60);
-/// So many calls of one function may go on after their time. Each keeps a processor busy.
-const NEVER_ENDED_MAX: usize = 2;
+/// For a call to get its turn.
+pub const TURN_TIME: Duration = Duration::from_secs(20);
+
+/// Calls of one function that run at once, here and as a service: with an image each may take more.
+pub fn at_once(takes_an_image: bool) -> usize {
+    if takes_an_image { 2 } else { 4 }
+}
 
 pub fn took_too_long(time: Duration) -> GlueError {
     GlueError::failed(format!("it took longer than {} s", time.as_secs()))
@@ -27,17 +38,76 @@ pub fn gave_too_much() -> GlueError {
     GlueError::failed(format!("it gave more than {} MiB", OUTPUT_MAX >> 20))
 }
 
-/// Of calls that went on after their time and have not ended yet, by function.
-static LATE: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
-
-fn late() -> MutexGuard<'static, BTreeMap<String, usize>> {
-    LATE.lock().unwrap_or_else(PoisonError::into_inner)
+/// The calls of one function that are here.
+#[derive(Clone, Copy, Default)]
+struct Here {
+    /// Those that have a turn.
+    on: usize,
+    /// Of these, the ones that go on after their time. They keep their turn.
+    late: usize,
 }
 
-/// The linked functions (`name@version`) with calls that should have ended and still run, and how many: so many processors this program has lost to them. At two of
-/// them a function is not called here any more.
+/// By function, `name@version`.
+static HERE: Mutex<BTreeMap<String, Here>> = Mutex::new(BTreeMap::new());
+/// Somebody has given a turn back, or has kept it for good.
+static TURN: Condvar = Condvar::new();
+
+fn all() -> MutexGuard<'static, BTreeMap<String, Here>> {
+    HERE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The linked functions (`name@version`) with calls that should have ended and still run, and how many: so many processors this program has lost to them. When all turns
+/// of a function are lost, it is not called here any more.
 pub fn never_ended() -> BTreeMap<String, usize> {
-    late().clone()
+    let late = all()
+        .iter()
+        .map(|(name, h)| (name.clone(), h.late))
+        .collect::<Vec<_>>();
+    late.into_iter().filter(|(_, n)| *n > 0).collect()
+}
+
+/// Waits for a turn of this function and takes it. A host calls from many threads: without turns all of them could be lost at once.
+fn turn(name: &str, turns: usize, wait: Duration) -> Result<(), GlueError> {
+    let until = Instant::now() + wait;
+    let mut all = all();
+    loop {
+        let h = all.entry(name.into()).or_default();
+        if h.on < turns {
+            h.on += 1;
+            return Ok(());
+        }
+        if h.late >= turns {
+            let n = h.late;
+            return Err(GlueError::failed(format!(
+                "it is not called any more, as {n} of its calls never ended"
+            )));
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(GlueError::failed("it got no turn in time"));
+        }
+        let woken = TURN.wait_timeout(all, left);
+        all = woken.unwrap_or_else(PoisonError::into_inner).0;
+    }
+}
+
+/// Gives the turn back when the call is over, however it ended.
+struct Turn {
+    name: String,
+    is: Arc<Mutex<Is>>,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut is = self.is.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = all();
+        if let Some(h) = all.get_mut(&self.name) {
+            h.on -= 1;
+            h.late -= usize::from(*is == Is::Late);
+        }
+        *is = Is::Done;
+        TURN.notify_all();
+    }
 }
 
 /// Whether a call is in time, late or done: told by whoever comes first, the one who waits or the call itself.
@@ -55,15 +125,15 @@ pub fn call_here(
     params: Vec<u8>,
     images: Fetched,
 ) -> Result<Vec<u8>, GlueError> {
-    call_within(f, (inputs, params, images), TIME_MAX)
+    call_within(f, (inputs, params, images), (TIME_MAX, TURN_TIME))
 }
 
-/// `call_here` with another time, for tests.
+/// `call_here` with other times for the call and for its turn, for tests.
 #[doc(hidden)]
 pub fn call_within(
     f: &'static GlueFn,
     (inputs, params, images): (Vec<u8>, Vec<u8>, Fetched),
-    time: Duration,
+    (time, wait): (Duration, Duration),
 ) -> Result<Vec<u8>, GlueError> {
     if inputs.len() > JSON_MAX {
         return Err(GlueError::TooLarge {
@@ -76,47 +146,48 @@ pub fn call_within(
         });
     }
     let name = format!("{}@{}", f.name, f.version);
-    let n = late().get(&name).copied().unwrap_or(0);
-    if n >= NEVER_ENDED_MAX {
-        return Err(GlueError::failed(format!(
-            "it is not called any more, as {n} of its calls never ended"
-        )));
-    }
+    turn(
+        &name,
+        at_once(f.inputs.iter().any(|i| i.kind == "image")),
+        wait,
+    )?;
+    let is = Arc::new(Mutex::new(Is::On));
+    let own = Turn {
+        name: name.clone(),
+        is: is.clone(),
+    };
     let (to, from) = mpsc::channel();
-    let is = std::sync::Arc::new(Mutex::new(Is::On));
-    let (its, own) = (is.clone(), name.clone());
     let work = move || {
         let out = with_images(images, || (f.call_json)(&inputs, &params));
-        let mut is = its.lock().unwrap_or_else(PoisonError::into_inner);
-        if *is == Is::Late {
-            let mut all = late();
-            let n = all.get(&own).map_or(0, |n| n - 1);
-            match n {
-                0 => drop(all.remove(&own)),
-                n => drop(all.insert(own, n)),
-            }
-        }
-        *is = Is::Done;
+        // before the answer: whoever has it may call again
+        drop(own);
         let _ = to.send(out);
     };
     // as much stack as the program of a service has
     let thread = std::thread::Builder::new()
         .name(format!("glue {name}"))
         .stack_size(8 << 20);
+    // without a thread `work` is dropped, and its turn with it
     thread.spawn(work).map_err(GlueError::failed)?;
     let out = match from.recv_timeout(time) {
         Ok(out) => out?,
-        Err(_) => {
+        // its thread is gone, and has given its turn back
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            return Err(GlueError::failed("the function panicked: without a text"));
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
             let mut is = is.lock().unwrap_or_else(PoisonError::into_inner);
             // it may have ended while the time did
             if *is == Is::On {
                 *is = Is::Late;
-                let mut all = late();
-                let n = all.entry(name.clone()).or_default();
-                *n += 1;
+                let mut all = all();
+                let h = all.entry(name.clone()).or_default();
+                h.late += 1;
                 eprintln!(
-                    "a call of the glue function {name} goes on after its time; that makes {n}, and each keeps a processor busy"
+                    "a call of the glue function {name} goes on after its time; that makes {}, and each keeps a processor busy",
+                    h.late
                 );
+                TURN.notify_all();
             }
             return Err(took_too_long(time));
         }
@@ -130,48 +201,132 @@ pub fn call_within(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-    static GO_ON: AtomicBool = AtomicBool::new(true);
+    const SHORT: Duration = Duration::from_millis(50);
+    const LONG: Duration = Duration::from_secs(60);
 
-    /// It ends when it is told to, so that this test leaves nothing behind.
-    static WAITS: GlueFn = GlueFn {
-        name: "waits",
-        version: "1.0.0",
-        krate: "",
-        inputs: &[],
-        output: ("out", "json"),
-        params_schema: "{}",
-        call_json: |inputs, _| {
-            while inputs == b"wait" && GO_ON.load(SeqCst) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Ok(b"{}".to_vec())
-        },
-        openapi: || serde_json::Value::Null,
-    };
-
-    #[test]
-    fn a_call_without_end_ends_the_page_and_after_two_the_function_is_left_alone() {
-        let short = Duration::from_millis(50);
-        let of = |what: &[u8]| call_within(&WAITS, (what.to_vec(), vec![], Fetched::new()), short);
-        let busy = || never_ended().get("waits@1.0.0").copied();
-        assert_eq!((of(b"go"), busy()), (Ok(b"{}".to_vec()), None));
-        for n in 1..=2 {
-            assert_eq!(of(b"wait"), Err(took_too_long(short)));
-            assert_eq!(busy(), Some(n));
+    /// Does what its inputs say. What waits ends when `go_on` is over, so that a test leaves nothing behind.
+    const fn one(name: &'static str, call_json: crate::CallJson) -> GlueFn {
+        GlueFn {
+            name,
+            version: "1.0.0",
+            krate: "",
+            inputs: &[],
+            output: ("out", "json"),
+            params_schema: "{}",
+            call_json,
+            openapi: || serde_json::Value::Null,
         }
-        // also one that would end
-        let e = of(b"go").unwrap_err().to_string();
-        assert!(
-            e.contains("not called any more") && e.contains("2 of its calls"),
-            "{e}"
-        );
-        // they end after all, and it is called again
-        GO_ON.store(false, SeqCst);
-        while busy().is_some() {
+    }
+
+    fn call(
+        f: &'static GlueFn,
+        what: &str,
+        times: (Duration, Duration),
+    ) -> Result<Vec<u8>, GlueError> {
+        call_within(f, (what.into(), vec![], Fetched::new()), times)
+    }
+
+    fn late(f: &GlueFn) -> Option<usize> {
+        never_ended().get(&format!("{}@1.0.0", f.name)).copied()
+    }
+
+    fn until(done: impl Fn() -> bool) {
+        while !done() {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(of(b"go").is_ok());
+    }
+
+    #[test]
+    fn calls_without_end_keep_their_turns_and_then_the_function_is_left_alone() {
+        static GO: Mutex<()> = Mutex::new(());
+        static F: GlueFn = one("waits", |what, _| {
+            if what == b"wait" {
+                drop(GO.lock());
+            }
+            Ok(b"{}".to_vec())
+        });
+        let held = GO.lock().unwrap();
+        assert_eq!(
+            (call(&F, "go", (SHORT, SHORT)), late(&F)),
+            (Ok(b"{}".to_vec()), None)
+        );
+        // many at once, as a host calls: no more are lost than there are turns
+        let said: Vec<_> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..10)
+                .map(|_| s.spawn(|| call(&F, "wait", (SHORT, LONG))))
+                .collect();
+            all.into_iter()
+                .map(|t| t.join().unwrap().unwrap_err().to_string())
+                .collect()
+        });
+        let long = said.iter().filter(|e| e.contains("longer than")).count();
+        let alone = said
+            .iter()
+            .filter(|e| e.contains("not called any more, as 4 of its calls"))
+            .count();
+        assert_eq!((long, alone, late(&F)), (4, 6, Some(4)), "{said:?}");
+        // also one that would end, and at once
+        let start = Instant::now();
+        assert!(call(&F, "go", (LONG, LONG)).is_err() && start.elapsed() < LONG / 2);
+        // they end after all, and it is called again
+        drop(held);
+        until(|| late(&F).is_none());
+        assert!(call(&F, "go", (LONG, LONG)).is_ok());
+    }
+
+    #[test]
+    fn four_run_at_once_and_the_others_wait_for_their_turn() {
+        static ON: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        static F: GlueFn = one("slow", |_, _| {
+            MOST.fetch_max(ON.fetch_add(1, SeqCst) + 1, SeqCst);
+            std::thread::sleep(Duration::from_millis(20));
+            ON.fetch_sub(1, SeqCst);
+            Ok(b"{}".to_vec())
+        });
+        let of = |n: usize, wait: Duration| -> usize {
+            std::thread::scope(|s| {
+                let all: Vec<_> = (0..n)
+                    .map(|_| s.spawn(move || call(&F, "", (LONG, wait))))
+                    .collect();
+                all.into_iter()
+                    .map(|t| t.join().unwrap())
+                    .filter(Result::is_ok)
+                    .count()
+            })
+        };
+        assert_eq!(of(40, LONG), 40);
+        assert_eq!(MOST.load(SeqCst), 4);
+        // who gets none in time hears it
+        static GO: Mutex<()> = Mutex::new(());
+        static HELD: GlueFn = one("held", |_, _| {
+            drop(GO.lock());
+            Ok(b"{}".to_vec())
+        });
+        let held = GO.lock().unwrap();
+        std::thread::scope(|s| {
+            let four: Vec<_> = (0..4)
+                .map(|_| s.spawn(|| call(&HELD, "", (LONG, LONG))))
+                .collect();
+            until(|| all().get("held@1.0.0").is_some_and(|h| h.on == 4));
+            let e = call(&HELD, "", (LONG, SHORT)).unwrap_err().to_string();
+            assert!(e.contains("no turn"), "{e}");
+            drop(held);
+            assert!(four.into_iter().all(|t| t.join().unwrap().is_ok()));
+        });
+        assert_eq!(late(&HELD), None);
+    }
+
+    /// Outside of a function's own frame nothing catches it: the thread ends, and that is no call that goes on.
+    #[test]
+    fn a_thread_that_ends_without_an_answer_is_not_late() {
+        static F: GlueFn = one("gone", |_, _| panic!("no words"));
+        for _ in 0..6 {
+            let e = call(&F, "", (LONG, LONG)).unwrap_err().to_string();
+            assert!(e.contains("the function panicked"), "{e}");
+        }
+        assert_eq!(late(&F), None);
     }
 }

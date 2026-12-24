@@ -2,7 +2,9 @@
 //! nothing, and starts the function's own program for it, so no call sees another one's page, and one that never ends is ended.
 use crate::form;
 use crate::program::{Program, Signature};
-use archaic_glue::{GlueError, IMAGES_MAX, JSON_MAX, OUTPUT_MAX, TIME_MAX, gave_too_much, pack};
+use archaic_glue::{
+    GlueError, IMAGES_MAX, JSON_MAX, OUTPUT_MAX, TIME_MAX, TURN_TIME, gave_too_much, pack,
+};
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -23,9 +25,7 @@ use tokio::sync::Semaphore;
 const WAITING: usize = 8;
 /// For a body to arrive. Whoever sends it holds a place among those that run.
 const READ_TIME: Duration = Duration::from_secs(30);
-/// For a call to get its turn. With `READ_TIME` and the longest a call may take it is less than the 120 s a host waits, so none is given up that would have been
-/// answered.
-const TURN_TIME: Duration = Duration::from_secs(20);
+/// Less than the 120 s a host waits, so none is given up that would have been answered.
 const _: () = assert!(TURN_TIME.as_secs() + READ_TIME.as_secs() + TIME_MAX.as_secs() < 120);
 
 pub struct Service {

@@ -199,6 +199,21 @@ pub(crate) fn multipart_body(params: &Json, ins: &BTreeMap<String, Value>) -> (V
     (body, boundary)
 }
 
+/// The most params as JSON: servers take no longer headers, and few of them say so.
+const PARAMS_MAX: usize = 64 << 10;
+
+/// The params for `X-Params`, or why they can't go there. A second try would not help.
+fn in_a_header(params: &Json) -> Result<String, (String, bool)> {
+    let size = params.to_string().len();
+    match size > PARAMS_MAX {
+        true => Err((
+            format!("the params have {size} bytes, and {PARAMS_MAX} are the most a service gets"),
+            false,
+        )),
+        false => Ok(ascii(params)),
+    }
+}
+
 /// JSON for a header, which holds ASCII only: any other letter as `\u00e9`, which every reader of JSON takes for the same. Outside of strings JSON has none.
 fn ascii(v: &Json) -> String {
     let mut out = String::new();
@@ -266,12 +281,12 @@ pub async fn call(
                 })
                 .collect::<Result<_, (String, bool)>>()?;
             req.header("content-type", "application/json")
-                .header("X-Params", ascii(params))
+                .header("X-Params", in_a_header(params)?)
                 .body(Json::Object(body).to_string())
         }
         [Value::Image(b)] if how != Some(Request::Multipart) => req
             .header("content-type", "application/octet-stream")
-            .header("X-Params", ascii(params))
+            .header("X-Params", in_a_header(params)?)
             .body((**b).clone()),
         _ => {
             let (body, boundary) = multipart_body(params, ins);
@@ -536,6 +551,10 @@ mod tests {
 
     #[test]
     fn params_of_any_language_go_into_a_header() {
+        let large = serde_json::json!({"a": "x".repeat(PARAMS_MAX)});
+        let (e, again) = in_a_header(&large).unwrap_err();
+        assert!(e.contains("65536 are the most") && !again, "{e}");
+        assert!(in_a_header(&serde_json::json!({"a": "ñ".repeat(PARAMS_MAX / 3)})).is_ok());
         let v =
             serde_json::json!({"año": "ñandú \"quoted\" \\ \n", "eu": "etxea 🦀\u{7f}", "n": 1.5});
         let s = ascii(&v);
