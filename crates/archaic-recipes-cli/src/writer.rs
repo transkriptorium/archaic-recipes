@@ -294,7 +294,13 @@ impl Writer {
             .filter(whole);
         let marked: Vec<String> = pages.map(String::from).collect();
         let Some(stamp) = &self.stamp else {
-            return Ok(marked.into_iter().collect());
+            // pages that a composed run finished carry its stamp: this recipe, written flat or otherwise, did not make them
+            let stamped = |p: &&String| names.contains(&Self::stamp_name(p));
+            *self.stale.lock().unwrap() = marked.iter().filter(stamped).cloned().collect();
+            let fresh = marked
+                .into_iter()
+                .filter(|p| !names.contains(&Self::stamp_name(p)));
+            return Ok(fresh.collect());
         };
         // a composed recipe's page is done only if it says that it was made with this composition
         use futures::StreamExt;
@@ -692,6 +698,8 @@ impl Writer {
                     .into_iter()
                     .map(|n| (n, vec![])),
             );
+            // a page that is made again is no longer what a composed run made
+            files.insert(Self::stamp_name(pid), vec![]);
             if let Some(inputs) = self.inputs.get() {
                 files.retain(|n, _| !inputs.contains(&pairs::same_file_key(n)));
             }
@@ -778,6 +786,16 @@ impl Writer {
 
     async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> IoResult<()> {
         let mut bodies = self.bodies(pid, outputs)?;
+        // a stamp that a composed run left of an unfinished page is not this page's
+        if self.stamp.is_none()
+            && self
+                .out
+                .exists(&Self::stamp_name(pid))
+                .await
+                .map_err(failed)?
+        {
+            store::delete(&self.out, &Self::stamp_name(pid)).await?;
+        }
         if self.needs_record(pid) && !self.pages.lock().unwrap().contains_key(pid) {
             let plan = bodies
                 .iter()

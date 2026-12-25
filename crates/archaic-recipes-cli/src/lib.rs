@@ -480,6 +480,9 @@ fn load(
 fn writable(r: &Recipe) -> Result<(), String> {
     use archaic_recipes_core::PortType::{File, Files, Json, Layout, PeroResult, Text, Tsdo};
     for o in &r.outputs {
+        if o.name == "composition" {
+            return Err("output `composition`: this name is for the file in which a page of a composed recipe says how it was made".into());
+        }
         let reserved = ["alto", "source"].contains(&o.name.as_str());
         let new = [File, Files, Text, Tsdo].contains(&o.ty);
         if (reserved && new) || !(reserved || new || [Json, Layout, PeroResult].contains(&o.ty)) {
@@ -975,7 +978,7 @@ async fn run_cmd(
     let stale = w.stale();
     if !force && !stale.is_empty() {
         return Err(format!(
-            "{} pages in --out are finished, but were made without this composition of recipes, versions and values (for example {}; composition.json says what this run is made of): choose another --out, or --force runs every page again",
+            "{} pages in --out are finished, but were made with another composition of recipes, versions and values, or none (for example {}; composition.json says what this run is made of): choose another --out, or --force runs every page again",
             stale.len(),
             stale[0]
         ));
@@ -3709,6 +3712,34 @@ nodes:
             .await
             .unwrap_err();
         assert!(e.contains("1 pages"), "{e}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_flat_run_over_composed_pages_is_refused_and_with_force_takes_their_stamp_away() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+        // the same recipe written flat is not the one that made them
+        let e = chain(FLAT, &input, &out, &[], false).await.unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
+        assert!(chain(FLAT, &input, &out, &[], true).await.unwrap());
+        assert!(!exists(&out, "p1.composition.json").await);
+        // so the page is not taken for a composed one when that comes again
+        let e = chain(&composed(2), &input, &out, &[], false)
+            .await
+            .unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
+        assert!(chain(&composed(2), &input, &out, &[], true).await.unwrap());
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+    }
+
+    #[test]
+    fn the_name_composition_is_not_for_an_output() {
+        let r = Recipe::from_yaml(
+            "name: t\nversion: 1\nmeter: page\ninputs: [{name: p, type: image}]\noutputs: [{name: composition, type: json, wire: a.j}]\nnodes:\n  - {id: a, name: x, inputs: {i: input.p}, outputs: {j: json}}\n",
+        )
+        .unwrap();
+        assert!(writable(&r).unwrap_err().contains("composition"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
