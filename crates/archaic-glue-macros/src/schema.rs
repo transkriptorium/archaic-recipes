@@ -56,8 +56,9 @@ impl<'de> Visitor<'de> for Once {
 /// Words for people: a title, what it is for, and the same in Spanish under `x-es`, as every step declares its parameters.
 const WORDS: [&str; 3] = ["title", "description", "x-es"];
 
-fn words(m: &Map<String, Value>) -> Result<(), String> {
-    for (k, most) in [("title", 200), ("description", 2000)] {
+/// `more`: what only some have, what a number counts (`x-unit`) or a word for each value of an `enum` (`x-values`); also in Spanish.
+fn words(m: &Map<String, Value>, more: &[&str], values: &[String]) -> Result<(), String> {
+    for (k, most) in [("title", 200), ("description", 2000), ("x-unit", 200)] {
         match m.get(k) {
             Some(Value::String(t)) if t.chars().count() > most => {
                 return Err(format!("`{k}` has more than {most} characters"));
@@ -66,12 +67,24 @@ fn words(m: &Map<String, Value>) -> Result<(), String> {
             Some(_) => return Err(format!("`{k}` is not a text")),
         }
     }
+    match m.get("x-values") {
+        None => {}
+        Some(Value::Object(of)) => {
+            let named = |e| format!("`x-values`: {e}");
+            let values: Vec<&str> = values.iter().map(String::as_str).collect();
+            only(of, &values).map_err(named)?;
+            if let Some((k, _)) = of.iter().find(|(_, w)| !w.is_string()) {
+                return Err(named(format!("`{k}` is not a text")));
+            }
+        }
+        Some(_) => return Err("`x-values` is not an object".into()),
+    }
     match m.get("x-es") {
         None => Ok(()),
         Some(Value::Object(es)) => {
             let named = |e| format!("`x-es`: {e}");
-            only(es, &WORDS[..2]).map_err(named)?;
-            words(es).map_err(named)
+            only(es, &[&WORDS[..2], more].concat()).map_err(named)?;
+            words(es, more, values).map_err(named)
         }
         Some(_) => Err("`x-es` is not an object".into()),
     }
@@ -100,7 +113,7 @@ pub fn read(text: &str) -> Result<Vec<Param>, String> {
         "required",
     ];
     only(all, &known)?;
-    words(all)?;
+    words(all, &[], &[])?;
     if all.get("type") != Some(&"object".into()) {
         return Err("it needs \"type\": \"object\"".into());
     }
@@ -138,15 +151,21 @@ fn param(name: &str, p: &Value, required: bool) -> Result<Param, String> {
     let p = p.as_object().ok_or("it is not an object")?;
     let bounds = ["minimum", "maximum"];
     let ty = p.get("type").and_then(Value::as_str);
-    let more: &[&str] = match ty {
-        Some("number" | "integer") => &bounds,
-        Some("string") => &["enum"],
-        Some("boolean") => &[],
+    let (more, said): (&[&str], &[&str]) = match ty {
+        Some("number" | "integer") => (&bounds, &["x-unit"]),
+        Some("string") => (&["enum"], &["x-values"]),
+        Some("boolean") => (&[], &[]),
         _ => return Err("its `type` must be number, integer, string or boolean".into()),
     };
-    let known = [&["type", "default"], &WORDS[..], more].concat();
+    let known = [&["type", "default"], &WORDS[..], more, said].concat();
     only(p, &known)?;
-    words(p)?;
+    let one_of: Vec<String> = match p.get("enum") {
+        Some(e) => {
+            serde_json::from_value(e.clone()).map_err(|_| "`enum` is not a list of texts")?
+        }
+        None => vec![],
+    };
+    words(p, said, &one_of)?;
     let default = p.get("default");
     let kind = match ty {
         Some("number") => {
@@ -162,11 +181,6 @@ fn param(name: &str, p: &Value, required: bool) -> Result<Param, String> {
             Kind::Integer(min, max)
         }
         Some("string") => {
-            let one_of: Vec<String> = match p.get("enum") {
-                Some(e) => serde_json::from_value(e.clone())
-                    .map_err(|_| "`enum` is not a list of texts")?,
-                None => vec![],
-            };
             if p.contains_key("enum") && one_of.is_empty() {
                 return Err("`enum` has no values".into());
             }
@@ -287,6 +301,33 @@ mod tests {
             let e = one(p).unwrap_err();
             assert!(e.contains(why), "{key}: {e}");
         }
+    }
+
+    #[test]
+    fn a_unit_and_words_for_the_values_are_taken_too() {
+        let of =
+            |unit: Value| json!({"type": "number", "x-unit": unit, "x-es": {"x-unit": "líneas"}});
+        assert!(one(of(json!("lines"))).is_ok());
+        assert_eq!(
+            one(of(json!(1))).unwrap_err(),
+            "`a`: `x-unit` is not a text"
+        );
+        let list = |words: Value| {
+            let es = json!({"x-values": {"a": "uno", "b": "dos"}});
+            one(json!({"type": "string", "enum": ["a", "b"], "x-values": words, "x-es": es}))
+        };
+        assert!(list(json!({"a": "one", "b": "two"})).is_ok());
+        for (bad, why) in [
+            (json!("one"), "`x-values` is not an object"),
+            (json!({"a": 1}), "`x-values`: `a` is not a text"),
+            (json!({"c": "three"}), "`x-values`: `c` is not one of a, b"),
+        ] {
+            assert_eq!(list(bad).unwrap_err(), format!("`a`: {why}"));
+        }
+        // they are an option's: the schema itself has neither, and a unit is a number's
+        let whole = json!({"type": "object", "additionalProperties": false, "x-unit": "lines"});
+        assert!(read(&whole.to_string()).is_err());
+        assert!(one(json!({"type": "boolean", "x-unit": "lines"})).is_err());
     }
 
     #[test]

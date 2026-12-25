@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `params.schema.json` of a glue function may say what a number counts (`x-unit`) and have a word for each value of an `enum` (`x-values`), in English and again under `x-es`. A form can show them beside the field.
+- The public transforms `pero.lm`, `lines.policy` and `pero.to_doc` have a title and one sentence on what they do, in both languages, their options such units and words, and `x-for` says what a step is for.
+
 ## 0.17.0
 
 ### Breaking
