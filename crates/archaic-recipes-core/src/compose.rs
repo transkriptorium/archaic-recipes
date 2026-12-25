@@ -178,10 +178,18 @@ fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Par
         .nodes
         .iter()
         .any(|n| matches!(n.kind, NodeKind::Recipe { .. }));
-    if (has || ctx.stack.len() > 1)
-        && let Some(n) = r.nodes.iter().find(|n| n.id.contains("--"))
-    {
-        return Err(ComposeError::Id { node: n.id.clone() });
+    // what `check` refuses of a step, too, since a step that is a recipe is gone after this; and the dashes that the ids of inner steps are made with
+    if has || ctx.stack.len() > 1 {
+        let bad = |id: &str| {
+            id.is_empty()
+                || ["input", "output"].contains(&id)
+                || id.contains("--")
+                || id.starts_with('-')
+                || id.ends_with('-')
+        };
+        if let Some(n) = r.nodes.iter().find(|n| bad(&n.id)) {
+            return Err(ComposeError::Id { node: n.id.clone() });
+        }
     }
     if !has {
         return Ok((r, vec![]));

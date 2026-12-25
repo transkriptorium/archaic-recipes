@@ -198,7 +198,13 @@ fn find_recipe(name: &str, version: u32) -> Option<Recipe> {
         at.join(format!("v{version}/recipe.yaml")),
     ]
     .iter()
-    .filter_map(|p| read_recipe(p).ok())
+    .filter_map(|p| {
+        // a file that is there and can't be read is not "no such recipe": say which one
+        let text = std::fs::read_to_string(p).ok()?;
+        Recipe::from_yaml(&text)
+            .map_err(|e| eprintln!("{}: {e}", p.display()))
+            .ok()
+    })
     .find(|r| r.name == name && r.version == version)
 }
 
@@ -946,7 +952,13 @@ async fn run_cmd(
             _ => {}
         }
     }
-    let w = Arc::new(Writer::new(out.clone(), &r.outputs));
+    // each page of a composed recipe says with which composition it was made, and is done only if it is this one
+    let composed = (!parts.is_empty()).then(|| composition(&r, &parts));
+    let mut writer = Writer::new(out.clone(), &r.outputs);
+    if let Some(c) = &composed {
+        writer = writer.stamped(c["fingerprint"].as_str().unwrap_or_default());
+    }
+    let w = Arc::new(writer);
     // held until the run ends
     let _lock = store::lock(&out)?;
     // the one name every run writes: a file of the user's stays, unless `--force`
@@ -958,20 +970,18 @@ async fn run_cmd(
         Err(e) if e.kind() != opendal::ErrorKind::NotFound => return Err(store::err(e)),
         _ => {}
     }
-    // pages made with another version or other values of an inner recipe are not this run's to keep
-    let composed = (!parts.is_empty()).then(|| composition(&r, &parts));
+    let skipped = Skipped::default();
+    let mut earlier = w.done().await?;
+    let stale = w.stale();
+    if !force && !stale.is_empty() {
+        return Err(format!(
+            "{} pages in --out are finished, but were made without this composition of recipes, versions and values (for example {}; composition.json says what this run is made of): choose another --out, or --force runs every page again",
+            stale.len(),
+            stale[0]
+        ));
+    }
+    // for reading only: what the pages of this run are made of
     if let Some(c) = &composed {
-        match out.read("composition.json").await {
-            Ok(b) => {
-                let was: Option<serde_json::Value> = serde_json::from_slice(&b.to_vec()).ok();
-                let same = was.is_some_and(|w| w["fingerprint"] == c["fingerprint"]);
-                if !same && !force {
-                    return Err("--out holds pages of a run whose recipes, versions or values were others (composition.json): choose another --out, or --force runs every page again".into());
-                }
-            }
-            Err(e) if e.kind() != opendal::ErrorKind::NotFound => return Err(store::err(e)),
-            _ => {}
-        }
         put(
             &out,
             "composition.json",
@@ -980,8 +990,6 @@ async fn run_cmd(
         .await
         .map_err(|e| e.to_string())?;
     }
-    let skipped = Skipped::default();
-    let mut earlier = w.done().await?;
     let open = w.tidy(&mut earlier).await?;
     // the page that has a folder of files, by the folder's key: one of an earlier run, or the first of this one
     let mut folders: HashMap<String, String> = HashMap::new();
@@ -3519,6 +3527,17 @@ nodes:
         params: &[String],
         force: bool,
     ) -> Result<bool, String> {
+        chain_only(recipe, input, out, params, force, None).await
+    }
+
+    async fn chain_only(
+        recipe: &str,
+        input: &Operator,
+        out: &Operator,
+        params: &[String],
+        force: bool,
+        only: Option<usize>,
+    ) -> Result<bool, String> {
         recipes_dir();
         static N: AtomicUsize = AtomicUsize::new(0);
         let f = std::env::temp_dir().join(format!(
@@ -3537,7 +3556,7 @@ nodes:
             None,
             None,
             None,
-            None,
+            only,
             60,
             params,
             None,
@@ -3554,6 +3573,8 @@ nodes:
             [
                 "p1.alto.xml",
                 "p2.alto.xml",
+                "p1.composition.json",
+                "p2.composition.json",
                 "summary.json",
                 "composition.json",
             ]
@@ -3635,8 +3656,9 @@ nodes:
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn pages_made_with_another_inner_version_or_value_are_not_kept_by_a_resume() {
-        let input = folder(&["p1.jpg"]).await;
+    async fn each_page_says_with_which_composition_it_was_made_and_a_resume_keeps_only_those_of_this_one()
+     {
+        let input = folder(&["p1.jpg", "p2.jpg"]).await;
         let out = unique_store();
         assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
         let was = text(&out, "composition.json").await;
@@ -3648,6 +3670,12 @@ nodes:
         );
         let s: serde_json::Value = serde_json::from_str(&text(&out, "summary.json").await).unwrap();
         assert_eq!(s["composition"]["parts"][0]["recipe"], "inner");
+        assert!(
+            text(&out, "p1.composition.json")
+                .await
+                .contains("fingerprint")
+        );
+        // another version, or another value: the pages are not this run's, and nothing is touched
         for (recipe, params) in [
             (composed(1), vec![]),
             (composed(2), vec!["n=2".to_string()]),
@@ -3655,12 +3683,32 @@ nodes:
             let e = chain(&recipe, &input, &out, &params, false)
                 .await
                 .unwrap_err();
-            assert!(e.contains("composition.json"), "{e}");
+            assert!(e.contains("2 pages") && e.contains("composition"), "{e}");
         }
-        // nothing was touched by the refusals, and `--force` takes the new one
         assert_eq!(text(&out, "composition.json").await, was);
+        // `--force` for one page only: the other is left with its stamp, and the folder is refused again, not taken for the new one's
+        assert!(
+            chain_only(&composed(1), &input, &out, &[], true, Some(1))
+                .await
+                .unwrap()
+        );
+        let e = chain(&composed(1), &input, &out, &[], false)
+            .await
+            .unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
         assert!(chain(&composed(1), &input, &out, &[], true).await.unwrap());
-        assert_ne!(text(&out, "composition.json").await, was);
+        assert!(chain(&composed(1), &input, &out, &[], false).await.unwrap());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pages_of_the_same_recipe_written_flat_are_not_taken_for_a_composed_ones() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        assert!(chain(FLAT, &input, &out, &[], false).await.unwrap());
+        let e = chain(&composed(2), &input, &out, &[], false)
+            .await
+            .unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

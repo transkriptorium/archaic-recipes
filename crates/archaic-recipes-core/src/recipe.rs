@@ -273,7 +273,7 @@ impl Recipe {
     /// Syntactic only; `check` validates.
     pub fn from_yaml(s: &str) -> Result<Recipe, RecipeError> {
         // a step with `recipe:` and a key only another kind of step has would read as that other kind, and the rest be dropped
-        if s.contains("recipe:")
+        if s.contains("recipe")
             && let Ok(v) = serde_yaml::from_str::<serde_yaml::Value>(s)
         {
             const OWN: [&str; 10] = [

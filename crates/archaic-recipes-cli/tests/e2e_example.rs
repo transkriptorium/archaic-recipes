@@ -165,7 +165,15 @@ async fn a_recipe_that_names_pero_basic_as_a_step_gives_its_alto_and_nothing_els
         .filter(|n| n != ".archaic-tmp")
         .collect();
     names.sort();
-    assert_eq!(names, ["composition.json", "page.alto.xml", "summary.json"]);
+    assert_eq!(
+        names,
+        [
+            "composition.json",
+            "page.alto.xml",
+            "page.composition.json",
+            "summary.json"
+        ]
+    );
     // the requirements are the inner recipe's service, and a missing recipe is said
     let o = cli(&[os("requirements"), outer.as_os_str()]);
     let v: Value = serde_json::from_slice(&o.stdout).unwrap();

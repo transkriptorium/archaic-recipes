@@ -111,6 +111,10 @@ pub struct Writer {
     open: std::sync::OnceLock<HashSet<String>>,
     /// Unfinished pages of earlier runs that this one took over.
     pub taken_over: AtomicUsize,
+    /// The fingerprint of a composed recipe (see `composition` in the CLI): each page of it says in `<page>.composition.json` with which one it was made.
+    stamp: Option<String>,
+    /// The pages with their marker that `done` did not take because their stamp is another or none.
+    stale: Mutex<Vec<String>>,
 }
 
 /// What follows the page id in the names an output may get.
@@ -197,7 +201,26 @@ impl Writer {
             lists: Default::default(),
             open: Default::default(),
             taken_over: AtomicUsize::new(0),
+            stamp: None,
+            stale: Mutex::default(),
         }
+    }
+
+    /// For the pages of a composed recipe: each is done only with a stamp of this fingerprint, and writes one.
+    pub fn stamped(mut self, fingerprint: &str) -> Self {
+        self.stamp = Some(fingerprint.to_string());
+        self
+    }
+
+    fn stamp_name(pid: &str) -> String {
+        format!("{pid}.composition.json")
+    }
+
+    /// The pages that were finished with another composition or none: they are not done, and a run says so before it touches them.
+    pub fn stale(&self) -> Vec<String> {
+        let mut all = self.stale.lock().unwrap().clone();
+        all.sort();
+        all
     }
 
     pub fn has(&self, output: &str) -> bool {
@@ -225,7 +248,8 @@ impl Writer {
     /// Every file `write` may leave for `pid`, in the order they are written.
     pub fn names(&self, pid: &str) -> Vec<String> {
         let all = self.in_order().flat_map(suffixes);
-        all.map(|s| format!("{pid}{s}")).collect()
+        let own = self.stamp.iter().map(|_| Self::stamp_name(pid));
+        own.chain(all.map(|s| format!("{pid}{s}"))).collect()
     }
 
     /// Every name a run with these pages writes or may delete, by its key (`pairs::same_file_key`): the outputs, the folder of each page that has files, the
@@ -265,7 +289,32 @@ impl Writer {
             .iter()
             .filter_map(|n| n.strip_suffix(&marker))
             .filter(whole);
-        Ok(pages.map(String::from).collect())
+        let marked: Vec<String> = pages.map(String::from).collect();
+        let Some(stamp) = &self.stamp else {
+            return Ok(marked.into_iter().collect());
+        };
+        // a composed recipe's page is done only if it says that it was made with this composition
+        use futures::StreamExt;
+        let reads = marked.into_iter().map(|p| async move {
+            let b = self.out.read(&Self::stamp_name(&p)).await.ok();
+            let said: Option<Json> = b.and_then(|b| serde_json::from_slice(&b.to_vec()).ok());
+            let same = said.is_some_and(|s| s["fingerprint"] == stamp.as_str());
+            (p, same)
+        });
+        let all: Vec<(String, bool)> = futures::stream::iter(reads)
+            .buffer_unordered(16)
+            .collect()
+            .await;
+        *self.stale.lock().unwrap() = all
+            .iter()
+            .filter(|(_, s)| !s)
+            .map(|(p, _)| p.clone())
+            .collect();
+        Ok(all
+            .into_iter()
+            .filter(|(_, s)| *s)
+            .map(|(p, _)| p)
+            .collect())
     }
 
     /// The names of the page's lists, one per `files` output.
@@ -677,6 +726,15 @@ impl Writer {
             if let (Some(b), Some(s)) = (body, if list { all.last() } else { all.first() }) {
                 out.push((format!("{pid}{s}"), b));
             }
+        }
+        if let Some(stamp) = &self.stamp {
+            // before the marker, which is last: a page with its marker has its stamp
+            let body = json!({"fingerprint": stamp}).to_string().into_bytes();
+            let at = match out.last() {
+                Some((n, _)) if self.marks(pid, n) => out.len() - 1,
+                _ => out.len(),
+            };
+            out.insert(at, (Self::stamp_name(pid), body));
         }
         Ok(out)
     }

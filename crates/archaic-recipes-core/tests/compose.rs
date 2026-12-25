@@ -623,3 +623,27 @@ fn a_model_clash_with_a_part_that_is_left_out_is_no_clash() {
         Err(ComposeError::Model { .. })
     ));
 }
+
+#[test]
+fn ids_that_check_refuses_or_that_would_blur_the_inner_ones_are_refused_after_composing_too() {
+    for id in ["input", "output", "a-", "-a", "a--b"] {
+        let own = format!(
+            "{READ}\n  - {{id: {id}, name: to_text, inputs: {{alto: read.alto}}, outputs: {{text: text}}}}"
+        );
+        let e = compose(&outer(&own, ALTO_OUT)).unwrap_err();
+        assert!(matches!(e, ComposeError::Id { .. }), "{id}: {e}");
+    }
+    // a key that is quoted, as JSON writes it, is looked at too
+    let y = outer(
+        &READ
+            .replace("recipe: reader", "\"recipe\": reader")
+            .replace("version: 2,", "version: 2, retires: 3,"),
+        ALTO_OUT,
+    );
+    assert!(
+        Recipe::from_yaml(&y)
+            .unwrap_err()
+            .to_string()
+            .contains("no use for")
+    );
+}

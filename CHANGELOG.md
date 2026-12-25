@@ -8,7 +8,7 @@
 
 ### archaic-recipes-cli
 
-- Composed recipes in `run`, `check` and `requirements`; `--recipes <dir>`; `composition.json` and `summary.json` name the inner recipes with their versions and values, and a run over an `--out` made with other ones is refused unless `--force`.
+- Composed recipes in `run`, `check` and `requirements`; `--recipes <dir>`; `composition.json` and `summary.json` name the inner recipes with their versions and values, and each page writes `<page>.composition.json` with the fingerprint of the steps and values it was made with: a page is done only with today's, and finished pages without it are refused unless `--force`. A step's id is refused after composing as `check` refuses it (`input`, `output`, empty), and with a `-` at its start or end.
 
 ### archaic-recipes-run, archaic-glue
 
