@@ -29,6 +29,76 @@ pub enum Value {
     Pool(Arc<dyn crate::pool::AnyPool>),
     /// A page document of the host's own type; it has no ALTO form.
     Tsdo(Arc<TsdoDoc>),
+    /// One whole file of the page: bytes with an extension from `FILE_TYPES`.
+    File(Arc<FileData>),
+}
+
+/// The extensions a file output may have, with the media type of each. The only way to a name on disk or in a bucket from a step's data is through this list.
+pub const FILE_TYPES: [(&str, &str); 10] = [
+    ("pdf", "application/pdf"),
+    (
+        "xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ),
+    ("ods", "application/vnd.oasis.opendocument.spreadsheet"),
+    ("csv", "text/csv"),
+    ("tsv", "text/tab-separated-values"),
+    ("txt", "text/plain"),
+    ("json", "application/json"),
+    ("xml", "application/xml"),
+    ("html", "text/html"),
+    ("zip", "application/zip"),
+];
+
+/// The most a file of one page may have: a step that makes more fails its page.
+pub const MAX_FILE_BYTES: usize = 256 << 20;
+
+/// A file of one page: its bytes, and an extension that is one of `FILE_TYPES`, so that the media type is known and no name comes from the data.
+#[derive(Debug)]
+pub struct FileData {
+    ext: &'static str,
+    media_type: &'static str,
+    bytes: Bytes,
+}
+
+impl FileData {
+    /// An error says what is wrong: an extension that is not in the list (any capitals are lowered), no bytes, or more than `MAX_FILE_BYTES`.
+    pub fn new(ext: &str, bytes: Bytes) -> Result<Self, String> {
+        let ext = ext.to_ascii_lowercase();
+        let (ext, media_type) = FILE_TYPES.iter().find(|(e, _)| *e == ext).ok_or_else(|| {
+            let all: Vec<_> = FILE_TYPES.iter().map(|(e, _)| *e).collect();
+            format!(
+                "a file cannot have the extension `{ext}`; the allowed ones are {}",
+                all.join(", ")
+            )
+        })?;
+        if bytes.is_empty() {
+            return Err("a file has no bytes".into());
+        }
+        if bytes.len() > MAX_FILE_BYTES {
+            return Err(format!(
+                "a file of {} bytes is over the limit of {MAX_FILE_BYTES}",
+                bytes.len()
+            ));
+        }
+        Ok(FileData {
+            ext,
+            media_type,
+            bytes,
+        })
+    }
+
+    pub fn ext(&self) -> &'static str {
+        self.ext
+    }
+
+    pub fn media_type(&self) -> &'static str {
+        self.media_type
+    }
+
+    pub fn bytes(&self) -> &Bytes {
+        &self.bytes
+    }
 }
 
 /// A host's page document; its transforms take it back with `as_any`.
@@ -307,5 +377,20 @@ mod tests {
         // it has no JSON value and no ALTO, so a writer that knows neither refuses it
         let v = Value::Tsdo(Arc::new(file));
         assert!(v.to_json().is_none() && v.alto_xml().is_none() && v.as_tree().is_err());
+    }
+
+    #[test]
+    fn a_file_has_an_extension_from_the_list_and_a_limit() {
+        let ok = FileData::new("PDF", Bytes::from_static(b"x")).unwrap();
+        assert_eq!((ok.ext(), ok.media_type()), ("pdf", "application/pdf"));
+        for bad in ["exe", "", "../x", "pdf/", "p.df", "jsonl"] {
+            assert!(
+                FileData::new(bad, Bytes::from_static(b"x")).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(FileData::new("pdf", Bytes::new()).is_err());
+        assert!(FileData::new("pdf", Bytes::from(vec![0u8; MAX_FILE_BYTES])).is_ok());
+        assert!(FileData::new("pdf", Bytes::from(vec![0u8; MAX_FILE_BYTES + 1])).is_err());
     }
 }

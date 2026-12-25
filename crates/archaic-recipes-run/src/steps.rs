@@ -43,7 +43,8 @@ impl Shown {
             | PortType::Alto
             | PortType::Doc
             | PortType::Pool
-            | PortType::Tsdo => None,
+            | PortType::Tsdo
+            | PortType::File => None,
         }
     }
 }

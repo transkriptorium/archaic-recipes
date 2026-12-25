@@ -121,8 +121,9 @@ It needs a transform set that can show every type of the recipe; `check --steps`
 | `text` | `<page>.<output>.txt` |
 | `tsdo` | `<page>.<output>.tsdo.json` |
 | `files` | the files in the folder `<page>/` and their list as `<page>.<output>.jsonl` (below) |
+| `file` | `<page>.<output>.<ext>`: one file made whole in memory, by the step that gives it, with an extension from a fixed list (`pdf`, `xlsx`, `ods`, `csv`, `tsv`, `txt`, `json`, `xml`, `html`, `zip`) and at most 256 MiB |
 
-The names `alto` and `source` are kept for an ALTO and the result it was made from; `source` is not written.
+A `file` output is written like the others: whole or not at all, after the page's other outputs and before its marker; it counts for resume and `--force` (an old file of the same output with another extension goes when the page is made again); the extension never comes from the data but from the list (`FileData::new` refuses any other), and the media type is the list's. The page is done by `alto`, else the last `files`, `text` or `tsdo` output, so give a recipe with a `file` output one of those too. The names `alto` and `source` are kept for an ALTO and the result it was made from; `source` is not written.
 
 A run interrupted with Ctrl-C keeps the pages already written but writes no `summary.json`.
 

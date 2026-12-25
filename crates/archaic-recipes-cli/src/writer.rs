@@ -1,7 +1,7 @@
 //! Writes a page's outputs so that a kill at any moment loses nothing: neither a result, nor a file that is somebody else's.
 use crate::{pairs, store};
 use archaic_recipes_core::{PortDecl, PortType};
-use archaic_recipes_run::{OutputWriter, Value, safe_name};
+use archaic_recipes_run::{FILE_TYPES, OutputWriter, Value, safe_name};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use opendal::{ErrorKind, Operator};
@@ -122,6 +122,11 @@ pub fn suffixes(o: &PortDecl) -> Vec<String> {
         (_, PortType::Files) => vec![format!(".{n}.jsonl")],
         (_, PortType::Text) => vec![format!(".{n}.txt")],
         (_, PortType::Tsdo) => vec![format!(".{n}.tsdo.json")],
+        // the extension is the file's own, from a fixed list: every one is a name this output may have
+        (_, PortType::File) => FILE_TYPES
+            .iter()
+            .map(|(e, _)| format!(".{n}.{e}"))
+            .collect(),
         _ => vec![format!(".{n}.json"), format!(".{n}.jsonl")],
     }
 }
@@ -657,6 +662,11 @@ impl Writer {
             let Some(v) = o.wire.as_ref().and_then(|w| outputs.get(&w.from)) else {
                 continue;
             };
+            // a file has the name of its own extension
+            if let Value::File(f) = v {
+                out.push((format!("{pid}.{}.{}", o.name, f.ext()), f.bytes().to_vec()));
+                continue;
+            }
             // a JSON value has two names: the second is a list's
             let mut list = false;
             let body = match (o.name.as_str(), v) {

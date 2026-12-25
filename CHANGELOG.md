@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### archaic-recipes-core, archaic-recipes-run, archaic-recipes-cli
+
+- A new port type `file`: one file of a page made whole in memory (`Value::File(FileData)`: bytes and an extension from the fixed list `FILE_TYPES`, at most `MAX_FILE_BYTES`, 256 MiB). A recipe output of this type is written as `<page>.<output>.<ext>` by the outermost recipe only, like any other output: atomically, before the page's marker, counted by resume and `--force`. The extension never comes from the data. A service cannot return one.
+
 ## 0.19.0
 
 ### archaic-recipes-run

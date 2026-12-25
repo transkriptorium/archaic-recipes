@@ -402,10 +402,10 @@ fn load(
 
 /// Whether each output has a form as a file (see `Writer`).
 fn writable(r: &Recipe) -> Result<(), String> {
-    use archaic_recipes_core::PortType::{Files, Json, Layout, PeroResult, Text, Tsdo};
+    use archaic_recipes_core::PortType::{File, Files, Json, Layout, PeroResult, Text, Tsdo};
     for o in &r.outputs {
         let reserved = ["alto", "source"].contains(&o.name.as_str());
-        let new = [Files, Text, Tsdo].contains(&o.ty);
+        let new = [File, Files, Text, Tsdo].contains(&o.ty);
         if (reserved && new) || !(reserved || new || [Json, Layout, PeroResult].contains(&o.ty)) {
             return Err(format!(
                 "output `{}`: this CLI writes files, text, tsdo, json, layout and pero_result outputs, and an ALTO only as `alto`; the names `alto` and `source` are for an ALTO and its source",
@@ -3288,5 +3288,128 @@ mod tests {
     #[test]
     fn s3_url_without_bucket_is_refused() {
         assert!(store::open("s3:///x", false).is_err());
+    }
+
+    /// `f.read` makes text of an image, `f.report` makes a file of it with the extension its option says.
+    struct Filer;
+    impl TransformSet for Filer {
+        fn signatures(&self) -> BTreeMap<String, archaic_recipes_core::TransformSig> {
+            let sig = |i: PortType, o: PortType| archaic_recipes_core::TransformSig {
+                inputs: [("in".to_string(), i)].into(),
+                outputs: [("out".to_string(), o)].into(),
+            };
+            [
+                ("f.read".into(), sig(PortType::Image, PortType::Alto)),
+                ("f.report".into(), sig(PortType::Alto, PortType::File)),
+            ]
+            .into()
+        }
+        fn apply(
+            &self,
+            name: &str,
+            ins: &archaic_recipes_run::transform::Ports,
+            params: &serde_json::Value,
+            _: &archaic_recipes_run::transform::Deps,
+            _: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+        ) -> Result<archaic_recipes_run::transform::Applied, String> {
+            let out = if name == "f.read" {
+                Value::Alto(Arc::new("read".to_string().into()))
+            } else {
+                let ext = params["ext"].as_str().unwrap_or("pdf");
+                let body = format!("report of {}", ins["in"].alto_xml().unwrap());
+                Value::File(Arc::new(archaic_recipes_run::FileData::new(
+                    ext,
+                    body.into(),
+                )?))
+            };
+            Ok(([("out".to_string(), out)].into(), None, None))
+        }
+    }
+
+    fn filing(ext_values: &str) -> String {
+        format!(
+            "name: f
+version: 1
+meter: page
+params:
+  - {{name: ext, type: enum, default: pdf, values: [{ext_values}], doc: the extension}}
+inputs: [{{name: scan, type: image}}]
+outputs:
+  - {{name: alto, type: alto, wire: r.out}}
+  - {{name: report, type: file, wire: rep.out}}
+nodes:
+  - {{id: r, name: f.read, inputs: {{in: input.scan}}, outputs: {{out: alto}}}}
+  - {{id: rep, name: f.report, params: {{ext: \"${{params.ext}}\"}}, inputs: {{in: r.out}}, outputs: {{out: file}}}}
+"
+        )
+    }
+
+    async fn file_run(
+        input: &Operator,
+        out: &Operator,
+        ext: &str,
+        force: bool,
+    ) -> Result<bool, String> {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let f = std::env::temp_dir().join(format!(
+            "ar-file-{}-{}.yaml",
+            std::process::id(),
+            N.fetch_add(1, SeqCst)
+        ));
+        std::fs::write(&f, filing("pdf, xlsx, exe")).unwrap();
+        let r = run_cmd(
+            Arc::new(Filer),
+            &read_recipe(&f).unwrap(),
+            Input::Store(input.clone(), None),
+            None,
+            out.clone(),
+            force,
+            None,
+            None,
+            None,
+            None,
+            60,
+            &[format!("ext={ext}")],
+            None,
+            None,
+        )
+        .await;
+        std::fs::remove_file(&f).unwrap();
+        r
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_output_is_written_by_its_own_extension_and_counted_by_resume_and_force() {
+        let input = folder(&["p1.jpg", "p2.jpg"]).await;
+        let out = mem();
+        assert!(file_run(&input, &out, "pdf", false).await.unwrap());
+        assert_eq!(text(&out, "p1.report.pdf").await, "report of read");
+        assert!(exists(&out, "p2.report.pdf").await && exists(&out, "p1.alto.xml").await);
+        // a page that is done is not run again: its file stays, whatever the option says now
+        assert!(file_run(&input, &out, "xlsx", false).await.unwrap());
+        assert!(exists(&out, "p1.report.pdf").await && !exists(&out, "p1.report.xlsx").await);
+        // `--force` makes it again, and the file of the other extension is not left beside it
+        assert!(file_run(&input, &out, "xlsx", true).await.unwrap());
+        assert!(exists(&out, "p1.report.xlsx").await && !exists(&out, "p1.report.pdf").await);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_with_an_extension_that_is_not_allowed_fails_its_page_and_writes_nothing_of_it()
+    {
+        let input = folder(&["p1.jpg"]).await;
+        let out = mem();
+        store::kill::written(&out);
+        assert!(!file_run(&input, &out, "exe", false).await.unwrap());
+        let wrote = store::kill::written(&out);
+        assert!(wrote.iter().all(|n| n == "summary.json"), "{wrote:?}");
+        assert!(!exists(&out, "p1.alto.xml").await && !exists(&out, "p1.report.exe").await);
+        let s: serde_json::Value = serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+        assert!(
+            s["pages_failed"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("exe"),
+            "{s}"
+        );
     }
 }

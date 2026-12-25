@@ -160,6 +160,8 @@ pub fn open(spec: &str, create: bool) -> Result<Operator, String> {
 pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<()> {
     #[cfg(test)]
     kill::step(op)?;
+    #[cfg(test)]
+    kill::wrote(op, name);
     let r = if op.info().scheme() == "sftp" {
         let tmp = format!("{name}.part");
         let r = async {
@@ -306,6 +308,22 @@ pub mod kill {
             Some(n) => all.insert(key(op), n),
             None => all.remove(&key(op)),
         };
+    }
+
+    static LOG: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
+
+    /// Every name written to this store since `written` was last called, each time it was written.
+    pub fn wrote(op: &Operator, name: &str) {
+        let mut all = LOG.lock().unwrap();
+        let all = all.get_or_insert_default();
+        all.entry(key(op)).or_default().push(name.to_string());
+    }
+
+    pub fn written(op: &Operator) -> Vec<String> {
+        let mut all = LOG.lock().unwrap();
+        all.get_or_insert_default()
+            .remove(&key(op))
+            .unwrap_or_default()
     }
 
     pub fn step(op: &Operator) -> std::io::Result<()> {

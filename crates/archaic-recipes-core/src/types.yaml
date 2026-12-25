@@ -60,3 +60,8 @@ files:
   title: {en: "files", es: "archivos"}
   doc: {en: "The files a step makes of one page, and their list.", es: "Los archivos que un paso hace de una página, y su lista."}
   many: {en: "Several per page", es: "Varios por página"}
+file:
+  title: {en: "file", es: "archivo"}
+  doc: {en: "One file made of a page, such as a searchable PDF or a spreadsheet, kept whole in memory until the recipe ends and then saved.", es: "Un archivo hecho de una página, como un PDF con texto o una hoja de cálculo, que se guarda entero en memoria hasta que acaba la receta y entonces se escribe."}
+  format: {en: "The bytes and an extension from a fixed list", es: "Los bytes y una extensión de una lista fija"}
+  many: {en: "One per page", es: "Uno por página"}
