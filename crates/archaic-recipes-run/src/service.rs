@@ -6,14 +6,31 @@ use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, RandomState};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// Is told of every call to a service as it starts, failed ones and further tries included; what it returns is dropped when the call ends.
 /// It is asked on the way to the server, so it must not block. A panic in `started` is caught and that call goes on uncounted; what it returns must not
 /// panic when dropped.
 pub trait CallWatch: Send + Sync + std::fmt::Debug {
     fn started(&self) -> Box<dyn Send + Sync>;
+
+    /// Is asked in the place of `started`, by a host that also needs the server's address or how the call ended. `end` is filled in when what this returns is
+    /// dropped, not before.
+    fn started_at(&self, _url: &Url, _end: &Arc<CallEnd>) -> Box<dyn Send + Sync> {
+        self.started()
+    }
+}
+
+/// How a call to a service ended.
+#[derive(Debug, Default)]
+pub struct CallEnd(OnceLock<bool>);
+
+impl CallEnd {
+    /// Whether it brought an answer that could be used. None: it was given up before its end, as when its run is cancelled.
+    pub fn answered(&self) -> Option<bool> {
+        self.0.get().copied()
+    }
 }
 
 /// The base URLs of one service and how many calls are in flight on each. Cheap to clone (the counters are shared).
@@ -35,7 +52,16 @@ pub struct Lease {
     pub index: usize,
     pub url: Url,
     inflight: Arc<Vec<AtomicUsize>>,
+    end: Arc<CallEnd>,
     _seen: Option<Box<dyn Send + Sync>>,
+}
+
+impl Lease {
+    /// Says how the call ended, for whoever watches; without it the call counts as given up.
+    pub fn ended<T, E>(&self, got: &Result<T, E>) {
+        // the first word stands
+        let _ = self.end.0.set(got.is_ok());
+    }
 }
 
 impl Drop for Lease {
@@ -85,13 +111,18 @@ impl Pool {
             .filter(|i| !tried.contains(i))
             .min_by_key(|i| self.inflight[*i].load(Ordering::SeqCst))?;
         // before the call counts as in flight: nothing a watch does can leave it counted for good
-        let started = |w: &Arc<dyn CallWatch>| catch_unwind(AssertUnwindSafe(|| w.started())).ok();
+        let end = Arc::<CallEnd>::default();
+        let url = self.urls[index].clone();
+        let started = |w: &Arc<dyn CallWatch>| {
+            catch_unwind(AssertUnwindSafe(|| w.started_at(&url, &end))).ok()
+        };
         let _seen = self.watch.as_ref().and_then(started);
         self.inflight[index].fetch_add(1, Ordering::SeqCst);
         Some(Lease {
             index,
-            url: self.urls[index].clone(),
+            url,
             inflight: self.inflight.clone(),
+            end,
             _seen,
         })
     }
@@ -461,6 +492,7 @@ impl ServiceClient {
                             true,
                         ))
                     });
+                lease.ended(&call);
                 match call {
                     Ok(r) => return Ok(r),
                     Err((e, retry)) => {
@@ -516,6 +548,56 @@ mod tests {
         assert!(pool.pick(&[0]).is_none());
         drop(b);
         assert_eq!(now(), (2, 2));
+    }
+
+    /// The port and the end of each call.
+    type PortAndEnd = Vec<(Option<u16>, Option<bool>)>;
+
+    #[derive(Debug, Default)]
+    struct Ended(Arc<std::sync::Mutex<PortAndEnd>>);
+
+    struct Tell(Ended, Option<u16>, Arc<CallEnd>);
+
+    impl Drop for Tell {
+        fn drop(&mut self) {
+            self.0.0.lock().unwrap().push((self.1, self.2.answered()));
+        }
+    }
+
+    impl CallWatch for Ended {
+        fn started(&self) -> Box<dyn Send + Sync> {
+            unreachable!("`started_at` is asked in its place")
+        }
+
+        fn started_at(&self, url: &Url, end: &Arc<CallEnd>) -> Box<dyn Send + Sync> {
+            Box::new(Tell(Ended(self.0.clone()), url.port(), end.clone()))
+        }
+    }
+
+    #[test]
+    fn a_watch_hears_which_server_it_was_and_how_the_call_ended() {
+        let seen = Ended::default();
+        let urls = ["http://127.0.0.1:1/", "http://127.0.0.1:2/"];
+        let mut pool = Pool::new(urls.map(|u| Url::parse(u).unwrap()).to_vec());
+        pool.watch = Some(Arc::new(Ended(seen.0.clone())));
+        let first = pool.pick(&[]).unwrap();
+        first.ended(&Err::<(), _>("down"));
+        // moved on to the other, which answers
+        let other = pool.pick(&[first.index]).unwrap();
+        drop(first);
+        other.ended(&Ok::<_, ()>(()));
+        drop(other);
+        // and one that nobody waited for
+        drop(pool.pick(&[1]));
+        let all = seen.0.lock().unwrap().clone();
+        assert_eq!(
+            all,
+            [
+                (Some(1), Some(false)),
+                (Some(2), Some(true)),
+                (Some(1), None)
+            ]
+        );
     }
 
     #[derive(Debug)]

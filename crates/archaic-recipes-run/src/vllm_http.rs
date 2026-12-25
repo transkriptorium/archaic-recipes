@@ -100,7 +100,9 @@ impl HttpChat {
                     let r = sent.await.map_err(|e| (e.to_string(), true))?;
                     limit.json(&limit.read(r).await?)
                 };
-                match got.await {
+                let got = got.await;
+                lease.ended(&got);
+                match got {
                     Ok(v) => return Ok(v),
                     // too large: another try would bring the same again
                     Err((e, false)) => return Err(format!("vLLM service request failed: {e}")),
