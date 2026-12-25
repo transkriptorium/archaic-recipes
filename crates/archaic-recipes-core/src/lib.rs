@@ -1,5 +1,6 @@
 pub mod chat;
 pub mod check;
+pub mod compose;
 pub mod fits;
 pub mod layout;
 pub mod params;
@@ -9,6 +10,7 @@ pub mod types;
 pub mod words;
 
 pub use check::{CheckError, Plan, check};
+pub use compose::{ComposeError, Part};
 pub use layout::{LayoutClient, LayoutRegion, Region};
 pub use params::{ParamDecl, ParamError, ParamType, RunParams};
 pub use ports::{Catalogue, Contract, PortType, Request, ServiceSig, TransformSig};

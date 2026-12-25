@@ -312,7 +312,7 @@ pub mod kill {
 
     static LOG: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 
-    /// Every name written to this store since `written` was last called, each time it was written.
+    /// Every name written to this store since `forget`, each time it was written.
     pub fn wrote(op: &Operator, name: &str) {
         let mut all = LOG.lock().unwrap();
         let all = all.get_or_insert_default();

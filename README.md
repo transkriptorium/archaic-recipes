@@ -123,7 +123,7 @@ It needs a transform set that can show every type of the recipe; `check --steps`
 | `files` | the files in the folder `<page>/` and their list as `<page>.<output>.jsonl` (below) |
 | `file` | `<page>.<output>.<ext>`: one file made whole in memory, by the step that gives it, with an extension from a fixed list (`pdf`, `xlsx`, `ods`, `csv`, `tsv`, `txt`, `json`, `xml`, `html`, `zip`) and at most 256 MiB |
 
-A `file` output is written like the others: whole or not at all, after the page's other outputs and before its marker; it counts for resume and `--force` (an old file of the same output with another extension goes when the page is made again); the extension never comes from the data but from the list (`FileData::new` refuses any other), and the media type is the list's. The page is done by `alto`, else the last `files`, `text` or `tsdo` output, so give a recipe with a `file` output one of those too. The names `alto` and `source` are kept for an ALTO and the result it was made from; `source` is not written.
+A `file` output is written like the others: whole or not at all, after the page's other outputs and before its marker; it counts for resume and `--force` (an old file of the same output with another extension goes when the page is made again); the extension never comes from the data but from the list (`FileData::new` refuses any other), and the media type is the list's. Each page also writes `<page>.<output>.file.json`, a note that names the file; `--force` removes an old file of the output by that note and by nothing else, so a file of another extension that somebody put there stays. A file up to 256 MiB is held in memory twice while it is written, and is not in the memory budget. The page is done by `alto`, else the last `files`, `text` or `tsdo` output, so give a recipe with a `file` output one of those too. The names `alto` and `source` are kept for an ALTO and the result it was made from; `source` is not written.
 
 A run interrupted with Ctrl-C keeps the pages already written but writes no `summary.json`.
 
@@ -275,6 +275,25 @@ nodes:
   ```
 - A program that shows a recipe can ask `node.active(&values)` and `param.active(&values)`, with `recipe.values(&run)` giving the values of a run, defaults included. A step is active just when the run has it. Each looks at one step or parameter alone, so call `recipe.resolve(&run)` too: it can refuse the values as a whole, for example because a step that is on reads one that is off.
 - Put quotes around `on`, `off`, `yes` and `no`, also as keys: the engine reads them as text either way, but many other YAML readers take them for true and false.
+
+### A recipe as one step of another
+
+A step may be another recipe, in its exact version:
+
+```yaml
+nodes:
+  - {id: read, recipe: reader, version: 3, params: {mode: "${params.mode}"}, inputs: {pages: input.image}, outputs: {alto: alto}}
+```
+
+`inputs` are the inner recipe's declared inputs and `outputs` its declared outputs, with their types; `params` are its parameters, a value or `${params.x}` of this recipe. `when` works as on any step. Before `check`, `Recipe::compose` (the CLI does it in `run`, `check` and `requirements`) puts the inner recipe's steps into this recipe's graph, with their ids behind the step's id (`read--pero`). So running, waiting, retries, usage and progress are the same as for any step, and the result of the inner recipe goes to the next step in memory: nothing of it is written, only the outermost recipe's outputs are. `--force`, resume and the existing-files rules look at those outputs only, and a page is metered once, by the outermost recipe.
+
+- Only what is asked for runs. A step of the inner recipe that nothing outside reads, directly or through other kept steps, is left out: it calls no service and needs no model. An inner recipe may offer an intermediate result as an output (the page as `tsdo`); an output with `internal: true` can only be taken this way: a recipe that goes through `compose` and is run itself leaves it out, and the steps that only fed it. `resolve` alone does not, so `check` refuses such an output: always call `compose`.
+- Services and models of the inner steps that are left are part of this recipe's requirements; a service named in both is one service. A `models:` entry named in both must be the same.
+- An error names the step. A value that does not fit the inner parameter is told with this recipe's parameter it came from. A recipe that contains itself, also through others, nesting deeper than 4, more than 500 steps in all (counted while the recipes are put together), a step with `concurrency`, `retries`, `model`, `uses`, headers and the like, `--` in a step's id, an inner recipe with a wire to nothing, a wrong type, an unknown input, output or parameter and an id that two steps get are refused before any page runs.
+- `compose` gives the `Part`s too: for each recipe step, the recipe, its version and values, and the steps that came from it, so that a program can show it as one step that opens. `RunParams::default()` gives them before anybody runs it.
+- The CLI looks for inner recipes in `--recipes <dir>` (by default the folder that holds this recipe's folder): `<dir>/<name>/recipe.yaml` if it is that version, else `<dir>/<name>/v<N>/recipe.yaml`.
+- A run of a composed recipe writes `composition.json` in `--out` (also in `summary.json`), for reading: each inner recipe with its version and values, and a fingerprint of all the steps that run. Each page of it also writes `<page>.composition.json` with that fingerprint, before its marker, and a page counts as done only if its own file has today's fingerprint. Another version or other values of an inner recipe give another fingerprint; a folder with finished pages that lack it (made by another composition, by the recipe written flat, or by a `--force` that was cut short) is refused without `--force`, which runs every page again.
+- `run --steps` shows the inner steps like any other, and writes where you say.
 
 ### Model requirements
 

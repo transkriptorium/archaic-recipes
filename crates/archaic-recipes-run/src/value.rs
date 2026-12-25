@@ -34,6 +34,8 @@ pub enum Value {
 }
 
 /// The extensions a file output may have, with the media type of each. The only way to a name on disk or in a bucket from a step's data is through this list.
+/// `html`, `xml` and `zip` are in it: what a step makes of a page can hold text that a model or a printed page said, so a program that serves such a file to a
+/// browser must send it as an attachment, never to be shown.
 pub const FILE_TYPES: [(&str, &str); 10] = [
     ("pdf", "application/pdf"),
     (

@@ -269,6 +269,7 @@ fn sig_of<'a>(cat: &'a Catalogue, n: &Node) -> Option<&'a ServiceSig> {
     match &n.kind {
         NodeKind::Service { service, .. } => cat.services.get(service),
         NodeKind::Transform { name } => cat.transforms.get(name),
+        NodeKind::Recipe { .. } => None,
     }
 }
 

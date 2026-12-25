@@ -28,13 +28,13 @@ pero_result:
     - {name: words, doc: {en: "Its words, each with box, confidence and other readings", es: "Sus palabras, cada una con caja, confianza y otras lecturas"}}
     - {name: logits, doc: {en: "The chance of each letter at each point of the line, when a step asks for it", es: "La probabilidad de cada letra en cada punto de la línea, cuando un paso la pide"}}
 alto: &page
-  title: {en: "page", es: "página"}
+  title: {en: "page (ALTO)", es: "página (ALTO)"}
   doc: {en: "The whole page as one document: blocks, lines and words with their text and position.", es: "La página entera como un documento: bloques, líneas y palabras con su texto y su posición."}
   format: {en: "ALTO, an XML standard of libraries", es: "ALTO, un estándar XML de las bibliotecas"}
   many: {en: "One per page", es: "Uno por página"}
 doc: *page
 tsdo:
-  title: {en: "page", es: "página"}
+  title: {en: "page (TSDO)", es: "página (TSDO)"}
   doc: {en: "The whole page as one document, in the program's own format.", es: "La página entera como un documento, en el formato propio del programa."}
   many: {en: "One per page", es: "Uno por página"}
 pool:

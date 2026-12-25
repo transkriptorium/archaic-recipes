@@ -111,6 +111,10 @@ pub struct Writer {
     open: std::sync::OnceLock<HashSet<String>>,
     /// Unfinished pages of earlier runs that this one took over.
     pub taken_over: AtomicUsize,
+    /// The fingerprint of a composed recipe (see `composition` in the CLI): each page of it says in `<page>.composition.json` with which one it was made.
+    stamp: Option<String>,
+    /// The pages with their marker that `done` did not take because their stamp is another or none.
+    stale: Mutex<Vec<String>>,
 }
 
 /// What follows the page id in the names an output may get.
@@ -122,11 +126,9 @@ pub fn suffixes(o: &PortDecl) -> Vec<String> {
         (_, PortType::Files) => vec![format!(".{n}.jsonl")],
         (_, PortType::Text) => vec![format!(".{n}.txt")],
         (_, PortType::Tsdo) => vec![format!(".{n}.tsdo.json")],
-        // the extension is the file's own, from a fixed list: every one is a name this output may have
-        (_, PortType::File) => FILE_TYPES
-            .iter()
-            .map(|(e, _)| format!(".{n}.{e}"))
-            .collect(),
+        // its name has the file's own extension, which only the file knows: this is the note that names it, written after it, which is what `--force` and a
+        // second try take away with it, and nothing else of this output (see `named_by_note`)
+        (_, PortType::File) => vec![format!(".{n}.file.json")],
         _ => vec![format!(".{n}.json"), format!(".{n}.jsonl")],
     }
 }
@@ -202,7 +204,26 @@ impl Writer {
             lists: Default::default(),
             open: Default::default(),
             taken_over: AtomicUsize::new(0),
+            stamp: None,
+            stale: Mutex::default(),
         }
+    }
+
+    /// For the pages of a composed recipe: each is done only with a stamp of this fingerprint, and writes one.
+    pub fn stamped(mut self, fingerprint: &str) -> Self {
+        self.stamp = Some(fingerprint.to_string());
+        self
+    }
+
+    fn stamp_name(pid: &str) -> String {
+        format!("{pid}.composition.json")
+    }
+
+    /// The pages that were finished with another composition or none: they are not done, and a run says so before it touches them.
+    pub fn stale(&self) -> Vec<String> {
+        let mut all = self.stale.lock().unwrap().clone();
+        all.sort();
+        all
     }
 
     pub fn has(&self, output: &str) -> bool {
@@ -230,7 +251,8 @@ impl Writer {
     /// Every file `write` may leave for `pid`, in the order they are written.
     pub fn names(&self, pid: &str) -> Vec<String> {
         let all = self.in_order().flat_map(suffixes);
-        all.map(|s| format!("{pid}{s}")).collect()
+        let own = self.stamp.iter().map(|_| Self::stamp_name(pid));
+        own.chain(all.map(|s| format!("{pid}{s}"))).collect()
     }
 
     /// Every name a run with these pages writes or may delete, by its key (`pairs::same_file_key`): the outputs, the folder of each page that has files, the
@@ -270,7 +292,32 @@ impl Writer {
             .iter()
             .filter_map(|n| n.strip_suffix(&marker))
             .filter(whole);
-        Ok(pages.map(String::from).collect())
+        let marked: Vec<String> = pages.map(String::from).collect();
+        let Some(stamp) = &self.stamp else {
+            return Ok(marked.into_iter().collect());
+        };
+        // a composed recipe's page is done only if it says that it was made with this composition
+        use futures::StreamExt;
+        let reads = marked.into_iter().map(|p| async move {
+            let b = self.out.read(&Self::stamp_name(&p)).await.ok();
+            let said: Option<Json> = b.and_then(|b| serde_json::from_slice(&b.to_vec()).ok());
+            let same = said.is_some_and(|s| s["fingerprint"] == stamp.as_str());
+            (p, same)
+        });
+        let all: Vec<(String, bool)> = futures::stream::iter(reads)
+            .buffer_unordered(16)
+            .collect()
+            .await;
+        *self.stale.lock().unwrap() = all
+            .iter()
+            .filter(|(_, s)| !s)
+            .map(|(p, _)| p.clone())
+            .collect();
+        Ok(all
+            .into_iter()
+            .filter(|(_, s)| *s)
+            .map(|(p, _)| p)
+            .collect())
     }
 
     /// The names of the page's lists, one per `files` output.
@@ -613,12 +660,38 @@ impl Writer {
         s.iter().any(|s| name == format!("{pid}{s}"))
     }
 
+    /// The files that the notes of the page's `file` outputs name, when they are there: what an earlier run made, whatever its extension was. A name that is
+    /// not this output's own, or has an extension that is not in the list, is nobody's to delete.
+    async fn named_by_note(&self, pid: &str) -> IoResult<Vec<String>> {
+        let mut named = vec![];
+        for o in self.outputs.iter().filter(|o| o.ty == PortType::File) {
+            let note = format!("{pid}.{}.file.json", o.name);
+            let Ok(b) = self.out.read(&note).await else {
+                continue;
+            };
+            let said: Option<Json> = serde_json::from_slice(&b.to_vec()).ok();
+            let name = said.and_then(|s| s["file"].as_str().map(String::from));
+            let own = |n: &str| {
+                let ext = n.strip_prefix(&format!("{pid}.{}.", o.name));
+                ext.is_some_and(|e| FILE_TYPES.iter().any(|(t, _)| *t == e))
+            };
+            named.extend(name.filter(|n| own(n)));
+        }
+        Ok(named)
+    }
+
     /// Before `--force` reprocesses a page: drops its old outputs, and of its folder the files that its list or record names. They are recorded first, and
     /// the record stays until the page is written: other outputs may have another marker, which is still there. This recipe's marker is the first to go.
     pub async fn clear(&self, pid: &str) -> Result<(), String> {
         let r = async {
             let (mut files, old) = self.proven(pid).await?;
             files.extend(self.names(pid).into_iter().map(|n| (n, vec![])));
+            files.extend(
+                self.named_by_note(pid)
+                    .await?
+                    .into_iter()
+                    .map(|n| (n, vec![])),
+            );
             if let Some(inputs) = self.inputs.get() {
                 files.retain(|n, _| !inputs.contains(&pairs::same_file_key(n)));
             }
@@ -664,7 +737,10 @@ impl Writer {
             };
             // a file has the name of its own extension
             if let Value::File(f) = v {
-                out.push((format!("{pid}.{}.{}", o.name, f.ext()), f.bytes().to_vec()));
+                let name = format!("{pid}.{}.{}", o.name, f.ext());
+                let note = json!({"file": name}).to_string().into_bytes();
+                out.push((name, f.bytes().to_vec()));
+                out.push((format!("{pid}.{}.file.json", o.name), note));
                 continue;
             }
             // a JSON value has two names: the second is a list's
@@ -687,6 +763,15 @@ impl Writer {
             if let (Some(b), Some(s)) = (body, if list { all.last() } else { all.first() }) {
                 out.push((format!("{pid}{s}"), b));
             }
+        }
+        if let Some(stamp) = &self.stamp {
+            // before the marker, which is last: a page with its marker has its stamp
+            let body = json!({"fingerprint": stamp}).to_string().into_bytes();
+            let at = match out.last() {
+                Some((n, _)) if self.marks(pid, n) => out.len() - 1,
+                _ => out.len(),
+            };
+            out.insert(at, (Self::stamp_name(pid), body));
         }
         Ok(out)
     }

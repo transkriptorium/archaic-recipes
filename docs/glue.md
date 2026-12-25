@@ -67,7 +67,7 @@ Numbers are exact. A `wc` outside 0 to 1, or a whole number that 64 bits can't h
 }
 ```
 
-There are `number`, `integer`, `string` (any text, or one of an `enum`) and `boolean`. A param with a default, or a required one, is a plain field; any other is an `Option`. Every call is held against this file, and an error names the field. Anything else in the file is refused when the function is compiled.
+There are `number`, `integer`, `string` (any text, or one of an `enum`) and `boolean`. A param with a default, or a required one, is a plain field; any other is an `Option`. Every call is held against this file, and an error names the field. For people the file can have a `title` and a `description`, in English and again in Spanish under `x-es`: beside `properties` for the function itself, and in each param, where a number can also say what it counts (`x-unit`) and an `enum` have a word for each value (`x-values`). `x-for`, beside `properties`, is one word for what the function is for, such as `reading`, by which a host puts it beside other steps. Anything else in the file is refused when the function is compiled.
 
 ### Rules of the crate
 

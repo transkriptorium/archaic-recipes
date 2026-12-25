@@ -37,6 +37,9 @@ pub struct PortDecl {
     /// Required on outputs, absent on inputs.
     #[serde(default)]
     pub wire: Option<Wire>,
+    /// An output only a recipe that composes this one can take. A recipe run itself leaves it out: `Recipe::compose` drops it, and the steps that only fed it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub internal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,6 +53,12 @@ pub enum NodeKind {
     },
     Transform {
         name: String,
+    },
+    /// Another recipe, in its exact version, as one step: `Recipe::compose` replaces it by that recipe's steps. Its `inputs` and `outputs` are
+    /// the other recipe's declared ones and its `params` are the other recipe's parameters.
+    Recipe {
+        recipe: String,
+        version: u32,
     },
 }
 
@@ -245,7 +254,7 @@ impl Recipe {
         for n in &self.nodes {
             let own = match &n.kind {
                 NodeKind::Service { service, .. } => n.model.is_none().then_some(service),
-                NodeKind::Transform { .. } => None,
+                NodeKind::Transform { .. } | NodeKind::Recipe { .. } => None,
             };
             for service in own.into_iter().chain(&n.uses) {
                 let e = out
@@ -263,6 +272,32 @@ impl Recipe {
 
     /// Syntactic only; `check` validates.
     pub fn from_yaml(s: &str) -> Result<Recipe, RecipeError> {
+        // a step with `recipe:` and a key only another kind of step has would read as that other kind, and the rest be dropped
+        if s.contains("recipe")
+            && let Ok(v) = serde_yaml::from_str::<serde_yaml::Value>(s)
+        {
+            const OWN: [&str; 10] = [
+                "id", "title", "doc", "stage", "recipe", "version", "inputs", "outputs", "params",
+                "when",
+            ];
+            let nodes = v.get("nodes").and_then(|n| n.as_sequence());
+            for n in nodes.into_iter().flatten().filter_map(|n| n.as_mapping()) {
+                if !n.contains_key("recipe") {
+                    continue;
+                }
+                let id = n.get("id").and_then(|i| i.as_str()).unwrap_or("?");
+                if let Some(k) = n
+                    .keys()
+                    .filter_map(|k| k.as_str())
+                    .find(|k| !OWN.contains(k))
+                {
+                    return Err(RecipeError::Text {
+                        at: format!("node `{id}`"),
+                        why: format!("a recipe step has no use for `{k}`"),
+                    });
+                }
+            }
+        }
         serde_yaml::from_str(s).map_err(|e| match crate::words::unreadable(s) {
             Some((at, why)) => RecipeError::Text { at, why },
             None => e.into(),

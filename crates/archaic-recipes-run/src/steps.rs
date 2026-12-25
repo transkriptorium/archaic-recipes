@@ -302,7 +302,7 @@ impl Steps {
         let nodes = plan.nodes.iter().map(|n| {
             let name = match &n.kind {
                 NodeKind::Transform { name } => Some(name.clone()),
-                NodeKind::Service { .. } => None,
+                NodeKind::Service { .. } | NodeKind::Recipe { .. } => None,
             };
             let (out, base) = wires(plan, &*set, n);
             let layout = out.as_ref().and_then(|p| n.outputs.get(p)) == Some(&PortType::Layout);
