@@ -390,24 +390,32 @@ fn models_of_an_inner_recipe_are_the_outers_and_clash_when_they_differ() {
 }
 
 #[test]
-fn an_internal_output_is_taken_by_a_composer_and_refused_in_a_recipe_run_alone() {
+fn an_internal_output_is_taken_by_a_composer_and_left_out_of_a_recipe_run_alone() {
     let inner = READER.replace(
         "{name: page, type: tsdo, wire: mk.page}",
         "{name: page, type: tsdo, wire: mk.page, internal: true}",
     );
-    let r = Recipe::from_yaml(&inner).unwrap();
-    assert!(
-        check(&r, &cat())
-            .unwrap_err()
+    // run alone: the output and the step that only fed it are gone, what the others read stays
+    let alone = Recipe::from_yaml(&inner).unwrap();
+    let (a, parts) = alone.compose(&RunParams::default(), &find(&[])).unwrap();
+    assert!(parts.is_empty());
+    assert_eq!(
+        a.outputs
             .iter()
-            .any(|e| matches!(e, CheckError::NotAnOutput { .. }))
+            .map(|o| o.name.as_str())
+            .collect::<Vec<_>>(),
+        ["alto", "note", "image"]
     );
+    assert_eq!(ids(&a), ["ocr", "fmt", "extra"]);
+    assert!(check(&a, &cat()).is_ok());
+    // taken by a recipe that composes it
     let node = "{id: read, recipe: reader, version: 2, inputs: {image: input.image}, outputs: {page: tsdo}}";
     let y = outer(node, "[{name: page, type: tsdo, wire: read.page}]");
     let (c, _) = Recipe::from_yaml(&y)
         .unwrap()
         .compose(&RunParams::default(), &find(&[("reader", 2, &inner)]))
         .unwrap();
+    assert_eq!(ids(&c), ["read--ocr", "read--mk"]);
     assert!(check(&c, &cat()).is_ok());
 }
 

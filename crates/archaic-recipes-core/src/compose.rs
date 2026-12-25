@@ -3,7 +3,7 @@
 use crate::check::type_of;
 use crate::params::{ParamError, RunParams};
 use crate::ports::PortType;
-use crate::recipe::{ModelReq, Node, NodeKind, Recipe};
+use crate::recipe::{ModelReq, Node, NodeKind, Recipe, Wire};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -304,6 +304,61 @@ impl Recipe {
             stack: vec![(self.name.clone(), self.version)],
         };
         let (mut flat, mut parts) = expand(resolved, self, &mut ctx)?;
+        // a recipe run itself has no use for what only a composer takes: that output goes, and the own steps that only fed it
+        if flat.outputs.iter().any(|o| o.internal) {
+            let head = |w: &Wire| w.from.split_once('.').map(|(h, _)| h.to_string());
+            let mut gone: BTreeSet<String> = flat
+                .outputs
+                .iter()
+                .filter(|o| o.internal)
+                .filter_map(|o| o.wire.as_ref().and_then(head))
+                .collect();
+            flat.outputs.retain(|o| !o.internal);
+            loop {
+                // a step another step, or an output that stays, still reads is not gone; one that fed only what is gone is
+                let read: BTreeSet<String> = flat
+                    .nodes
+                    .iter()
+                    .filter(|n| !gone.contains(&n.id))
+                    .flat_map(|n| n.inputs.values())
+                    .chain(flat.outputs.iter().filter_map(|o| o.wire.as_ref()))
+                    .filter_map(head)
+                    .collect();
+                let keep: Vec<String> =
+                    gone.iter().filter(|g| read.contains(*g)).cloned().collect();
+                if keep.is_empty() {
+                    break;
+                }
+                keep.iter().for_each(|k| {
+                    gone.remove(k);
+                });
+            }
+            // what fed the ones that go, and nothing else, goes with them
+            let mut more = true;
+            while more {
+                more = false;
+                let read: BTreeSet<String> = flat
+                    .nodes
+                    .iter()
+                    .filter(|n| !gone.contains(&n.id))
+                    .flat_map(|n| n.inputs.values())
+                    .chain(flat.outputs.iter().filter_map(|o| o.wire.as_ref()))
+                    .filter_map(head)
+                    .collect();
+                let feeders: Vec<String> = flat
+                    .nodes
+                    .iter()
+                    .filter(|n| gone.contains(&n.id))
+                    .flat_map(|n| n.inputs.values())
+                    .filter_map(head)
+                    .filter(|h| h != "input" && !gone.contains(h) && !read.contains(h))
+                    .collect();
+                for f in feeders {
+                    more |= gone.insert(f);
+                }
+            }
+            flat.nodes.retain(|n| !gone.contains(&n.id));
+        }
         if parts.is_empty() {
             return Ok((flat, parts));
         }

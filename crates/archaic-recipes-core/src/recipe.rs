@@ -37,7 +37,7 @@ pub struct PortDecl {
     /// Required on outputs, absent on inputs.
     #[serde(default)]
     pub wire: Option<Wire>,
-    /// An output only a recipe that composes this one can take: a run refuses to save it, and `check` refuses it in a recipe that is run itself.
+    /// An output only a recipe that composes this one can take. A recipe run itself leaves it out: `Recipe::compose` drops it, and the steps that only fed it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub internal: bool,
 }

@@ -481,14 +481,7 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
     }
 
     for o in &r.outputs {
-        if o.internal {
-            errs.push(CheckError::NotAnOutput {
-                output: o.name.clone(),
-                why: "an internal output can only be taken by a recipe that composes this one; it is never saved",
-            });
-            continue;
-        }
-        if o.ty == PortType::Pool {
+        if o.ty == PortType::Pool && !o.internal {
             errs.push(CheckError::NotAnOutput {
                 output: o.name.clone(),
                 why: "pool is an internal wire, not an output",
