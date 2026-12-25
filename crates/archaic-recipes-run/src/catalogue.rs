@@ -73,7 +73,7 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
 }
 
 /// The options of the engine's own transforms, in the form every set gives them: JSON Schema, with the words in Spanish under `x-es`,
-/// what a number counts under `x-unit`, a word for each value of an `enum` under `x-values`, and
+/// what a number counts under `x-unit`, a word for each value of an `enum` under `x-values`, the other option it needs under `x-when`, and
 /// for the whole under `x-for` what the step is for.
 fn public_options(name: &str) -> serde_json::Value {
     let (words, properties, required) = match name {
@@ -137,10 +137,10 @@ fn public_options(name: &str) -> serde_json::Value {
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1,
-                    "x-unit": "of 1",
+                    "x-when": {"mode": "below"},
                     "title": "Limit of certainty",
                     "description": "Only for `below`, which needs it.",
-                    "x-es": {"title": "Límite de certeza", "x-unit": "de 1", "description": "Solo para `below`, que lo necesita."}
+                    "x-es": {"title": "Límite de certeza", "description": "Solo para `below`, que lo necesita."}
                 }
             }),
             json!(["name", "mode"]),
@@ -185,7 +185,6 @@ mod tests {
                 for words in [x, &x["x-es"]] {
                     assert!(words["title"].is_string(), "{name}");
                     assert!(words["description"].is_string(), "{name}");
-                    assert_eq!(words["x-unit"].is_string(), x["type"] == "number", "{name}");
                     for v in x["enum"].as_array().into_iter().flatten() {
                         assert!(words["x-values"][v.as_str().unwrap()].is_string(), "{name}");
                     }

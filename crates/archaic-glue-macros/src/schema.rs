@@ -107,6 +107,7 @@ pub fn read(text: &str) -> Result<Vec<Param>, String> {
         WORDS[0],
         WORDS[1],
         WORDS[2],
+        "x-for",
         "type",
         "additionalProperties",
         "properties",
@@ -114,6 +115,14 @@ pub fn read(text: &str) -> Result<Vec<Param>, String> {
     ];
     only(all, &known)?;
     words(all, &[], &[])?;
+    // which kinds there are is for the host to say
+    let plain = |w: &str| (1..=40).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_lowercase());
+    if all
+        .get("x-for")
+        .is_some_and(|w| !w.as_str().is_some_and(plain))
+    {
+        return Err("`x-for` is not a plain word of small letters, 40 at most".into());
+    }
     if all.get("type") != Some(&"object".into()) {
         return Err("it needs \"type\": \"object\"".into());
     }
@@ -274,6 +283,23 @@ mod tests {
         let whole =
             json!({"type": "object", "additionalProperties": false, "title": "t", "x-es": es});
         assert_eq!(read(&whole.to_string()), Ok(vec![]));
+        // what the function is for, by which a host puts it beside others: of the whole only
+        let with = |what: Value| {
+            let mut s = whole.clone();
+            s["x-for"] = what;
+            read(&s.to_string())
+        };
+        assert_eq!(with(json!("reading")), Ok(vec![]));
+        for bad in [
+            json!(1),
+            json!(""),
+            json!("two words"),
+            json!("x".repeat(41)),
+        ] {
+            let why = with(bad).unwrap_err();
+            assert!(why.starts_with("`x-for` is not a plain word"), "{why}");
+        }
+        assert!(one(json!({"type": "number", "x-for": "reading"})).is_err());
         for (key, bad, why) in [
             ("title", json!(1), "`title` is not a text"),
             ("title", json!("x".repeat(201)), "`title` has more than 200"),
