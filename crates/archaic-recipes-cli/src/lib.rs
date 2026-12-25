@@ -1,5 +1,5 @@
 use archaic_recipes_core::{
-    Catalogue, CheckError, MeterUnit, NodeKind, PortDecl, PortType, Recipe, RunParams,
+    Catalogue, CheckError, MeterUnit, NodeKind, Part, PortDecl, PortType, Recipe, RunParams,
     TransformSig, Wire, check,
 };
 use archaic_recipes_run::{
@@ -89,6 +89,10 @@ enum Cmd {
         /// A recipe parameter, `name=value` (see the recipe's `params:`); repeatable. Unknown names, wrong types and out-of-range values stop the run before any page.
         #[arg(long = "param")]
         params: Vec<String>,
+        /// Where the recipes that a step of this one names are: `<dir>/<name>/recipe.yaml`, and for another version `<dir>/<name>/v<N>/recipe.yaml`. Without
+        /// it, the folder that holds this recipe's folder.
+        #[arg(long)]
+        recipes: Option<PathBuf>,
     },
     /// Run one transform by its name, as a recipe with this one step would: `block <name> --input .. --out ..`. Without them, print its ports and
     /// options as JSON, how to run it, and the files it writes. Without a name, list the transforms.
@@ -123,7 +127,12 @@ enum Cmd {
         concurrency: u32,
     },
     /// Print the models a recipe declares (`models:`) as JSON, for a deployer to provision or verify.
-    Requirements { recipe: PathBuf },
+    Requirements {
+        recipe: PathBuf,
+        /// Where the recipes that a step of this one names are (see `run`).
+        #[arg(long)]
+        recipes: Option<PathBuf>,
+    },
     /// Type-check a recipe against the node catalogue and the services file.
     Check {
         recipe: PathBuf,
@@ -136,6 +145,9 @@ enum Cmd {
         /// Also refuse an output of a type that `run --steps` could not show, and say which page is shown of a step that gives several.
         #[arg(long)]
         steps: bool,
+        /// Where the recipes that a step of this one names are (see `run`).
+        #[arg(long)]
+        recipes: Option<PathBuf>,
     },
 }
 
@@ -168,6 +180,59 @@ fn read(p: &Path) -> Result<String, String> {
 
 fn read_recipe(p: &Path) -> Result<Recipe, String> {
     Recipe::from_yaml(&read(p)?).map_err(|e| e.to_string())
+}
+
+/// Where the recipes that a step names are looked for. shortcut: one per process, set by the command before it loads; a program that serves many
+/// would pass a `Find` to `Recipe::compose` itself.
+static RECIPES: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// `<dir>/<name>/recipe.yaml` when it is that version, else `<dir>/<name>/v<version>/recipe.yaml`. A name is a folder's name, never a path.
+fn find_recipe(name: &str, version: u32) -> Option<Recipe> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    if name.is_empty() || name.starts_with('.') || !name.chars().all(plain) {
+        return None;
+    }
+    let at = RECIPES.get()?.join(name);
+    [
+        at.join("recipe.yaml"),
+        at.join(format!("v{version}/recipe.yaml")),
+    ]
+    .iter()
+    .filter_map(|p| read_recipe(p).ok())
+    .find(|r| r.name == name && r.version == version)
+}
+
+/// Where recipes named by a step are: `--recipes`, else beside the folder of this recipe.
+fn recipes_at(recipe: &Path, given: Option<PathBuf>) {
+    let beside = recipe
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+    if let Some(d) = given.or(beside) {
+        let _ = RECIPES.set(d);
+    }
+}
+
+/// What tells one composition from another: the steps that run, their values and models, and each inner recipe with its version and values.
+fn composition(r: &Recipe, parts: &[Part]) -> serde_json::Value {
+    use sha2::{Digest, Sha256};
+    let nodes: Vec<_> = r
+        .nodes
+        .iter()
+        .map(|n| {
+            let mut n = n.clone();
+            (n.title, n.doc, n.stage) = (None, None, None);
+            n
+        })
+        .collect();
+    let parts: Vec<_> = parts
+        .iter()
+        .map(|p| serde_json::json!({"id": p.id, "recipe": p.recipe, "version": p.version, "params": p.params}))
+        .collect();
+    let whole = serde_json::json!({"nodes": nodes, "models": r.models, "outputs": r.outputs, "parts": parts});
+    let sum = Sha256::digest(serde_json::to_vec(&whole).unwrap_or_default());
+    let fingerprint: String = sum.iter().map(|b| format!("{b:02x}")).collect();
+    serde_json::json!({"recipe": r.name, "version": r.version, "fingerprint": fingerprint, "parts": parts})
 }
 
 /// The transform's signature in the catalogue; an unknown name lists those there are.
@@ -298,6 +363,7 @@ fn block_recipe(
             wire: Some(Wire {
                 from: format!("{node}.{port}"),
             }),
+            internal: false,
         });
     }
     let input = |(port, &ty): (&String, &PortType)| PortDecl {
@@ -305,6 +371,7 @@ fn block_recipe(
         ty,
         title: None,
         wire: None,
+        internal: false,
     };
     let wire = |port: &String| {
         let from = format!("input.{port}");
@@ -367,10 +434,13 @@ fn load(
     r: &Recipe,
     services: Option<&Path>,
     params: &[String],
-) -> Result<(Recipe, archaic_recipes_core::Plan, ServiceMap), String> {
-    // the declared parameters, checked before any page runs
-    let r = r
-        .resolve(&RunParams::from_pairs(r, params).map_err(|e| e.to_string())?)
+) -> Result<(Recipe, archaic_recipes_core::Plan, ServiceMap, Vec<Part>), String> {
+    // the declared parameters, checked before any page runs; the steps that are recipes become their steps
+    let (r, parts) = r
+        .compose(
+            &RunParams::from_pairs(r, params).map_err(|e| e.to_string())?,
+            &find_recipe,
+        )
         .map_err(|e| e.to_string())?;
     let plan = check(&r, &archaic_recipes_run::catalogue(set)).map_err(|errs| {
         errs.iter()
@@ -397,7 +467,7 @@ fn load(
         return Err(missing.join("\n"));
     }
     writable(&r)?;
-    Ok((r, plan, map))
+    Ok((r, plan, map, parts))
 }
 
 /// Whether each output has a form as a file (see `Writer`).
@@ -847,7 +917,7 @@ async fn run_cmd(
     memory_budget: Option<u64>,
     steps: Option<(&Path, u64)>,
 ) -> Result<bool, String> {
-    let (r, plan, map) = load(&*set, recipe, services, params)?;
+    let (r, plan, map, parts) = load(&*set, recipe, services, params)?;
     if steps.is_some() {
         shows_all(&plan, &*set)?;
     }
@@ -887,6 +957,28 @@ async fn run_cmd(
         }
         Err(e) if e.kind() != opendal::ErrorKind::NotFound => return Err(store::err(e)),
         _ => {}
+    }
+    // pages made with another version or other values of an inner recipe are not this run's to keep
+    let composed = (!parts.is_empty()).then(|| composition(&r, &parts));
+    if let Some(c) = &composed {
+        match out.read("composition.json").await {
+            Ok(b) => {
+                let was: Option<serde_json::Value> = serde_json::from_slice(&b.to_vec()).ok();
+                let same = was.is_some_and(|w| w["fingerprint"] == c["fingerprint"]);
+                if !same && !force {
+                    return Err("--out holds pages of a run whose recipes, versions or values were others (composition.json): choose another --out, or --force runs every page again".into());
+                }
+            }
+            Err(e) if e.kind() != opendal::ErrorKind::NotFound => return Err(store::err(e)),
+            _ => {}
+        }
+        put(
+            &out,
+            "composition.json",
+            serde_json::to_vec_pretty(c).unwrap(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     }
     let skipped = Skipped::default();
     let mut earlier = w.done().await?;
@@ -1140,6 +1232,9 @@ async fn run_cmd(
         // whole-document parses and serialisations in this run
         "stats": {"parses": archaic_recipes_run::tree::PARSES.load(SeqCst), "serialises": archaic_recipes_run::tree::SERIALISES.load(SeqCst)},
     });
+    if let Some(c) = composed {
+        summary["composition"] = c;
+    }
     let (mut without, mut memory) = (String::new(), String::new());
     let taken_over = w.taken_over.load(SeqCst);
     if taken_over > 0 {
@@ -1248,24 +1343,34 @@ pub fn main_from(
 
 async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
     let res = match cli.cmd {
-        Cmd::Requirements { recipe } => read_recipe(&recipe).map(|r| {
-                println!("{}", serde_json::json!({"recipe": r.name, "models": r.model_requirements(), "services": r.service_requirements()}));
-                true
-            }),
+        Cmd::Requirements { recipe, recipes } => {
+            recipes_at(&recipe, recipes);
+            read_recipe(&recipe).and_then(|r| {
+                let (c, _) = r
+                    .compose(&RunParams::default(), &find_recipe)
+                    .map_err(|e| e.to_string())?;
+                println!("{}", serde_json::json!({"recipe": r.name, "models": c.model_requirements(), "services": c.service_requirements()}));
+                Ok(true)
+            })
+        }
         Cmd::Check {
             recipe,
             services,
             params,
             steps,
-        } => read_recipe(&recipe)
-            .and_then(|r| load(&*set, &r, services.as_deref(), &params))
-            .and_then(|l| {
-                if steps {
-                    shows_all(&l.1, &*set)?;
-                }
-                Ok(l)
-            })
-            .map(|(r, plan, map)| {
+            recipes,
+        } => {
+            recipes_at(&recipe, recipes);
+            read_recipe(&recipe)
+        }
+        .and_then(|r| load(&*set, &r, services.as_deref(), &params))
+        .and_then(|l| {
+            if steps {
+                shows_all(&l.1, &*set)?;
+            }
+            Ok(l)
+        })
+        .map(|(r, plan, map, _)| {
             println!(
                 "ok: {} v{}, {} nodes, {} services",
                 r.name,
@@ -1290,7 +1395,9 @@ async fn run(set: Arc<dyn TransformSet>, cli: Cli) -> ExitCode {
             memory_budget,
             steps,
             steps_delay_ms,
+            recipes,
         } => {
+            recipes_at(&recipe, recipes);
             async {
                 let (input, docs, out) = open_places(&input, tsdo.as_deref(), &out)?;
                 run_cmd(
@@ -3288,5 +3395,281 @@ mod tests {
     #[test]
     fn s3_url_without_bucket_is_refused() {
         assert!(store::open("s3:///x", false).is_err());
+    }
+
+    /// Steps for the composition tests: `c.read` and `c.note` make text of an image, `c.late` fails while `LATE_FAILS` is set.
+    struct Chain;
+    static NOTES: AtomicUsize = AtomicUsize::new(0);
+    static LATE_FAILS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    impl TransformSet for Chain {
+        fn signatures(&self) -> BTreeMap<String, archaic_recipes_core::TransformSig> {
+            let sig = |i: PortType| archaic_recipes_core::TransformSig {
+                inputs: [("in".to_string(), i)].into(),
+                outputs: [("alto".to_string(), PortType::Alto)].into(),
+            };
+            [
+                ("c.read".into(), sig(PortType::Image)),
+                ("c.note".into(), sig(PortType::Image)),
+                ("c.up".into(), sig(PortType::Alto)),
+                ("c.late".into(), sig(PortType::Alto)),
+            ]
+            .into()
+        }
+        fn apply(
+            &self,
+            name: &str,
+            ins: &archaic_recipes_run::transform::Ports,
+            _: &serde_json::Value,
+            _: &archaic_recipes_run::transform::Deps,
+            _: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+        ) -> Result<archaic_recipes_run::transform::Applied, String> {
+            let text = match (name, &ins["in"]) {
+                ("c.read", Value::Image(b)) => format!("read {}", b.len()),
+                ("c.note", _) => {
+                    NOTES.fetch_add(1, SeqCst);
+                    "note".to_string()
+                }
+                ("c.up", v) => v.alto_xml().unwrap().to_uppercase(),
+                // only a page one byte longer than the plain test image, so that the other tests running beside this one are not touched
+                ("c.late", v)
+                    if LATE_FAILS.load(SeqCst)
+                        && v.alto_xml().unwrap() == format!("read {}", jpeg().len() + 1) =>
+                {
+                    return Err("late failed".into());
+                }
+                ("c.late", v) => format!("{}+late", v.alto_xml().unwrap()),
+                _ => return Err("no".into()),
+            };
+            let alto = Value::Alto(Arc::new(text.into()));
+            Ok(([("alto".to_string(), alto)].into(), None, None))
+        }
+    }
+
+    const INNER: &str = "name: inner
+version: 2
+meter: page
+params:
+  - {name: n, type: int, default: 1, min: 1, max: 9, doc: a count}
+inputs: [{name: pages, type: image}]
+outputs:
+  - {name: alto, type: alto, wire: up.alto}
+  - {name: raw, type: alto, wire: read.alto}
+  - {name: noted, type: alto, wire: note.alto}
+nodes:
+  - {id: read, name: c.read, params: {n: \"${params.n}\"}, inputs: {in: input.pages}, outputs: {alto: alto}}
+  - {id: note, name: c.note, inputs: {in: input.pages}, outputs: {alto: alto}}
+  - {id: up, name: c.up, inputs: {in: read.alto}, outputs: {alto: alto}}
+";
+
+    fn composed(version: u32) -> String {
+        format!(
+            "name: outer
+version: 1
+meter: page
+params:
+  - {{name: n, type: int, default: 1, min: 1, max: 9, doc: a count}}
+inputs: [{{name: scan, type: image}}]
+outputs: [{{name: alto, type: alto, wire: late.alto}}]
+nodes:
+  - {{id: r, recipe: inner, version: {version}, params: {{n: \"${{params.n}}\"}}, inputs: {{pages: input.scan}}, outputs: {{raw: alto}}}}
+  - {{id: late, name: c.late, inputs: {{in: r.raw}}, outputs: {{alto: alto}}}}
+"
+        )
+    }
+
+    const FLAT: &str = "name: outer
+version: 1
+meter: page
+inputs: [{name: scan, type: image}]
+outputs: [{name: alto, type: alto, wire: late.alto}]
+nodes:
+  - {id: read, name: c.read, inputs: {in: input.scan}, outputs: {alto: alto}}
+  - {id: late, name: c.late, inputs: {in: read.alto}, outputs: {alto: alto}}
+";
+
+    /// The folder the recipes of the composition tests are in, the same for all of them: the current version of `inner` and an older one beside it.
+    fn recipes_dir() -> PathBuf {
+        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let d = std::env::temp_dir().join(format!("ar-compose-{}", std::process::id()));
+            std::fs::create_dir_all(d.join("inner/v1")).unwrap();
+            std::fs::write(d.join("inner/recipe.yaml"), INNER).unwrap();
+            std::fs::write(
+                d.join("inner/v1/recipe.yaml"),
+                INNER.replace("version: 2", "version: 1"),
+            )
+            .unwrap();
+            let _ = RECIPES.set(d.clone());
+            d
+        })
+        .clone()
+    }
+
+    fn unique_store() -> Operator {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let root = format!("/compose{}/", N.fetch_add(1, SeqCst));
+        Operator::new(Memory::default().root(&root)).unwrap()
+    }
+
+    /// One run of `recipe` over the pages in `input`; Ok(whether it went well).
+    async fn chain(
+        recipe: &str,
+        input: &Operator,
+        out: &Operator,
+        params: &[String],
+        force: bool,
+    ) -> Result<bool, String> {
+        recipes_dir();
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let f = std::env::temp_dir().join(format!(
+            "ar-chain-{}-{}.yaml",
+            std::process::id(),
+            N.fetch_add(1, SeqCst)
+        ));
+        std::fs::write(&f, recipe).unwrap();
+        let r = run_cmd(
+            Arc::new(Chain),
+            &read_recipe(&f).unwrap(),
+            Input::Store(input.clone(), None),
+            None,
+            out.clone(),
+            force,
+            None,
+            None,
+            None,
+            None,
+            60,
+            params,
+            None,
+            None,
+        )
+        .await;
+        std::fs::remove_file(&f).unwrap();
+        r
+    }
+
+    /// What a run may write for these pages: their outputs, the run's own files and the records of pages in the making.
+    fn only_the_outer_ones(wrote: &[String]) -> bool {
+        wrote.iter().all(|n| {
+            [
+                "p1.alto.xml",
+                "p2.alto.xml",
+                "summary.json",
+                "composition.json",
+            ]
+            .contains(&n.as_str())
+                || n.starts_with(OPEN)
+        })
+    }
+
+    async fn alto_of(out: &Operator, page: &str) -> String {
+        text(out, &format!("{page}.alto.xml")).await
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_composed_recipe_gives_what_the_same_steps_written_flat_give_and_writes_nothing_of_the_inner_one()
+     {
+        let input = folder(&["p1.jpg", "p2.jpg"]).await;
+        let (flat, comp) = (unique_store(), unique_store());
+        store::kill::written(&comp);
+        assert!(chain(FLAT, &input, &flat, &[], false).await.unwrap());
+        assert!(
+            chain(&composed(2), &input, &comp, &[], false)
+                .await
+                .unwrap()
+        );
+        let wrote = store::kill::written(&comp);
+        assert!(only_the_outer_ones(&wrote), "{wrote:?}");
+        for p in ["p1", "p2"] {
+            assert_eq!(alto_of(&comp, p).await, alto_of(&flat, p).await);
+        }
+        // what nobody asked for did not run
+        assert_eq!(NOTES.load(SeqCst), 0);
+        let names = store::names(&comp).await.unwrap();
+        assert!(
+            names
+                .iter()
+                .all(|n| only_the_outer_ones(std::slice::from_ref(n))),
+            "{names:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_later_step_that_fails_leaves_no_file_of_the_inner_recipe_and_the_resume_finishes_the_pages()
+     {
+        let input = mem();
+        for n in ["p1.jpg", "p2.jpg"] {
+            let mut b = jpeg();
+            b.push(0);
+            input.write(n, b).await.unwrap();
+        }
+        let (flat, out) = (unique_store(), unique_store());
+        assert!(chain(FLAT, &input, &flat, &[], false).await.unwrap());
+        store::kill::written(&out);
+        LATE_FAILS.store(true, SeqCst);
+        let first = chain(&composed(2), &input, &out, &[], false).await;
+        LATE_FAILS.store(false, SeqCst);
+        assert!(!first.unwrap(), "the pages should have failed");
+        let wrote = store::kill::written(&out);
+        assert!(only_the_outer_ones(&wrote), "{wrote:?}");
+        assert!(!exists(&out, "p1.alto.xml").await && !exists(&out, "p2.alto.xml").await);
+        // the resume: the same recipe over the same folder
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+        let wrote = store::kill::written(&out);
+        assert!(only_the_outer_ones(&wrote), "{wrote:?}");
+        for p in ["p1", "p2"] {
+            assert_eq!(alto_of(&out, p).await, alto_of(&flat, p).await);
+        }
+        // pages that are done are not run again, and only the outermost outputs say so
+        let before = store::kill::written(&out);
+        assert!(before.is_empty());
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+        let wrote = store::kill::written(&out);
+        assert!(
+            wrote
+                .iter()
+                .all(|n| n == "summary.json" || n == "composition.json"),
+            "{wrote:?}"
+        );
+        assert_eq!(NOTES.load(SeqCst), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pages_made_with_another_inner_version_or_value_are_not_kept_by_a_resume() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+        let was = text(&out, "composition.json").await;
+        assert!(
+            was.contains("\"inner\"")
+                && was.contains("\"version\": 2")
+                && was.contains("fingerprint"),
+            "{was}"
+        );
+        let s: serde_json::Value = serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+        assert_eq!(s["composition"]["parts"][0]["recipe"], "inner");
+        for (recipe, params) in [
+            (composed(1), vec![]),
+            (composed(2), vec!["n=2".to_string()]),
+        ] {
+            let e = chain(&recipe, &input, &out, &params, false)
+                .await
+                .unwrap_err();
+            assert!(e.contains("composition.json"), "{e}");
+        }
+        // nothing was touched by the refusals, and `--force` takes the new one
+        assert_eq!(text(&out, "composition.json").await, was);
+        assert!(chain(&composed(1), &input, &out, &[], true).await.unwrap());
+        assert_ne!(text(&out, "composition.json").await, was);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_recipe_without_such_a_step_writes_no_composition_file() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        assert!(chain(FLAT, &input, &out, &[], false).await.unwrap());
+        assert!(!exists(&out, "composition.json").await);
+        let s: serde_json::Value = serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+        assert!(s.get("composition").is_none());
     }
 }

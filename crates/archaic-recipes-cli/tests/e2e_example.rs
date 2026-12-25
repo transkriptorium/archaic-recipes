@@ -99,3 +99,82 @@ fn a_type_nobody_can_show_is_refused_only_with_steps() {
     }
     std::fs::remove_dir_all(&work).ok();
 }
+
+/// A recipe whose one step is `pero-basic`, found beside it, gives the same ALTO as `pero-basic` run alone, and only its own outputs are in `--out`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recipe_that_names_pero_basic_as_a_step_gives_its_alto_and_nothing_else() {
+    let fx = example().join("fixtures");
+    let reply: Value =
+        serde_json::from_slice(&std::fs::read(fx.join("page.pero.json")).unwrap()).unwrap();
+    let app = Router::new().fallback(move || {
+        let r = reply.clone();
+        async move { Json(r) }
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+
+    let work = std::env::temp_dir().join(format!("ar-compose-e2e-{}", std::process::id()));
+    let (input, recipes) = (work.join("in"), work.join("recipes"));
+    std::fs::create_dir_all(&input).unwrap();
+    std::fs::create_dir_all(recipes.join("pero-basic")).unwrap();
+    std::fs::create_dir_all(recipes.join("outer")).unwrap();
+    std::fs::copy(fx.join("page.jpg"), input.join("page.jpg")).unwrap();
+    std::fs::copy(
+        example().join("recipe.yaml"),
+        recipes.join("pero-basic/recipe.yaml"),
+    )
+    .unwrap();
+    std::fs::write(
+        recipes.join("outer/recipe.yaml"),
+        "name: outer\nversion: 1\nmeter: page\ninputs: [{name: scan, type: image}]\noutputs: [{name: alto, type: alto, wire: read.alto}]\nnodes:\n  - {id: read, recipe: pero-basic, version: 1, inputs: {pages: input.scan}, outputs: {alto: alto}}\n",
+    )
+    .unwrap();
+    std::fs::write(work.join("services.yaml"), format!("pero: {url}\n")).unwrap();
+    let cli = |args: &[&std::ffi::OsStr]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_archaic-recipes"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let (outer, services, out) = (
+        recipes.join("outer/recipe.yaml"),
+        work.join("services.yaml"),
+        work.join("out"),
+    );
+    let os = |s: &'static str| std::ffi::OsStr::new(s);
+    let o = cli(&[
+        os("run"),
+        outer.as_os_str(),
+        os("--input"),
+        input.as_os_str(),
+        os("--out"),
+        out.as_os_str(),
+        os("--services"),
+        services.as_os_str(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let alto = std::fs::read_to_string(out.join("page.alto.xml")).unwrap();
+    let reply: Value =
+        serde_json::from_slice(&std::fs::read(fx.join("page.pero.json")).unwrap()).unwrap();
+    assert_eq!(alto, reply["alto"].as_str().unwrap());
+    let mut names: Vec<_> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        // the store's own folder for files in the making
+        .filter(|n| n != ".archaic-tmp")
+        .collect();
+    names.sort();
+    assert_eq!(names, ["composition.json", "page.alto.xml", "summary.json"]);
+    // the requirements are the inner recipe's service, and a missing recipe is said
+    let o = cli(&[os("requirements"), outer.as_os_str()]);
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(
+        v["services"],
+        serde_json::json!({"pero": {"concurrency": 2}})
+    );
+    std::fs::remove_dir_all(recipes.join("pero-basic")).unwrap();
+    let o = cli(&[os("check"), outer.as_os_str()]);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("pero-basic"));
+    std::fs::remove_dir_all(&work).ok();
+}

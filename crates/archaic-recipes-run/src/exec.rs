@@ -286,6 +286,11 @@ async fn run_node(
                     .await
                     .map(|r| (r.outputs, r.tokens))
             }),
+            // `Recipe::compose` takes these out before a plan is made
+            (NodeKind::Recipe { .. }, None) => (
+                Kind::Transform,
+                Err(format!("{}: a recipe step was not composed", n.id)),
+            ),
         };
         let elapsed = t.elapsed().as_millis() as u64;
         cx.sink.record(UsageEvent {

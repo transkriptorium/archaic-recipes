@@ -37,6 +37,9 @@ pub struct PortDecl {
     /// Required on outputs, absent on inputs.
     #[serde(default)]
     pub wire: Option<Wire>,
+    /// An output only a recipe that composes this one can take: a run refuses to save it, and `check` refuses it in a recipe that is run itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub internal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,6 +53,12 @@ pub enum NodeKind {
     },
     Transform {
         name: String,
+    },
+    /// Another recipe, in its exact version, as one step: `Recipe::compose` replaces it by that recipe's steps. Its `inputs` and `outputs` are
+    /// the other recipe's declared ones and its `params` are the other recipe's parameters.
+    Recipe {
+        recipe: String,
+        version: u32,
     },
 }
 
@@ -245,7 +254,7 @@ impl Recipe {
         for n in &self.nodes {
             let own = match &n.kind {
                 NodeKind::Service { service, .. } => n.model.is_none().then_some(service),
-                NodeKind::Transform { .. } => None,
+                NodeKind::Transform { .. } | NodeKind::Recipe { .. } => None,
             };
             for service in own.into_iter().chain(&n.uses) {
                 let e = out

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### archaic-recipes-core
+
+- A step may be another recipe, in its exact version (`recipe:` and `version:`). `Recipe::compose` puts its steps into the graph, leaves out what nobody asks for and returns the `Part`s for showing it as one step. An output may be `internal: true`: only a recipe that composes this one can take it. `CheckError::NotComposed` for a recipe step that was not put together. A recipe without such a step is what `resolve` gives, as before.
+
+### archaic-recipes-cli
+
+- Composed recipes in `run`, `check` and `requirements`; `--recipes <dir>`; `composition.json` and `summary.json` name the inner recipes with their versions and values, and a run over an `--out` made with other ones is refused unless `--force`.
+
 ## 0.19.0
 
 ### archaic-recipes-run

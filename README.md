@@ -275,6 +275,25 @@ nodes:
 - A program that shows a recipe can ask `node.active(&values)` and `param.active(&values)`, with `recipe.values(&run)` giving the values of a run, defaults included. A step is active just when the run has it. Each looks at one step or parameter alone, so call `recipe.resolve(&run)` too: it can refuse the values as a whole, for example because a step that is on reads one that is off.
 - Put quotes around `on`, `off`, `yes` and `no`, also as keys: the engine reads them as text either way, but many other YAML readers take them for true and false.
 
+### A recipe as one step of another
+
+A step may be another recipe, in its exact version:
+
+```yaml
+nodes:
+  - {id: read, recipe: reader, version: 3, params: {mode: "${params.mode}"}, inputs: {pages: input.image}, outputs: {alto: alto}}
+```
+
+`inputs` are the inner recipe's declared inputs and `outputs` its declared outputs, with their types; `params` are its parameters, a value or `${params.x}` of this recipe. `when` works as on any step. Before `check`, `Recipe::compose` (the CLI does it in `run`, `check` and `requirements`) puts the inner recipe's steps into this recipe's graph, with their ids behind the step's id (`read--pero`). So running, waiting, retries, usage and progress are the same as for any step, and the result of the inner recipe goes to the next step in memory: nothing of it is written, only the outermost recipe's outputs are. `--force`, resume and the existing-files rules look at those outputs only, and a page is metered once, by the outermost recipe.
+
+- Only what is asked for runs. A step of the inner recipe that nothing outside reads, directly or through other kept steps, is left out: it calls no service and needs no model. An inner recipe may offer an intermediate result as an output (the page as `tsdo`); an output with `internal: true` can only be taken this way, and `check` refuses it in a recipe that is run itself.
+- Services and models of the inner steps that are left are part of this recipe's requirements; a service named in both is one service. A `models:` entry named in both must be the same.
+- An error names the step. A value that does not fit the inner parameter is told with this recipe's parameter it came from. A recipe that contains itself, also through others, nesting deeper than 4, more than 500 steps in all, a wrong type, an unknown input, output or parameter and an id that two steps get are refused before any page runs.
+- `compose` gives the `Part`s too: for each recipe step, the recipe, its version and values, and the steps that came from it, so that a program can show it as one step that opens. `RunParams::default()` gives them before anybody runs it.
+- The CLI looks for inner recipes in `--recipes <dir>` (by default the folder that holds this recipe's folder): `<dir>/<name>/recipe.yaml` if it is that version, else `<dir>/<name>/v<N>/recipe.yaml`.
+- A run of a composed recipe writes `composition.json` in `--out` (also in `summary.json`): each inner recipe with its version and values, and a fingerprint of all the steps that run. Another version or other values of an inner recipe give another fingerprint, and a run over an `--out` with another one is refused unless `--force`. A run that was killed before it wrote the file, and a recipe without such a step, leave nothing to compare.
+- `run --steps` shows the inner steps like any other, and writes where you say.
+
 ### Model requirements
 
 A recipe whose transforms call a model server declares the model it needs, keyed by service:
