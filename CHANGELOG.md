@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
+
+A step can be another recipe, and a page can give one whole file, such as a spreadsheet. A recipe that uses neither does what it did.
+
+### Breaking
+
+For programs that use the crates; no recipe has to change.
+
+- `NodeKind` has `Recipe`, `PortType` and `Value` have `File`, and `CheckError` has `NotComposed`: a `match` over all of them needs one arm more.
+- `PortDecl` has the field `internal`: a program that writes one out in full has to name it. `false` is what there was.
+- A host that wants recipes as steps calls `Recipe::compose` before `check`. One that doesn't goes on as before, and `check` refuses a recipe with such a step, naming the step.
 
 ### archaic-recipes-core, archaic-recipes-run, archaic-recipes-cli (a file output)
 
