@@ -72,10 +72,18 @@ pub fn catalogue(set: &dyn TransformSet) -> Catalogue {
     c
 }
 
-/// The options of the engine's own transforms, in the form every set gives them: JSON Schema, with the words in Spanish under `x-es`.
+/// The options of the engine's own transforms, in the form every set gives them: JSON Schema, with the words in Spanish under `x-es`,
+/// what a number counts under `x-unit`, a word for each value of an `enum` under `x-values`, and
+/// for the whole under `x-for` what the step is for.
 fn public_options(name: &str) -> serde_json::Value {
-    let (properties, required) = match name {
+    let (words, properties, required) = match name {
         "pero.lm" => (
+            json!({
+                "title": "Choose likely letters",
+                "x-for": "reading",
+                "description": "Works out the text of each line again with a model that knows which letters tend to follow one another.",
+                "x-es": {"title": "Elegir letras probables", "description": "Vuelve a calcular el texto de cada línea con un modelo que sabe qué letras suelen ir seguidas."}
+            }),
             json!({
                 "name": {
                     "type": "string",
@@ -105,6 +113,12 @@ fn public_options(name: &str) -> serde_json::Value {
         ),
         "lines.policy" => (
             json!({
+                "title": "Pick lines to read again",
+                "x-for": "reading",
+                "description": "Picks the lines that a later step reads again: all of them, or only those read with little certainty.",
+                "x-es": {"title": "Elegir líneas para releer", "description": "Elige las líneas que un paso posterior lee de nuevo: todas, o solo las leídas con poca certeza."}
+            }),
+            json!({
                 "name": {
                     "type": "string",
                     "title": "Name of the choice",
@@ -114,24 +128,40 @@ fn public_options(name: &str) -> serde_json::Value {
                 "mode": {
                     "type": "string",
                     "enum": ["on", "off", "below"],
+                    "x-values": {"on": "all", "off": "none", "below": "below a limit"},
                     "title": "Which lines",
                     "description": "`on`: all of them. `off`: none. `below`: those read with less certainty than the limit, and those without one.",
-                    "x-es": {"title": "Qué líneas", "description": "`on`: todas. `off`: ninguna. `below`: las leídas con menos certeza que el límite y las que no tienen ninguna."}
+                    "x-es": {"title": "Qué líneas", "x-values": {"on": "todas", "off": "ninguna", "below": "por debajo de un límite"}, "description": "`on`: todas. `off`: ninguna. `below`: las leídas con menos certeza que el límite y las que no tienen ninguna."}
                 },
                 "below": {
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1,
+                    "x-unit": "of 1",
                     "title": "Limit of certainty",
                     "description": "Only for `below`, which needs it.",
-                    "x-es": {"title": "Límite de certeza", "description": "Solo para `below`, que lo necesita."}
+                    "x-es": {"title": "Límite de certeza", "x-unit": "de 1", "description": "Solo para `below`, que lo necesita."}
                 }
             }),
             json!(["name", "mode"]),
         ),
-        _ => (json!({}), json!([])),
+        _ => (
+            json!({
+                "title": "Open the reader's answer",
+                "x-for": "reading",
+                "description": "Takes the page out of the OCR reader's answer, so that the other steps can work on it.",
+                "x-es": {"title": "Abrir la respuesta del lector", "description": "Saca la página de la respuesta del lector OCR, para que los demás pasos puedan trabajar con ella."}
+            }),
+            json!({}),
+            json!([]),
+        ),
     };
-    json!({"type": "object", "additionalProperties": false, "properties": properties, "required": required})
+    let mut schema = words;
+    schema["type"] = json!("object");
+    schema["additionalProperties"] = json!(false);
+    schema["properties"] = properties;
+    schema["required"] = required;
+    schema
 }
 
 #[cfg(test)]
@@ -142,6 +172,26 @@ mod tests {
         assert!(c.services.contains_key("layout") && c.services.contains_key("pero"));
         assert_eq!(c.transforms.len(), 3);
         assert!(c.transforms["pero.to_doc"].outputs.contains_key("alto"));
+    }
+
+    #[test]
+    fn the_public_transforms_say_what_they_do_in_two_languages() {
+        let c = super::catalogue(&crate::transform::NoTransforms);
+        assert_eq!(c.options.len(), 3);
+        for (name, schema) in &c.options {
+            assert_eq!(schema["x-for"], "reading", "{name}");
+            let props = schema["properties"].as_object().unwrap();
+            for x in std::iter::once(schema).chain(props.values()) {
+                for words in [x, &x["x-es"]] {
+                    assert!(words["title"].is_string(), "{name}");
+                    assert!(words["description"].is_string(), "{name}");
+                    assert_eq!(words["x-unit"].is_string(), x["type"] == "number", "{name}");
+                    for v in x["enum"].as_array().into_iter().flatten() {
+                        assert!(words["x-values"][v.as_str().unwrap()].is_string(), "{name}");
+                    }
+                }
+            }
+        }
     }
 
     /// What the three take is written twice, here and where they read it: both say the same.
