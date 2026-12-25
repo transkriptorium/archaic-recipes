@@ -624,8 +624,11 @@ async fn who_gets_no_turn_is_told_so() {
 
 /// A function does the same linked into a host and as a service, and says the same, to the letter: here with everything that ends a call.
 async fn both_ways_say_the_same() {
-    let time = Duration::from_secs(2);
-    let url = serve_for(time).await;
+    let short_time = Duration::from_secs(2);
+    let short_url = serve_for(short_time).await;
+    // what is about the size of the answer must not end by the time, however busy the machine is
+    let long_time = Duration::from_secs(60);
+    let long_url = serve_for(long_time).await;
     let large = "A".repeat(8 << 20);
     let image = vec![0u8; IMAGES_MAX + 1];
     let link = archaic_glue::sent_with_the_call("image");
@@ -666,8 +669,12 @@ async fn both_ways_say_the_same() {
         ),
     ];
     for (what, inputs, params, image) in cases {
+        let (time, url) = match what.ends_with("much out") {
+            true => (long_time, &long_url),
+            false => (short_time, &short_url),
+        };
         let there = match image {
-            None => post(&url, Some(params), inputs.clone()).await,
+            None => post(url, Some(params), inputs.clone()).await,
             Some(i) => {
                 let v: Value = serde_json::from_str(&inputs).unwrap();
                 let parts = form(&[
@@ -675,7 +682,7 @@ async fn both_ways_say_the_same() {
                     ("blob", v["blob"].to_string().as_bytes()),
                     ("image", i),
                 ]);
-                send_form(&url, parts).await
+                send_form(url, parts).await
             }
         };
         let mut all: Value = serde_json::from_str(&inputs).unwrap_or_default();
