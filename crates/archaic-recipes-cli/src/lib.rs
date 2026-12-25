@@ -3733,6 +3733,40 @@ nodes:
         assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
     }
 
+    /// A composed run is stopped after each of its writes; a flat run, or the same again, comes next. A page ends with its stamp only if a composed run made it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_stamp_of_a_page_tells_who_made_it_whatever_write_a_run_was_stopped_after() {
+        let input = folder(&["p1.jpg"]).await;
+        let mut wrong = vec![];
+        for k in 0..10 {
+            for next_flat in [false, true] {
+                let out = unique_store();
+                store::kill::after(&out, Some(k));
+                let _ = chain(&composed(2), &input, &out, &[], false).await;
+                store::kill::after(&out, None);
+                let next = if next_flat {
+                    FLAT.to_string()
+                } else {
+                    composed(2)
+                };
+                let mut ok = chain(&next, &input, &out, &[], false).await;
+                if !matches!(ok, Ok(true)) {
+                    ok = chain(&next, &input, &out, &[], true).await;
+                }
+                let names = store::names(&out).await.unwrap();
+                let (alto, stamp) = (
+                    names.contains(&"p1.alto.xml".to_string()),
+                    names.contains(&"p1.composition.json".to_string()),
+                );
+                let open = names.iter().any(|n| n.starts_with(OPEN));
+                if !matches!(ok, Ok(true)) || !alto || stamp == next_flat || open {
+                    wrong.push(format!("stopped after {k}, then flat {next_flat}: {ok:?}, alto {alto}, stamp {stamp}, open {open}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn the_name_composition_is_not_for_an_output() {
         let r = Recipe::from_yaml(
