@@ -49,12 +49,18 @@ impl LayoutClient for HttpLayout {
                 match r {
                     Ok(r) => {
                         let limit = &self.pool.answer;
-                        let body = limit.read(r).await.map_err(|(e, _)| e)?;
-                        let j = limit.json(&body).map_err(|(e, _)| e)?;
-                        return serde_json::from_value(j["regions"].clone())
-                            .map_err(|e| format!("no `regions`: {e}"));
+                        let read = async {
+                            let body = limit.read(r).await.map_err(|(e, _)| e)?;
+                            let j = limit.json(&body).map_err(|(e, _)| e)?;
+                            serde_json::from_value(j["regions"].clone())
+                                .map_err(|e| format!("no `regions`: {e}"))
+                        };
+                        let got = read.await;
+                        lease.ended(&got);
+                        return got;
                     }
                     Err(e) => {
+                        lease.ended(&Err::<(), _>(()));
                         last = e.to_string();
                         tried.push(lease.index);
                     }
