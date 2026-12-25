@@ -11,7 +11,7 @@ description = "One Rust function as a step of a recipe, in the host's process or
 build = ["dep:sha2", "dep:toml"]
 
 [dependencies]
-archaic-glue-macros = { version = "0.18.0", path = "../archaic-glue-macros" }
+archaic-glue-macros = { version = "0.19.0", path = "../archaic-glue-macros" }
 archaic-ports.workspace = true
 schemars.workspace = true
 serde.workspace = true
