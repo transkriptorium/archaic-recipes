@@ -3754,6 +3754,7 @@ nodes:
 
     /// `f.read` makes text of an image, `f.report` makes a file of it with the extension its option says.
     struct Filer;
+    static REPORTS: AtomicUsize = AtomicUsize::new(0);
     impl TransformSet for Filer {
         fn signatures(&self) -> BTreeMap<String, archaic_recipes_core::TransformSig> {
             let sig = |i: PortType, o: PortType| archaic_recipes_core::TransformSig {
@@ -3778,7 +3779,12 @@ nodes:
                 Value::Alto(Arc::new("read".to_string().into()))
             } else {
                 let ext = params["ext"].as_str().unwrap_or("pdf");
-                let body = format!("report of {}", ins["in"].alto_xml().unwrap());
+                // a report with its date, as a PDF has: its bytes differ at each run
+                let body = format!(
+                    "report {} of {}",
+                    REPORTS.fetch_add(1, SeqCst),
+                    ins["in"].alto_xml().unwrap()
+                );
                 Value::File(Arc::new(archaic_recipes_run::FileData::new(
                     ext,
                     body.into(),
@@ -3845,7 +3851,7 @@ nodes:
         let input = folder(&["p1.jpg", "p2.jpg"]).await;
         let out = mem();
         assert!(file_run(&input, &out, "pdf", false).await.unwrap());
-        assert_eq!(text(&out, "p1.report.pdf").await, "report of read");
+        assert!(text(&out, "p1.report.pdf").await.ends_with(" of read"));
         assert!(exists(&out, "p2.report.pdf").await && exists(&out, "p1.alto.xml").await);
         // a page that is done is not run again: its file stays, whatever the option says now
         assert!(file_run(&input, &out, "xlsx", false).await.unwrap());
@@ -3896,6 +3902,57 @@ nodes:
                 .unwrap()
                 .contains("exe"),
             "{s}"
+        );
+    }
+
+    /// A run is stopped after each of its writes; the next run, with another extension or the same, with or without `--force`, ends with one report and no
+    /// record of a page in the making.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_that_is_stopped_after_any_write_leaves_a_page_that_the_next_run_finishes() {
+        let input = folder(&["p1.jpg"]).await;
+        let mut stuck = vec![];
+        for (first, second) in [("pdf", "pdf"), ("pdf", "xlsx")] {
+            for force_first in [false, true] {
+                for force_second in [false, true] {
+                    for k in 0..14 {
+                        let out = mem();
+                        // something earlier, so that `--force` has a page to take
+                        if force_first {
+                            assert!(file_run(&input, &out, "pdf", false).await.unwrap());
+                        }
+                        store::kill::after(&out, Some(k));
+                        let _ = file_run(&input, &out, first, force_first).await;
+                        store::kill::after(&out, None);
+                        let again = file_run(&input, &out, second, force_second).await;
+                        let mut why = String::new();
+                        if !matches!(again, Ok(true)) {
+                            // what the message promises: `--force` replaces it
+                            let forced = file_run(&input, &out, second, true).await;
+                            why = format!("run again: {again:?}, with --force: {forced:?}; ");
+                        }
+                        let names = store::names(&out).await.unwrap();
+                        let reports: Vec<_> = names
+                            .iter()
+                            .filter(|n| n.starts_with("p1.report.") && !n.ends_with(".file.json"))
+                            .collect();
+                        if reports.len() != 1 {
+                            why += &format!("reports {reports:?}; ");
+                        }
+                        if names.iter().any(|n| n.starts_with(OPEN)) {
+                            why += "a record of a page in the making is left; ";
+                        }
+                        if !why.is_empty() {
+                            stuck.push(format!("{first}->{second} first force {force_first} then force {force_second}, stopped after {k}: {why}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            stuck.is_empty(),
+            "{} cases:\n{}",
+            stuck.len(),
+            stuck.join("\n")
         );
     }
 }

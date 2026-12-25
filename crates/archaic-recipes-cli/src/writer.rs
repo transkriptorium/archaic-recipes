@@ -403,7 +403,9 @@ impl Writer {
         };
         let (names, folder) = (self.names(pid), safe_name(pid));
         let r = Record::read(&b, pid, |n| {
-            names.iter().any(|x| x == n) || (self.has_files() && in_folder(n, &folder))
+            names.iter().any(|x| x == n)
+                || self.is_file_of_output(pid, n)
+                || (self.has_files() && in_folder(n, &folder))
         });
         if r.is_none() {
             eprintln!("{pid}: {name} cannot be read, so the files it may name are left alone");
@@ -558,7 +560,11 @@ impl Writer {
         store::put(&self.out, &record_name(pid), record.to_bytes(pid)).await?;
         // From here on the page is not done for anybody, whatever is replaced next: markers and lists go first.
         let lists = self.lists_of(pid);
-        let speaks = |n: &&String| !own.contains(n) || self.marks(pid, n) || lists.contains(n);
+        let speaks = |n: &&String| {
+            (!own.contains(n) && !self.is_file_of_output(pid, n))
+                || self.marks(pid, n)
+                || lists.contains(n)
+        };
         for m in had
             .iter()
             .chain(&leftovers)
@@ -664,6 +670,17 @@ impl Writer {
     fn marks(&self, pid: &str, name: &str) -> bool {
         let s = self.marker().map(suffixes).unwrap_or_default();
         s.iter().any(|s| name == format!("{pid}{s}"))
+    }
+
+    /// Whether `name` is the file of one of the page's `file` outputs, with whichever extension of the list: its name is not known before it is made.
+    fn is_file_of_output(&self, pid: &str, name: &str) -> bool {
+        self.outputs
+            .iter()
+            .filter(|o| o.ty == PortType::File)
+            .any(|o| {
+                let ext = name.strip_prefix(&format!("{pid}.{}.", o.name));
+                ext.is_some_and(|e| FILE_TYPES.iter().any(|(t, _)| *t == e))
+            })
     }
 
     /// The files that the notes of the page's `file` outputs name, when they are there: what an earlier run made, whatever its extension was. A name that is
