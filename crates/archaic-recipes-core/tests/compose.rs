@@ -260,7 +260,7 @@ fn what_is_wrong_is_said() {
         ComposeError::Port { .. }
     ));
     let two = "{id: read, recipe: reader, version: 2, inputs: {image: input.image}, outputs: {alto: alto}}\n  - {id: read--ocr, service: pero, path: /p, inputs: {image: input.image}, outputs: {pero: pero_result}}";
-    assert!(matches!(e(two), ComposeError::Collision(_)));
+    assert!(matches!(e(two), ComposeError::Id { .. }));
     let dup = "{id: read, recipe: reader, version: 2, inputs: {image: input.image}, outputs: {alto: alto}}\n  - {id: read, name: to_text, inputs: {alto: input.image}, outputs: {text: text}}";
     assert!(matches!(e(dup), ComposeError::Collision(_)));
 }
@@ -408,6 +408,14 @@ fn an_internal_output_is_taken_by_a_composer_and_left_out_of_a_recipe_run_alone(
     );
     assert_eq!(ids(&a), ["ocr", "fmt", "extra"]);
     assert!(check(&a, &cat()).is_ok());
+    // a program that only resolves and checks is told, and does not write it for every page
+    let raw = alone.resolve(&RunParams::default()).unwrap();
+    assert!(
+        check(&raw, &cat())
+            .unwrap_err()
+            .iter()
+            .any(|e| matches!(e, CheckError::NotAnOutput { .. }))
+    );
     // taken by a recipe that composes it
     let node = "{id: read, recipe: reader, version: 2, inputs: {image: input.image}, outputs: {page: tsdo}}";
     let y = outer(node, "[{name: page, type: tsdo, wire: read.page}]");
@@ -424,4 +432,194 @@ fn an_unfolded_recipe_step_is_refused_by_check() {
     let r = Recipe::from_yaml(&outer(READ, ALTO_OUT)).unwrap();
     let errs = check(&r, &cat()).unwrap_err();
     assert!(errs.contains(&CheckError::NotComposed("read".into())));
+}
+
+/// Inner recipes written half: none of them may bring the program down.
+#[test]
+fn broken_inner_recipes_are_errors_and_never_a_panic() {
+    let broken = [
+        READER.replace(
+            "{image: input.image}, outputs: {pero: pero_result}}",
+            "{image: input.zzz}, outputs: {pero: pero_result}}",
+        ),
+        READER.replace(
+            "inputs: {pero: ocr.pero}, outputs: {alto: alto}",
+            "inputs: {pero: gone.pero}, outputs: {alto: alto}",
+        ),
+        READER.replace("wire: fmt.alto", "wire: nothing.alto"),
+        READER.replace("wire: fmt.alto", "wire: input.zzz"),
+        READER.replace("wire: fmt.alto", "wire: nodot"),
+        READER.replace("wire: fmt.alto", "wire: \"\""),
+        READER.replace(
+            "inputs: {pero: ocr.pero}, outputs: {alto: alto}",
+            "inputs: {pero: ocr}, outputs: {alto: alto}",
+        ),
+        READER.replace("{id: mk,", "{id: \"\","),
+        READER.replace("{id: mk,", "{id: ocr,"),
+        READER.replace("{id: mk,", "{id: a--b,"),
+        READER.replace(
+            "outputs: {pero: pero_result}",
+            "outputs: {other: pero_result}",
+        ),
+        READER.replace("wire: fmt.alto", "wire: fmt."),
+        READER.replace("wire: fmt.alto", "wire: .alto"),
+        READER.replace(
+            "inputs: [{name: image, type: image}]",
+            "inputs: [{name: image, type: image}, {name: image, type: image}]",
+        ),
+    ];
+    for (i, y) in broken.iter().enumerate() {
+        let Ok(r) = Recipe::from_yaml(y) else {
+            continue;
+        };
+        let _ = r;
+        for outputs in [ALTO_OUT, "[{name: page, type: tsdo, wire: read.page}]"] {
+            let node = if outputs == ALTO_OUT {
+                READ.to_string()
+            } else {
+                READ.replace("alto: alto", "page: tsdo")
+            };
+            let found = find(&[("reader", 2, y)]);
+            let out = Recipe::from_yaml(&outer(&node, outputs))
+                .unwrap()
+                .compose(&RunParams::default(), &found);
+            assert!(
+                out.is_err() || check(&out.unwrap().0, &cat()).is_err(),
+                "case {i} was taken for sound"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_recipe_step_refuses_what_it_has_no_use_for() {
+    // a step made by a program, not read from text
+    type Set = fn(&mut Node);
+    let set: [(&str, Set); 10] = [
+        ("concurrency", |n| n.concurrency = 4),
+        ("retries", |n| n.retries = 2),
+        ("model", |n| n.model = Some("m".into())),
+        ("timeout_secs", |n| n.timeout_secs = Some(5)),
+        ("optional", |n| n.optional = vec!["alto".into()]),
+        ("uses", |n| n.uses = vec!["x".into()]),
+        ("each", |n| n.each = Some(Each::Line)),
+        ("select", |n| n.select = Some("s".into())),
+        ("window", |n| n.window = 1),
+        ("headers", |n| {
+            n.headers.insert("a".into(), "b".into());
+        }),
+    ];
+    for (field, f) in set {
+        let mut r = Recipe::from_yaml(&outer(READ, ALTO_OUT)).unwrap();
+        f(&mut r.nodes[0]);
+        match r.compose(&RunParams::default(), &find(&[])) {
+            Err(ComposeError::Unusable { field: g, .. }) => assert_eq!(g, field),
+            other => panic!("{field}: {other:?}"),
+        }
+    }
+    // keys that would turn it into another kind of step are refused where the recipe is read
+    for extra in [
+        "path: /x",
+        "service: pero",
+        "name: to_alto",
+        "concurrency: 4",
+        "retries: 1",
+    ] {
+        let node = READ.replace("version: 2,", &format!("version: 2, {extra},"));
+        let e = Recipe::from_yaml(&outer(&node, ALTO_OUT))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("no use for"), "{extra}: {e}");
+    }
+}
+
+#[test]
+fn dashes_in_an_id_are_refused_where_recipes_are_put_together() {
+    let own = format!(
+        "{READ}\n  - {{id: read--x, name: to_text, inputs: {{alto: read.alto}}, outputs: {{text: text}}}}"
+    );
+    assert!(matches!(
+        compose(&outer(&own, ALTO_OUT)),
+        Err(ComposeError::Id { .. })
+    ));
+}
+
+#[test]
+fn the_size_is_counted_while_the_recipes_are_put_together() {
+    // 60 steps of a recipe that has 60 steps of another, four deep: 60^4 steps if it were done
+    let level = |n: usize| {
+        let steps: Vec<String> = (0..60)
+            .map(|i| if n == 0 {
+                format!("{{id: s{i}, recipe: reader, version: 2, inputs: {{image: input.image}}, outputs: {{alto: alto}}}}")
+            } else {
+                format!("{{id: s{i}, recipe: l{}, version: 1, inputs: {{image: input.image}}, outputs: {{alto: alto}}}}", n - 1)
+            })
+            .collect();
+        format!(
+            "name: l{n}\nversion: 1\nmeter: page\ninputs: [{{name: image, type: image}}]\noutputs: [{{name: alto, type: alto, wire: s0.alto}}]\nnodes:\n  - {}\n",
+            steps.join("\n  - ")
+        )
+    };
+    let owned: Vec<(String, u32, String)> =
+        (0..3).map(|i| (format!("l{i}"), 1, level(i))).collect();
+    let extra: Vec<(&str, u32, &str)> = owned
+        .iter()
+        .map(|(n, v, y)| (n.as_str(), *v, y.as_str()))
+        .collect();
+    let found = find(&extra);
+    let top = outer(
+        "{id: read, recipe: l2, version: 1, inputs: {image: input.image}, outputs: {alto: alto}}",
+        ALTO_OUT,
+    );
+    let t = std::time::Instant::now();
+    let e = Recipe::from_yaml(&top)
+        .unwrap()
+        .compose(&RunParams::default(), &found)
+        .unwrap_err();
+    assert!(matches!(e, ComposeError::Size(_)), "{e}");
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        t.elapsed()
+    );
+}
+
+#[test]
+fn a_model_clash_with_a_part_that_is_left_out_is_no_clash() {
+    let with = |m: &str| {
+        READER.replace(
+            "nodes:",
+            &format!("models:\n  vllm: {{model: {m}}}\nnodes:"),
+        )
+    };
+    let (small, big) = (with("small"), with("big"));
+    // `a` gives only its image; its step that could ask for a model is gone, so its entry is too
+    let y = outer(
+        "{id: a, recipe: small, version: 1, inputs: {image: input.image}, outputs: {image: image}}\n  - {id: b, recipe: big, version: 1, inputs: {image: input.image}, outputs: {alto: alto}}",
+        "[{name: alto, type: alto, wire: b.alto}, {name: same, type: image, wire: a.image}]",
+    );
+    let (small, big) = (
+        small
+            .replace("name: reader", "name: small")
+            .replace("version: 2", "version: 1"),
+        big.replace("name: reader", "name: big")
+            .replace("version: 2", "version: 1"),
+    );
+    let found = find(&[("small", 1, &small), ("big", 1, &big)]);
+    let (c, _) = Recipe::from_yaml(&y)
+        .unwrap()
+        .compose(&RunParams::default(), &found)
+        .unwrap();
+    assert_eq!(c.model_requirements()["vllm"].model, "big");
+    // both asked for: refused
+    let y = y
+        .replace("outputs: {image: image}", "outputs: {alto: alto}")
+        .replace("wire: a.image", "wire: a.alto")
+        .replace("type: image, wire", "type: alto, wire");
+    assert!(matches!(
+        Recipe::from_yaml(&y)
+            .unwrap()
+            .compose(&RunParams::default(), &found),
+        Err(ComposeError::Model { .. })
+    ));
 }

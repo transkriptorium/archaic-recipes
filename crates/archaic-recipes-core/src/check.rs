@@ -481,7 +481,15 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
     }
 
     for o in &r.outputs {
-        if o.ty == PortType::Pool && !o.internal {
+        // `Recipe::compose` takes these out; a program that only resolves would write them for every page
+        if o.internal {
+            errs.push(CheckError::NotAnOutput {
+                output: o.name.clone(),
+                why: "an internal output is for a recipe that composes this one: put the recipe together with `Recipe::compose` before `check`",
+            });
+            continue;
+        }
+        if o.ty == PortType::Pool {
             errs.push(CheckError::NotAnOutput {
                 output: o.name.clone(),
                 why: "pool is an internal wire, not an output",

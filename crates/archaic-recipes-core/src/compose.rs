@@ -70,6 +70,16 @@ pub enum ComposeError {
     },
     #[error("two steps have the id `{0}` once the recipes are put together")]
     Collision(String),
+    /// A recipe that is put together, or one that is put into another, with `--` in a step's id: the ids of inner steps are made with it.
+    #[error(
+        "node `{node}`: a step of a recipe that has recipe steps, or of one put into another, cannot have `--` in its id"
+    )]
+    Id { node: String },
+    /// An inner recipe that is not a recipe: a drafted one, half written.
+    #[error("node `{node}`: the recipe is not sound: {why}")]
+    Broken { node: String, why: String },
+    #[error("node `{node}`: a recipe step has no use for `{field}`")]
+    Unusable { node: String, field: &'static str },
     #[error("node `{node}`: the recipe needs model `{model}` as another one than this recipe does")]
     Model { node: String, model: String },
 }
@@ -90,6 +100,66 @@ fn param_of(e: &ParamError) -> Option<&str> {
 struct Ctx<'a> {
     find: Find<'a>,
     stack: Vec<(String, u32)>,
+    /// Steps counted so far, outer ones and every recipe found, before any of it is put together.
+    count: usize,
+    /// The `models:` of each inner recipe, by the id of its step; they are merged once it is known what is left.
+    models: Vec<(String, BTreeMap<String, ModelReq>)>,
+}
+
+/// Whether the wires and ids of a recipe that was found are sound, so that what reads them cannot fail.
+fn sound(flat: &Recipe, node: &str) -> Result<(), ComposeError> {
+    let bad = |why: String| ComposeError::Broken {
+        node: node.into(),
+        why,
+    };
+    let mut ids = BTreeSet::new();
+    for m in &flat.nodes {
+        if m.id.is_empty() {
+            return Err(bad("a step has an empty id".into()));
+        }
+        if !ids.insert(&m.id) {
+            return Err(bad(format!("two steps have the id `{}`", m.id)));
+        }
+    }
+    let twice = |names: Vec<&String>, what: &str| {
+        let mut seen = BTreeSet::new();
+        names
+            .into_iter()
+            .find(|n| !seen.insert(*n))
+            .map(|n| bad(format!("two {what} are called `{n}`")))
+    };
+    if let Some(e) = twice(flat.inputs.iter().map(|d| &d.name).collect(), "inputs")
+        .or_else(|| twice(flat.outputs.iter().map(|d| &d.name).collect(), "outputs"))
+    {
+        return Err(e);
+    }
+    let there = |w: &str| match w.split_once('.') {
+        Some(("input", p)) => flat.inputs.iter().any(|d| d.name == p),
+        Some((h, p)) => flat
+            .nodes
+            .iter()
+            .any(|m| m.id == h && m.outputs.contains_key(p)),
+        None => false,
+    };
+    let reads = flat
+        .nodes
+        .iter()
+        .flat_map(|m| {
+            m.inputs
+                .iter()
+                .map(move |(p, w)| (format!("step `{}`, input `{p}`", m.id), w))
+        })
+        .chain(
+            flat.outputs
+                .iter()
+                .filter_map(|o| Some((format!("output `{}`", o.name), o.wire.as_ref()?))),
+        );
+    for (who, w) in reads {
+        if !there(&w.from) {
+            return Err(bad(format!("{who} reads `{}`, which is nothing", w.from)));
+        }
+    }
+    Ok(())
 }
 
 fn follow(rename: &BTreeMap<String, String>, mut w: String) -> String {
@@ -104,11 +174,16 @@ fn follow(rename: &BTreeMap<String, String>, mut w: String) -> String {
 
 /// `r` is resolved; `raw` is the same before, which says where a value came from.
 fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Part>), ComposeError> {
-    if !r
+    let has = r
         .nodes
         .iter()
-        .any(|n| matches!(n.kind, NodeKind::Recipe { .. }))
+        .any(|n| matches!(n.kind, NodeKind::Recipe { .. }));
+    if (has || ctx.stack.len() > 1)
+        && let Some(n) = r.nodes.iter().find(|n| n.id.contains("--"))
     {
+        return Err(ComposeError::Id { node: n.id.clone() });
+    }
+    if !has {
         return Ok((r, vec![]));
     }
     let view = r.clone();
@@ -141,6 +216,26 @@ fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Par
             recipe: recipe.clone(),
             version,
         })?;
+        ctx.count += inner.nodes.len();
+        if ctx.count > MAX_NODES {
+            return Err(ComposeError::Size(ctx.count));
+        }
+        let unusable = [
+            ("concurrency", n.concurrency != 1),
+            ("retries", n.retries != 0),
+            ("model", n.model.is_some()),
+            ("timeout_secs", n.timeout_secs.is_some()),
+            ("headers", !n.headers.is_empty()),
+            ("headers_when", !n.headers_when.is_empty()),
+            ("optional", !n.optional.is_empty()),
+            ("each", n.each.is_some()),
+            ("select", n.select.is_some()),
+            ("window", n.window != 0),
+            ("uses", !n.uses.is_empty()),
+        ];
+        if let Some((field, _)) = unusable.into_iter().find(|(_, on)| *on) {
+            return Err(ComposeError::Unusable { node: n.id, field });
+        }
         let given = match &n.params {
             Value::Null => BTreeMap::new(),
             Value::Object(m) => m.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -173,9 +268,11 @@ fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Par
                 }
             })?;
         ctx.stack.push((recipe.clone(), version));
+        let from_models = ctx.models.len();
         let done = expand(resolved, &inner, ctx);
         ctx.stack.pop();
         let (flat, nested) = done?;
+        sound(&flat, &n.id)?;
         let prefix = format!("{}--", n.id);
         let at = |port: &str, why| ComposeError::Port {
             node: n.id.clone(),
@@ -237,19 +334,10 @@ fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Par
             m.stage = n.stage.clone();
             nodes.push(m);
         }
-        for (k, v) in flat.models {
-            match r.models.get(&k) {
-                Some(have) if *have != v => {
-                    return Err(ComposeError::Model {
-                        node: n.id,
-                        model: k,
-                    });
-                }
-                _ => {
-                    r.models.insert(k, v);
-                }
-            }
+        for e in &mut ctx.models[from_models..] {
+            e.0 = format!("{prefix}{}", e.0);
         }
+        ctx.models.push((n.id.clone(), flat.models.clone()));
         parts.push(Part {
             id: n.id.clone(),
             recipe,
@@ -292,7 +380,6 @@ impl Recipe {
         find: Find,
     ) -> Result<(Recipe, Vec<Part>), ComposeError> {
         let resolved = self.resolve(run).map_err(ComposeError::Param)?;
-        let own_models: BTreeSet<String> = resolved.models.keys().cloned().collect();
         let own: BTreeSet<String> = resolved
             .nodes
             .iter()
@@ -302,6 +389,8 @@ impl Recipe {
         let mut ctx = Ctx {
             find,
             stack: vec![(self.name.clone(), self.version)],
+            count: resolved.nodes.len(),
+            models: vec![],
         };
         let (mut flat, mut parts) = expand(resolved, self, &mut ctx)?;
         // a recipe run itself has no use for what only a composer takes: that output goes, and the own steps that only fed it
@@ -392,19 +481,6 @@ impl Recipe {
         }
         flat.nodes
             .retain(|n| own.contains(&n.id) || needed.contains(&n.id));
-        // a model the outer recipe did not name stays only if a step left asks for it
-        let kept = |k: &str| {
-            flat.nodes.iter().any(|n| {
-                !own.contains(&n.id)
-                    && (n.model.as_deref() == Some(k)
-                        || (k == "vllm" && matches!(n.kind, NodeKind::Transform { .. })))
-            })
-        };
-        let models: BTreeMap<String, ModelReq> = std::mem::take(&mut flat.models)
-            .into_iter()
-            .filter(|(k, _)| own_models.contains(k) || kept(k))
-            .collect();
-        flat.models = models;
         for p in &mut parts {
             let prefix = format!("{}--", p.id);
             p.nodes = flat
@@ -413,6 +489,37 @@ impl Recipe {
                 .filter(|n| n.id.starts_with(&prefix))
                 .map(|n| n.id.clone())
                 .collect();
+        }
+        // The models of an inner recipe come along when a step of its own that is left asks for one; two that differ are refused only then.
+        for (id, models) in std::mem::take(&mut ctx.models) {
+            let prefix = format!("{id}--");
+            let deeper: Vec<String> = parts
+                .iter()
+                .filter(|q| q.id.len() > id.len() && q.id.starts_with(&prefix))
+                .map(|q| format!("{}--", q.id))
+                .collect();
+            let mine: Vec<&Node> = flat
+                .nodes
+                .iter()
+                .filter(|n| {
+                    n.id.starts_with(&prefix) && !deeper.iter().any(|d| n.id.starts_with(d))
+                })
+                .collect();
+            for (k, v) in models {
+                let asked = mine.iter().any(|n| {
+                    n.model.as_deref() == Some(k.as_str())
+                        || (k == "vllm" && matches!(n.kind, NodeKind::Transform { .. }))
+                });
+                match flat.models.get(&k) {
+                    _ if !asked => {}
+                    Some(have) if *have != v => {
+                        return Err(ComposeError::Model { node: id, model: k });
+                    }
+                    _ => {
+                        flat.models.insert(k, v);
+                    }
+                }
+            }
         }
         Ok((flat, parts))
     }

@@ -272,6 +272,32 @@ impl Recipe {
 
     /// Syntactic only; `check` validates.
     pub fn from_yaml(s: &str) -> Result<Recipe, RecipeError> {
+        // a step with `recipe:` and a key only another kind of step has would read as that other kind, and the rest be dropped
+        if s.contains("recipe:")
+            && let Ok(v) = serde_yaml::from_str::<serde_yaml::Value>(s)
+        {
+            const OWN: [&str; 10] = [
+                "id", "title", "doc", "stage", "recipe", "version", "inputs", "outputs", "params",
+                "when",
+            ];
+            let nodes = v.get("nodes").and_then(|n| n.as_sequence());
+            for n in nodes.into_iter().flatten().filter_map(|n| n.as_mapping()) {
+                if !n.contains_key("recipe") {
+                    continue;
+                }
+                let id = n.get("id").and_then(|i| i.as_str()).unwrap_or("?");
+                if let Some(k) = n
+                    .keys()
+                    .filter_map(|k| k.as_str())
+                    .find(|k| !OWN.contains(k))
+                {
+                    return Err(RecipeError::Text {
+                        at: format!("node `{id}`"),
+                        why: format!("a recipe step has no use for `{k}`"),
+                    });
+                }
+            }
+        }
         serde_yaml::from_str(s).map_err(|e| match crate::words::unreadable(s) {
             Some((at, why)) => RecipeError::Text { at, why },
             None => e.into(),
