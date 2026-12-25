@@ -10,6 +10,11 @@
 
 - Composed recipes in `run`, `check` and `requirements`; `--recipes <dir>`; `composition.json` and `summary.json` name the inner recipes with their versions and values, and a run over an `--out` made with other ones is refused unless `--force`.
 
+### archaic-recipes-run, archaic-glue
+
+- The words for the types of data tell the two pages apart: "page (ALTO)" and "page (TSDO)". The limit of `lines.policy`, a number from 0 to 1, has no unit any more. It says with `x-when` that it counts only when `mode` is `below`.
+- `params.schema.json` of a glue function may say in one word what the function is for (`x-for`), beside its `title`, so that a host can put it beside other steps of its kind.
+
 ## 0.19.0
 
 ### archaic-recipes-run
