@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `params.schema.json` of a glue function may say in one word what the function is for (`x-for`), beside its `title`, so that a host can put it beside other steps of its kind.
+
 ## 0.19.0
 
 ### archaic-recipes-run
