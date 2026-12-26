@@ -34,6 +34,8 @@ pub enum CheckError {
     },
     Cycle,
     DuplicateNode(String),
+    /// A step that is a recipe, in a recipe that `Recipe::compose` has not put together.
+    NotComposed(String),
     /// A node naming a model (`model:`, else `vllm` for a model-calling transform) the recipe's `models:` lacks.
     UndeclaredModel(String),
     /// A node naming a `models:` entry that is served by another service than the one the node calls.
@@ -287,6 +289,10 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 errs.push(CheckError::UnknownTransform(name.clone()));
                 None
             }),
+            NodeKind::Recipe { .. } => {
+                errs.push(CheckError::NotComposed(n.id.clone()));
+                None
+            }
         };
         if matches!(&n.kind, NodeKind::Service { service, path } if path.is_empty() && cat.services.contains_key(service) && !cat.contracts.contains_key(service))
         {
@@ -462,7 +468,7 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
         }
         let without = match &n.kind {
             NodeKind::Transform { name } => cat.optional.get(name),
-            NodeKind::Service { .. } => None,
+            NodeKind::Service { .. } | NodeKind::Recipe { .. } => None,
         };
         for port in sig.iter().flat_map(|s| s.inputs.keys()) {
             if !n.inputs.contains_key(port) && !without.is_some_and(|w| w.contains(port)) {
@@ -475,6 +481,14 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
     }
 
     for o in &r.outputs {
+        // `Recipe::compose` takes these out; a program that only resolves would write them for every page
+        if o.internal {
+            errs.push(CheckError::NotAnOutput {
+                output: o.name.clone(),
+                why: "an internal output is for a recipe that composes this one: put the recipe together with `Recipe::compose` before `check`",
+            });
+            continue;
+        }
         if o.ty == PortType::Pool {
             errs.push(CheckError::NotAnOutput {
                 output: o.name.clone(),

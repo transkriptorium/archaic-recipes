@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### archaic-recipes-core
+
+- A step may be another recipe, in its exact version (`recipe:` and `version:`). `Recipe::compose` puts its steps into the graph, leaves out what nobody asks for and returns the `Part`s for showing it as one step. An output may be `internal: true`: only a recipe that composes this one can take it; run itself, the recipe leaves it out with the steps that only fed it. **Only `Recipe::compose` drops an internal output; `resolve` does not.** So `check` refuses an internal output that it sees (`NotAnOutput`), and a program that calls `resolve` and `check` is told to use `compose` instead of writing the output for every page. A recipe may declare an internal output only when every caller (the gateway, the CLI, any host) calls `compose`. `CheckError::NotComposed` for a recipe step that was not put together. A recipe without such a step is what `resolve` gives, as before. A recipe step refuses what it has no use for (`concurrency`, `retries`, `model`, `uses`, headers and the like), ids with `--` are refused in recipes that are put together, an inner recipe that is half written is an error and never a panic, and the size limit (500) is counted while recipes are put together, not after.
+
+### archaic-recipes-cli
+
+- Composed recipes in `run`, `check` and `requirements`; `--recipes <dir>`; `composition.json` and `summary.json` name the inner recipes with their versions and values, and each page writes `<page>.composition.json` with the fingerprint of the steps and values it was made with: a page is done only with today's, and finished pages without it are refused unless `--force`. A step's id is refused after composing as `check` refuses it (`input`, `output`, empty), and with a `-` at its start or end.
+
+### archaic-recipes-run, archaic-glue
+
 - The words for the types of data tell the two pages apart: "page (ALTO)" and "page (TSDO)". The limit of `lines.policy`, a number from 0 to 1, has no unit any more. It says with `x-when` that it counts only when `mode` is `below`.
 - `params.schema.json` of a glue function may say in one word what the function is for (`x-for`), beside its `title`, so that a host can put it beside other steps of its kind.
 
