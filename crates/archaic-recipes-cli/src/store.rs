@@ -183,6 +183,17 @@ pub async fn put(op: &Operator, name: &str, bytes: Vec<u8>) -> std::io::Result<(
     r.map_err(|e| std::io::Error::other(err(e)))
 }
 
+/// The bytes of a file, or none when it is not there. Any other failure is an error: a file that can't be read is not a file that is not there.
+pub async fn read_of(op: &Operator, name: &str) -> std::io::Result<Option<Vec<u8>>> {
+    #[cfg(test)]
+    kill::read_fault(op, name)?;
+    match op.read(name).await {
+        Ok(b) => Ok(Some(b.to_vec())),
+        Err(e) if e.kind() == opendal::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(std::io::Error::other(err(e))),
+    }
+}
+
 /// Removes a folder if nothing is in it. An object store has no folders, and the delete of a full one fails.
 pub async fn remove_empty(op: &Operator, folder: &str) {
     if ["fs", "sftp"].contains(&op.info().scheme()) {
@@ -311,6 +322,23 @@ pub mod kill {
     }
 
     static LOG: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
+    static FAULT: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+    /// The next read of this file of this store fails, once.
+    pub fn fail_next_read(op: &Operator, name: &str) {
+        *FAULT.lock().unwrap() = Some((key(op), name.to_string()));
+    }
+
+    pub fn read_fault(op: &Operator, name: &str) -> std::io::Result<()> {
+        let mut f = FAULT.lock().unwrap();
+        match &*f {
+            Some((k, n)) if *k == key(op) && n == name => {
+                *f = None;
+                Err(std::io::Error::other("the read failed"))
+            }
+            _ => Ok(()),
+        }
+    }
 
     /// Every name written to this store since `forget`, each time it was written.
     pub fn wrote(op: &Operator, name: &str) {
