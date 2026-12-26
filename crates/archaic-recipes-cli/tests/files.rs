@@ -359,10 +359,11 @@ fn the_output_may_be_the_input_folder() {
 fn a_second_run_stops_and_a_killed_one_is_taken_over() {
     let d = Dir::new("lock", &[("p1.png", 200)]);
     d.write("out/p1/own.png", "mine");
-    d.recipe(&recipe("{ms: 100}", "", ""));
+    // it has to go on until the two others have come and gone, however busy the machine is; it is killed then
+    d.recipe(&recipe("{ms: 1500}", "", ""));
     let mut first = d.start("out");
     let some = |n: usize| {
-        for _ in 0..500 {
+        for _ in 0..6_000 {
             if d.ls("out/p1").len() > n {
                 return;
             }
