@@ -220,13 +220,15 @@ impl Writer {
     }
 
     /// Whether the page's `<page>.composition.json` is what this tool writes, a record with a fingerprint and nothing else, and not somebody's file of that name.
-    async fn our_stamp(&self, pid: &str) -> bool {
-        let Ok(b) = self.out.read(&Self::stamp_name(pid)).await else {
-            return false;
+    /// A file that is not there, or is not ours, is false; a read that fails is an error, and nothing is taken for what it is not.
+    async fn our_stamp(&self, pid: &str) -> IoResult<bool> {
+        let Some(b) = store::read_of(&self.out, &Self::stamp_name(pid)).await? else {
+            return Ok(false);
         };
-        let said: Option<Json> = serde_json::from_slice(&b.to_vec()).ok();
-        said.and_then(|s| s.as_object().cloned())
-            .is_some_and(|m| m.len() == 1 && m.get("fingerprint").is_some_and(Json::is_string))
+        let said: Option<Json> = serde_json::from_slice(&b).ok();
+        Ok(said
+            .and_then(|s| s.as_object().cloned())
+            .is_some_and(|m| m.len() == 1 && m.get("fingerprint").is_some_and(Json::is_string)))
     }
 
     /// The pages that were finished with another composition or none: they are not done, and a run says so before it touches them.
@@ -311,7 +313,7 @@ impl Writer {
                 .iter()
                 .filter(|p| names.contains(&Self::stamp_name(p)))
             {
-                if self.our_stamp(p).await {
+                if self.our_stamp(p).await.map_err(|e| e.to_string())? {
                     stale.push(p.clone());
                 }
             }
@@ -734,7 +736,7 @@ impl Writer {
                     .map(|n| (n, vec![])),
             );
             // a page that is made again is no longer what a composed run made
-            if self.our_stamp(pid).await {
+            if self.our_stamp(pid).await? {
                 files.insert(Self::stamp_name(pid), vec![]);
             }
             if let Some(inputs) = self.inputs.get() {
@@ -824,7 +826,7 @@ impl Writer {
     async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> IoResult<()> {
         let mut bodies = self.bodies(pid, outputs)?;
         // a stamp that a composed run left of an unfinished page is not this page's
-        if self.stamp.is_none() && self.our_stamp(pid).await {
+        if self.stamp.is_none() && self.our_stamp(pid).await? {
             store::delete(&self.out, &Self::stamp_name(pid)).await?;
         }
         if self.needs_record(pid) && !self.pages.lock().unwrap().contains_key(pid) {

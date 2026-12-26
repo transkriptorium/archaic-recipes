@@ -4022,4 +4022,40 @@ nodes:
             );
         }
     }
+
+    /// A read of the stamp that fails is not "no stamp": the listing stops, and the page that a flat run makes fails, instead of a composed page being taken
+    /// for a flat one's, or a composed stamp staying on a flat page.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stamp_that_cannot_be_read_stops_the_run_and_is_not_taken_for_none() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+        // in the listing
+        store::kill::fail_next_read(&out, "p1.composition.json");
+        let e = chain(FLAT, &input, &out, &[], false).await.unwrap_err();
+        assert!(e.contains("the read failed"), "{e}");
+        // the same read, then, finds a composed page and refuses it as it should
+        let e = chain(FLAT, &input, &out, &[], false).await.unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
+        // while a flat run clears the page for `--force`, or writes it: the step fails and the stamp stays, to be told for what it is
+        let flat = Recipe::from_yaml(FLAT).unwrap();
+        let w = Writer::new(out.clone(), &flat.outputs);
+        store::kill::fail_next_read(&out, "p1.composition.json");
+        assert!(w.clear("p1").await.unwrap_err().contains("the read failed"));
+        assert!(exists(&out, "p1.composition.json").await);
+        store::kill::fail_next_read(&out, "p1.composition.json");
+        let alto: BTreeMap<String, Value> = [(
+            "late.alto".to_string(),
+            Value::Alto(Arc::new("x".to_string().into())),
+        )]
+        .into();
+        assert!(
+            archaic_recipes_run::OutputWriter::write(&w, "p1", &alto)
+                .await
+                .is_err()
+        );
+        assert!(exists(&out, "p1.composition.json").await);
+        assert!(chain(FLAT, &input, &out, &[], true).await.unwrap());
+        assert!(!exists(&out, "p1.composition.json").await);
+    }
 }
