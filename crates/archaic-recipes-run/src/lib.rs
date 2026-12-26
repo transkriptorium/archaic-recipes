@@ -32,4 +32,4 @@ pub use service::{CallEnd, CallWatch, Lease, Pool, ServiceMap};
 pub use steps::{Lost, PageState, Shown, StateOf, StepEnd, StepReport, StepSink, StepsEnd};
 pub use transform::{NoTransforms, TransformSet};
 pub use usage::{JsonlSink, StatsSink, UsageEvent, UsageSink};
-pub use value::{AltoText, AnyTsdo, Doc, TsdoDoc, Value};
+pub use value::{AltoText, AnyTsdo, Doc, FILE_TYPES, FileData, MAX_FILE_BYTES, TsdoDoc, Value};

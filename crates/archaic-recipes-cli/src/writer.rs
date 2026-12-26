@@ -1,7 +1,7 @@
 //! Writes a page's outputs so that a kill at any moment loses nothing: neither a result, nor a file that is somebody else's.
 use crate::{pairs, store};
 use archaic_recipes_core::{PortDecl, PortType};
-use archaic_recipes_run::{OutputWriter, Value, safe_name};
+use archaic_recipes_run::{FILE_TYPES, OutputWriter, Value, safe_name};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use opendal::{ErrorKind, Operator};
@@ -126,6 +126,9 @@ pub fn suffixes(o: &PortDecl) -> Vec<String> {
         (_, PortType::Files) => vec![format!(".{n}.jsonl")],
         (_, PortType::Text) => vec![format!(".{n}.txt")],
         (_, PortType::Tsdo) => vec![format!(".{n}.tsdo.json")],
+        // its name has the file's own extension, which only the file knows: this is the note that names it, written after it, which is what `--force` and a
+        // second try take away with it, and nothing else of this output (see `named_by_note`)
+        (_, PortType::File) => vec![format!(".{n}.file.json")],
         _ => vec![format!(".{n}.json"), format!(".{n}.jsonl")],
     }
 }
@@ -400,7 +403,9 @@ impl Writer {
         };
         let (names, folder) = (self.names(pid), safe_name(pid));
         let r = Record::read(&b, pid, |n| {
-            names.iter().any(|x| x == n) || (self.has_files() && in_folder(n, &folder))
+            names.iter().any(|x| x == n)
+                || self.is_file_of_output(pid, n)
+                || (self.has_files() && in_folder(n, &folder))
         });
         if r.is_none() {
             eprintln!("{pid}: {name} cannot be read, so the files it may name are left alone");
@@ -555,7 +560,11 @@ impl Writer {
         store::put(&self.out, &record_name(pid), record.to_bytes(pid)).await?;
         // From here on the page is not done for anybody, whatever is replaced next: markers and lists go first.
         let lists = self.lists_of(pid);
-        let speaks = |n: &&String| !own.contains(n) || self.marks(pid, n) || lists.contains(n);
+        let speaks = |n: &&String| {
+            (!own.contains(n) && !self.is_file_of_output(pid, n))
+                || self.marks(pid, n)
+                || lists.contains(n)
+        };
         for m in had
             .iter()
             .chain(&leftovers)
@@ -663,12 +672,49 @@ impl Writer {
         s.iter().any(|s| name == format!("{pid}{s}"))
     }
 
+    /// Whether `name` is the file of one of the page's `file` outputs, with whichever extension of the list: its name is not known before it is made.
+    fn is_file_of_output(&self, pid: &str, name: &str) -> bool {
+        self.outputs
+            .iter()
+            .filter(|o| o.ty == PortType::File)
+            .any(|o| {
+                let ext = name.strip_prefix(&format!("{pid}.{}.", o.name));
+                ext.is_some_and(|e| FILE_TYPES.iter().any(|(t, _)| *t == e))
+            })
+    }
+
+    /// The files that the notes of the page's `file` outputs name, when they are there: what an earlier run made, whatever its extension was. A name that is
+    /// not this output's own, or has an extension that is not in the list, is nobody's to delete.
+    async fn named_by_note(&self, pid: &str) -> IoResult<Vec<String>> {
+        let mut named = vec![];
+        for o in self.outputs.iter().filter(|o| o.ty == PortType::File) {
+            let note = format!("{pid}.{}.file.json", o.name);
+            let Ok(b) = self.out.read(&note).await else {
+                continue;
+            };
+            let said: Option<Json> = serde_json::from_slice(&b.to_vec()).ok();
+            let name = said.and_then(|s| s["file"].as_str().map(String::from));
+            let own = |n: &str| {
+                let ext = n.strip_prefix(&format!("{pid}.{}.", o.name));
+                ext.is_some_and(|e| FILE_TYPES.iter().any(|(t, _)| *t == e))
+            };
+            named.extend(name.filter(|n| own(n)));
+        }
+        Ok(named)
+    }
+
     /// Before `--force` reprocesses a page: drops its old outputs, and of its folder the files that its list or record names. They are recorded first, and
     /// the record stays until the page is written: other outputs may have another marker, which is still there. This recipe's marker is the first to go.
     pub async fn clear(&self, pid: &str) -> Result<(), String> {
         let r = async {
             let (mut files, old) = self.proven(pid).await?;
             files.extend(self.names(pid).into_iter().map(|n| (n, vec![])));
+            files.extend(
+                self.named_by_note(pid)
+                    .await?
+                    .into_iter()
+                    .map(|n| (n, vec![])),
+            );
             // a page that is made again is no longer what a composed run made
             files.insert(Self::stamp_name(pid), vec![]);
             if let Some(inputs) = self.inputs.get() {
@@ -714,6 +760,14 @@ impl Writer {
             let Some(v) = o.wire.as_ref().and_then(|w| outputs.get(&w.from)) else {
                 continue;
             };
+            // a file has the name of its own extension
+            if let Value::File(f) = v {
+                let name = format!("{pid}.{}.{}", o.name, f.ext());
+                let note = json!({"file": name}).to_string().into_bytes();
+                out.push((name, f.bytes().to_vec()));
+                out.push((format!("{pid}.{}.file.json", o.name), note));
+                continue;
+            }
             // a JSON value has two names: the second is a list's
             let mut list = false;
             let body = match (o.name.as_str(), v) {

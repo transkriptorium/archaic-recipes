@@ -49,6 +49,7 @@ impl PortType {
             Self::Pool => "pool",
             Self::Tsdo => "tsdo",
             Self::Files => "files",
+            Self::File => "file",
         }
     }
 }
@@ -68,7 +69,7 @@ mod tests {
     fn every_type_has_words_in_both_languages_under_its_own_name() {
         use PortType::*;
         let all = [
-            Image, Layout, PeroResult, Alto, Doc, Json, Text, Pool, Tsdo, Files,
+            Image, Layout, PeroResult, Alto, Doc, Json, Text, Pool, Tsdo, Files, File,
         ];
         assert_eq!(TYPES.len(), all.len());
         for t in all {

@@ -124,9 +124,9 @@ fn contract_problem(
     }
     if k.outputs
         .values()
-        .any(|t| matches!(t, PortType::Tsdo | PortType::Files))
+        .any(|t| matches!(t, PortType::Tsdo | PortType::Files | PortType::File))
     {
-        return Some(("outputs", "a service returns no tsdo and no files"));
+        return Some(("outputs", "a service returns no tsdo, no file and no files"));
     }
     match k.request {
         Request::Image if images != 1 || k.inputs.len() != 1 => {

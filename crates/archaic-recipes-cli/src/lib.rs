@@ -478,13 +478,13 @@ fn load(
 
 /// Whether each output has a form as a file (see `Writer`).
 fn writable(r: &Recipe) -> Result<(), String> {
-    use archaic_recipes_core::PortType::{Files, Json, Layout, PeroResult, Text, Tsdo};
+    use archaic_recipes_core::PortType::{File, Files, Json, Layout, PeroResult, Text, Tsdo};
     for o in &r.outputs {
         if o.name == "composition" {
             return Err("output `composition`: this name is for the file in which a page of a composed recipe says how it was made".into());
         }
         let reserved = ["alto", "source"].contains(&o.name.as_str());
-        let new = [Files, Text, Tsdo].contains(&o.ty);
+        let new = [File, Files, Text, Tsdo].contains(&o.ty);
         if (reserved && new) || !(reserved || new || [Json, Layout, PeroResult].contains(&o.ty)) {
             return Err(format!(
                 "output `{}`: this CLI writes files, text, tsdo, json, layout and pero_result outputs, and an ALTO only as `alto`; the names `alto` and `source` are for an ALTO and its source",
@@ -3784,5 +3784,209 @@ nodes:
         assert!(!exists(&out, "composition.json").await);
         let s: serde_json::Value = serde_json::from_str(&text(&out, "summary.json").await).unwrap();
         assert!(s.get("composition").is_none());
+    }
+
+    /// `f.read` makes text of an image, `f.report` makes a file of it with the extension its option says.
+    struct Filer;
+    static REPORTS: AtomicUsize = AtomicUsize::new(0);
+    impl TransformSet for Filer {
+        fn signatures(&self) -> BTreeMap<String, archaic_recipes_core::TransformSig> {
+            let sig = |i: PortType, o: PortType| archaic_recipes_core::TransformSig {
+                inputs: [("in".to_string(), i)].into(),
+                outputs: [("out".to_string(), o)].into(),
+            };
+            [
+                ("f.read".into(), sig(PortType::Image, PortType::Alto)),
+                ("f.report".into(), sig(PortType::Alto, PortType::File)),
+            ]
+            .into()
+        }
+        fn apply(
+            &self,
+            name: &str,
+            ins: &archaic_recipes_run::transform::Ports,
+            params: &serde_json::Value,
+            _: &archaic_recipes_run::transform::Deps,
+            _: Option<&dyn archaic_recipes_core::chat::ChatClient>,
+        ) -> Result<archaic_recipes_run::transform::Applied, String> {
+            let out = if name == "f.read" {
+                Value::Alto(Arc::new("read".to_string().into()))
+            } else {
+                let ext = params["ext"].as_str().unwrap_or("pdf");
+                // a report with its date, as a PDF has: its bytes differ at each run
+                let body = format!(
+                    "report {} of {}",
+                    REPORTS.fetch_add(1, SeqCst),
+                    ins["in"].alto_xml().unwrap()
+                );
+                Value::File(Arc::new(archaic_recipes_run::FileData::new(
+                    ext,
+                    body.into(),
+                )?))
+            };
+            Ok(([("out".to_string(), out)].into(), None, None))
+        }
+    }
+
+    fn filing(ext_values: &str) -> String {
+        format!(
+            "name: f
+version: 1
+meter: page
+params:
+  - {{name: ext, type: enum, default: pdf, values: [{ext_values}], doc: the extension}}
+inputs: [{{name: scan, type: image}}]
+outputs:
+  - {{name: alto, type: alto, wire: r.out}}
+  - {{name: report, type: file, wire: rep.out}}
+nodes:
+  - {{id: r, name: f.read, inputs: {{in: input.scan}}, outputs: {{out: alto}}}}
+  - {{id: rep, name: f.report, params: {{ext: \"${{params.ext}}\"}}, inputs: {{in: r.out}}, outputs: {{out: file}}}}
+"
+        )
+    }
+
+    async fn file_run(
+        input: &Operator,
+        out: &Operator,
+        ext: &str,
+        force: bool,
+    ) -> Result<bool, String> {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let f = std::env::temp_dir().join(format!(
+            "ar-file-{}-{}.yaml",
+            std::process::id(),
+            N.fetch_add(1, SeqCst)
+        ));
+        std::fs::write(&f, filing("pdf, xlsx, exe")).unwrap();
+        let r = run_cmd(
+            Arc::new(Filer),
+            &read_recipe(&f).unwrap(),
+            Input::Store(input.clone(), None),
+            None,
+            out.clone(),
+            force,
+            None,
+            None,
+            None,
+            None,
+            60,
+            &[format!("ext={ext}")],
+            None,
+            None,
+        )
+        .await;
+        std::fs::remove_file(&f).unwrap();
+        r
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_output_is_written_by_its_own_extension_and_counted_by_resume_and_force() {
+        let input = folder(&["p1.jpg", "p2.jpg"]).await;
+        let out = mem();
+        assert!(file_run(&input, &out, "pdf", false).await.unwrap());
+        assert!(text(&out, "p1.report.pdf").await.ends_with(" of read"));
+        assert!(exists(&out, "p2.report.pdf").await && exists(&out, "p1.alto.xml").await);
+        // a page that is done is not run again: its file stays, whatever the option says now
+        assert!(file_run(&input, &out, "xlsx", false).await.unwrap());
+        assert!(exists(&out, "p1.report.pdf").await && !exists(&out, "p1.report.xlsx").await);
+        // `--force` makes it again, and the file that the page's own note names, of the other extension, goes
+        assert!(file_run(&input, &out, "xlsx", true).await.unwrap());
+        assert!(exists(&out, "p1.report.xlsx").await && !exists(&out, "p1.report.pdf").await);
+        assert!(
+            text(&out, "p1.report.file.json")
+                .await
+                .contains("p1.report.xlsx")
+        );
+    }
+
+    /// What a person put beside the files is theirs, whatever name it has: no run takes it away, by a pattern of extensions or any other.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_that_somebody_put_beside_the_output_stays_also_with_force() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = mem();
+        assert!(file_run(&input, &out, "pdf", false).await.unwrap());
+        out.write("p1.report.csv", "corrected by hand")
+            .await
+            .unwrap();
+        assert!(file_run(&input, &out, "pdf", true).await.unwrap());
+        assert_eq!(text(&out, "p1.report.csv").await, "corrected by hand");
+        assert!(exists(&out, "p1.report.pdf").await);
+        // and one with the name of the file but another content, with no note that a run made it, is not overwritten unasked
+        let alone = mem();
+        alone.write("p1.report.pdf", "mine").await.unwrap();
+        assert!(!file_run(&input, &alone, "pdf", false).await.unwrap());
+        assert_eq!(text(&alone, "p1.report.pdf").await, "mine");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_with_an_extension_that_is_not_allowed_fails_its_page_and_writes_nothing_of_it()
+    {
+        let input = folder(&["p1.jpg"]).await;
+        let out = mem();
+        store::kill::written(&out);
+        assert!(!file_run(&input, &out, "exe", false).await.unwrap());
+        let wrote = store::kill::written(&out);
+        assert!(wrote.iter().all(|n| n == "summary.json"), "{wrote:?}");
+        assert!(!exists(&out, "p1.alto.xml").await && !exists(&out, "p1.report.exe").await);
+        let s: serde_json::Value = serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+        assert!(
+            s["pages_failed"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("exe"),
+            "{s}"
+        );
+    }
+
+    /// A run is stopped after each of its writes; the next run, with another extension or the same, with or without `--force`, ends with one report and no
+    /// record of a page in the making.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_that_is_stopped_after_any_write_leaves_a_page_that_the_next_run_finishes() {
+        let input = folder(&["p1.jpg"]).await;
+        let mut stuck = vec![];
+        for (first, second) in [("pdf", "pdf"), ("pdf", "xlsx")] {
+            for force_first in [false, true] {
+                for force_second in [false, true] {
+                    for k in 0..14 {
+                        let out = mem();
+                        // something earlier, so that `--force` has a page to take
+                        if force_first {
+                            assert!(file_run(&input, &out, "pdf", false).await.unwrap());
+                        }
+                        store::kill::after(&out, Some(k));
+                        let _ = file_run(&input, &out, first, force_first).await;
+                        store::kill::after(&out, None);
+                        let again = file_run(&input, &out, second, force_second).await;
+                        let mut why = String::new();
+                        if !matches!(again, Ok(true)) {
+                            // what the message promises: `--force` replaces it
+                            let forced = file_run(&input, &out, second, true).await;
+                            why = format!("run again: {again:?}, with --force: {forced:?}; ");
+                        }
+                        let names = store::names(&out).await.unwrap();
+                        let reports: Vec<_> = names
+                            .iter()
+                            .filter(|n| n.starts_with("p1.report.") && !n.ends_with(".file.json"))
+                            .collect();
+                        if reports.len() != 1 {
+                            why += &format!("reports {reports:?}; ");
+                        }
+                        if names.iter().any(|n| n.starts_with(OPEN)) {
+                            why += "a record of a page in the making is left; ";
+                        }
+                        if !why.is_empty() {
+                            stuck.push(format!("{first}->{second} first force {force_first} then force {force_second}, stopped after {k}: {why}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            stuck.is_empty(),
+            "{} cases:\n{}",
+            stuck.len(),
+            stuck.join("\n")
+        );
     }
 }

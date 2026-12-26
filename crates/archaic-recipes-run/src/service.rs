@@ -194,7 +194,7 @@ fn text_of(v: &Value) -> Option<String> {
         Value::Text(s) => s.to_string(),
         Value::Alto(_) | Value::Doc(_) => v.alto_xml()?,
         Value::Layout(_) | Value::PeroResult(_) | Value::Json(_) => v.to_json()?.to_string(),
-        Value::Image(_) | Value::Pool(_) | Value::Tsdo(_) => return None,
+        Value::Image(_) | Value::Pool(_) | Value::Tsdo(_) | Value::File(_) => return None,
     })
 }
 
@@ -212,6 +212,7 @@ fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
         PortType::Pool => return Err("a service cannot return a pool".into()),
         PortType::Tsdo => return Err("a service cannot return a tsdo".into()),
         PortType::Files => return Err("a service cannot return files".into()),
+        PortType::File => return Err("a service cannot return a file".into()),
     })
 }
 

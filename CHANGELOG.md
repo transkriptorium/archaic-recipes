@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### archaic-recipes-core, archaic-recipes-run, archaic-recipes-cli (a file output)
+
+- A new port type `file`: one file of a page made whole in memory (`Value::File(FileData)`: bytes and an extension from the fixed list `FILE_TYPES`, at most `MAX_FILE_BYTES`, 256 MiB). A recipe output of this type is written as `<page>.<output>.<ext>` by the outermost recipe only, like any other output: atomically, before the page's marker, counted by resume and `--force`. The extension never comes from the data. A service cannot return one. Beside it the page writes `<page>.<output>.file.json`, which names the file: `--force` and a second try remove an old file of this output only by that name, never by a pattern, so a file of the same output with another extension that somebody put there stays.
+
 ### archaic-recipes-core
 
 - A step may be another recipe, in its exact version (`recipe:` and `version:`). `Recipe::compose` puts its steps into the graph, leaves out what nobody asks for and returns the `Part`s for showing it as one step. An output may be `internal: true`: only a recipe that composes this one can take it; run itself, the recipe leaves it out with the steps that only fed it. **Only `Recipe::compose` drops an internal output; `resolve` does not.** So `check` refuses an internal output that it sees (`NotAnOutput`), and a program that calls `resolve` and `check` is told to use `compose` instead of writing the output for every page. A recipe may declare an internal output only when every caller (the gateway, the CLI, any host) calls `compose`. `CheckError::NotComposed` for a recipe step that was not put together. A recipe without such a step is what `resolve` gives, as before. A recipe step refuses what it has no use for (`concurrency`, `retries`, `model`, `uses`, headers and the like), ids with `--` are refused in recipes that are put together, an inner recipe that is half written is an error and never a panic, and the size limit (500) is counted while recipes are put together, not after.

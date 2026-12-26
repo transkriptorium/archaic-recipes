@@ -19,6 +19,8 @@ pub enum PortType {
     Tsdo,
     /// The files a step makes of one page and their list; recipe outputs only.
     Files,
+    /// One file of a page, made whole in memory: its bytes with an extension from a fixed list. The recipe's last step gives it; only the run writes it.
+    File,
 }
 
 impl PortType {

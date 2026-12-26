@@ -90,6 +90,7 @@ impl DirWriter {
                     "tsdo.json",
                     d.to_json().map_err(std::io::Error::other)?.into(),
                 ),
+                Value::File(f) => (f.ext(), f.bytes().clone()),
                 // the checker refuses a pool output; this guards a hand-built plan
                 Value::Pool(_) => {
                     return Err(std::io::Error::other(
