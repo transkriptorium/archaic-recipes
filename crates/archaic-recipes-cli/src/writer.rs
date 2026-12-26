@@ -219,6 +219,18 @@ impl Writer {
         format!("{pid}.composition.json")
     }
 
+    /// Whether the page's `<page>.composition.json` is what this tool writes, a record with a fingerprint and nothing else, and not somebody's file of that name.
+    /// A file that is not there, or is not ours, is false; a read that fails is an error, and nothing is taken for what it is not.
+    async fn our_stamp(&self, pid: &str) -> IoResult<bool> {
+        let Some(b) = store::read_of(&self.out, &Self::stamp_name(pid)).await? else {
+            return Ok(false);
+        };
+        let said: Option<Json> = serde_json::from_slice(&b).ok();
+        Ok(said
+            .and_then(|s| s.as_object().cloned())
+            .is_some_and(|m| m.len() == 1 && m.get("fingerprint").is_some_and(Json::is_string)))
+    }
+
     /// The pages that were finished with another composition or none: they are not done, and a run says so before it touches them.
     pub fn stale(&self) -> Vec<String> {
         let mut all = self.stale.lock().unwrap().clone();
@@ -294,13 +306,21 @@ impl Writer {
             .filter(whole);
         let marked: Vec<String> = pages.map(String::from).collect();
         let Some(stamp) = &self.stamp else {
-            // pages that a composed run finished carry its stamp: this recipe, written flat or otherwise, did not make them
-            let stamped = |p: &&String| names.contains(&Self::stamp_name(p));
-            *self.stale.lock().unwrap() = marked.iter().filter(stamped).cloned().collect();
-            let fresh = marked
-                .into_iter()
-                .filter(|p| !names.contains(&Self::stamp_name(p)));
-            return Ok(fresh.collect());
+            // pages that a composed run finished carry its stamp: this recipe, written flat or otherwise, did not make them. A file of that name that is not
+            // a stamp is somebody's, and says nothing.
+            let mut stale = vec![];
+            for p in marked
+                .iter()
+                .filter(|p| names.contains(&Self::stamp_name(p)))
+            {
+                if self.our_stamp(p).await.map_err(|e| e.to_string())? {
+                    stale.push(p.clone());
+                }
+            }
+            let fresh = marked.into_iter().filter(|p| !stale.contains(p));
+            let fresh: Vec<String> = fresh.collect();
+            *self.stale.lock().unwrap() = stale;
+            return Ok(fresh.into_iter().collect());
         };
         // a composed recipe's page is done only if it says that it was made with this composition
         use futures::StreamExt;
@@ -716,7 +736,9 @@ impl Writer {
                     .map(|n| (n, vec![])),
             );
             // a page that is made again is no longer what a composed run made
-            files.insert(Self::stamp_name(pid), vec![]);
+            if self.our_stamp(pid).await? {
+                files.insert(Self::stamp_name(pid), vec![]);
+            }
             if let Some(inputs) = self.inputs.get() {
                 files.retain(|n, _| !inputs.contains(&pairs::same_file_key(n)));
             }
@@ -804,13 +826,7 @@ impl Writer {
     async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> IoResult<()> {
         let mut bodies = self.bodies(pid, outputs)?;
         // a stamp that a composed run left of an unfinished page is not this page's
-        if self.stamp.is_none()
-            && self
-                .out
-                .exists(&Self::stamp_name(pid))
-                .await
-                .map_err(failed)?
-        {
+        if self.stamp.is_none() && self.our_stamp(pid).await? {
             store::delete(&self.out, &Self::stamp_name(pid)).await?;
         }
         if self.needs_record(pid) && !self.pages.lock().unwrap().contains_key(pid) {
@@ -820,9 +836,14 @@ impl Writer {
             self.begin(pid, plan.collect()).await?;
         }
         let advice = "Remove it, or --force replaces it and runs every page again";
+        // `--force` takes a `file` output's old file only when the page's note names it: another with that name is somebody's, and stays
+        let advice_of = |n: &str| match self.is_file_of_output(pid, n) {
+            true => "Remove it, or choose another --out",
+            false => advice,
+        };
         let last = bodies.pop();
         for (n, b) in bodies {
-            self.put(pid, &n, b, advice).await?;
+            self.put(pid, &n, b, advice_of(&n)).await?;
         }
         if self.needs_record(pid) {
             // the page is done with the next write, so this is the last moment to see that another run has it
@@ -840,7 +861,7 @@ impl Writer {
             store::delete_all(&self.out, leftovers.unwrap_or_default()).await?;
         }
         if let Some((n, b)) = last {
-            self.put(pid, &n, b, advice).await?;
+            self.put(pid, &n, b, advice_of(&n)).await?;
         }
         // without a marker the record stays: it is what proves the page's files the next time
         let page = self.pages.lock().unwrap().remove(pid);

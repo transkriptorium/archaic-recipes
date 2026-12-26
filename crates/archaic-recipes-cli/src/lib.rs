@@ -3989,4 +3989,73 @@ nodes:
             stuck.join("\n")
         );
     }
+
+    /// A file somebody put there with the name of a stamp is theirs: a flat run takes away only what carries our fingerprint.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_flat_run_leaves_a_file_with_the_name_of_a_stamp_that_is_not_one() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        out.write("p1.composition.json", "{\"mine\": 1}")
+            .await
+            .unwrap();
+        assert!(chain(FLAT, &input, &out, &[], false).await.unwrap());
+        assert_eq!(text(&out, "p1.composition.json").await, "{\"mine\": 1}");
+        assert!(chain(FLAT, &input, &out, &[], true).await.unwrap());
+        assert_eq!(text(&out, "p1.composition.json").await, "{\"mine\": 1}");
+    }
+
+    /// `--force` takes the old file of a `file` output by the page's note only: a file with the report's very name that no note names stays, and the words say so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_with_the_name_of_the_report_that_no_note_names_stays_also_with_force() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = mem();
+        out.write("p1.report.pdf", "mine").await.unwrap();
+        for force in [false, true] {
+            assert!(!file_run(&input, &out, "pdf", force).await.unwrap());
+            assert_eq!(text(&out, "p1.report.pdf").await, "mine");
+            let s: serde_json::Value =
+                serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+            let why = s["pages_failed"][0]["error"].as_str().unwrap();
+            assert!(
+                why.contains("Remove it") && !why.contains("--force"),
+                "{why}"
+            );
+        }
+    }
+
+    /// A read of the stamp that fails is not "no stamp": the listing stops, and the page that a flat run makes fails, instead of a composed page being taken
+    /// for a flat one's, or a composed stamp staying on a flat page.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stamp_that_cannot_be_read_stops_the_run_and_is_not_taken_for_none() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+        // in the listing
+        store::kill::fail_next_read(&out, "p1.composition.json");
+        let e = chain(FLAT, &input, &out, &[], false).await.unwrap_err();
+        assert!(e.contains("the read failed"), "{e}");
+        // the same read, then, finds a composed page and refuses it as it should
+        let e = chain(FLAT, &input, &out, &[], false).await.unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
+        // while a flat run clears the page for `--force`, or writes it: the step fails and the stamp stays, to be told for what it is
+        let flat = Recipe::from_yaml(FLAT).unwrap();
+        let w = Writer::new(out.clone(), &flat.outputs);
+        store::kill::fail_next_read(&out, "p1.composition.json");
+        assert!(w.clear("p1").await.unwrap_err().contains("the read failed"));
+        assert!(exists(&out, "p1.composition.json").await);
+        store::kill::fail_next_read(&out, "p1.composition.json");
+        let alto: BTreeMap<String, Value> = [(
+            "late.alto".to_string(),
+            Value::Alto(Arc::new("x".to_string().into())),
+        )]
+        .into();
+        assert!(
+            archaic_recipes_run::OutputWriter::write(&w, "p1", &alto)
+                .await
+                .is_err()
+        );
+        assert!(exists(&out, "p1.composition.json").await);
+        assert!(chain(FLAT, &input, &out, &[], true).await.unwrap());
+        assert!(!exists(&out, "p1.composition.json").await);
+    }
 }
