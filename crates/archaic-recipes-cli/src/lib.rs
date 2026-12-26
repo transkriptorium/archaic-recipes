@@ -3989,4 +3989,37 @@ nodes:
             stuck.join("\n")
         );
     }
+
+    /// A file somebody put there with the name of a stamp is theirs: a flat run takes away only what carries our fingerprint.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_flat_run_leaves_a_file_with_the_name_of_a_stamp_that_is_not_one() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        out.write("p1.composition.json", "{\"mine\": 1}")
+            .await
+            .unwrap();
+        assert!(chain(FLAT, &input, &out, &[], false).await.unwrap());
+        assert_eq!(text(&out, "p1.composition.json").await, "{\"mine\": 1}");
+        assert!(chain(FLAT, &input, &out, &[], true).await.unwrap());
+        assert_eq!(text(&out, "p1.composition.json").await, "{\"mine\": 1}");
+    }
+
+    /// `--force` takes the old file of a `file` output by the page's note only: a file with the report's very name that no note names stays, and the words say so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_with_the_name_of_the_report_that_no_note_names_stays_also_with_force() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = mem();
+        out.write("p1.report.pdf", "mine").await.unwrap();
+        for force in [false, true] {
+            assert!(!file_run(&input, &out, "pdf", force).await.unwrap());
+            assert_eq!(text(&out, "p1.report.pdf").await, "mine");
+            let s: serde_json::Value =
+                serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+            let why = s["pages_failed"][0]["error"].as_str().unwrap();
+            assert!(
+                why.contains("Remove it") && !why.contains("--force"),
+                "{why}"
+            );
+        }
+    }
 }
