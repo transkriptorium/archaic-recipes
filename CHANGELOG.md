@@ -6,7 +6,7 @@ A step can be another recipe, and a page can give one whole file, such as a spre
 
 ### Breaking
 
-For programs that use the crates; no recipe has to change.
+For recipes, one thing: the command line refuses an output called `composition`, as this is the name of the file in which a page of a composed recipe says how it was made. The others are for programs that use the crates.
 
 - `NodeKind` has `Recipe`, `PortType` and `Value` have `File`, and `CheckError` has `NotComposed`: a `match` over all of them needs one arm more.
 - `PortDecl` has the field `internal`: a program that writes one out in full has to name it. `false` is what there was.
@@ -23,6 +23,8 @@ For programs that use the crates; no recipe has to change.
 ### archaic-recipes-cli
 
 - Composed recipes in `run`, `check` and `requirements`; `--recipes <dir>`; `composition.json` and `summary.json` name the inner recipes with their versions and values, and each page writes `<page>.composition.json` with the fingerprint of the steps and values it was made with: a page is done only with today's, and finished pages without it are refused unless `--force`. A step's id is refused after composing as `check` refuses it (`input`, `output`, empty), and with a `-` at its start or end.
+- Each composed recipe wants an `--out` of its own. A recipe written flat that shares the folder takes the stamp `<page>.composition.json` from the pages it writes, but only when the file is such a stamp and never by its name alone.
+- `--force` does not write over a file that has the very name of a `file` output and that no note of ours names. The page fails and says so: remove the file, or choose another `--out`.
 
 ### archaic-recipes-run, archaic-glue
 
