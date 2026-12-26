@@ -480,6 +480,9 @@ fn load(
 fn writable(r: &Recipe) -> Result<(), String> {
     use archaic_recipes_core::PortType::{File, Files, Json, Layout, PeroResult, Text, Tsdo};
     for o in &r.outputs {
+        if o.name == "composition" {
+            return Err("output `composition`: this name is for the file in which a page of a composed recipe says how it was made".into());
+        }
         let reserved = ["alto", "source"].contains(&o.name.as_str());
         let new = [File, Files, Text, Tsdo].contains(&o.ty);
         if (reserved && new) || !(reserved || new || [Json, Layout, PeroResult].contains(&o.ty)) {
@@ -975,7 +978,7 @@ async fn run_cmd(
     let stale = w.stale();
     if !force && !stale.is_empty() {
         return Err(format!(
-            "{} pages in --out are finished, but were made without this composition of recipes, versions and values (for example {}; composition.json says what this run is made of): choose another --out, or --force runs every page again",
+            "{} pages in --out are finished, but were made with another composition of recipes, versions and values, or none (for example {}; composition.json says what this run is made of): choose another --out, or --force runs every page again",
             stale.len(),
             stale[0]
         ));
@@ -3712,6 +3715,68 @@ nodes:
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_flat_run_over_composed_pages_is_refused_and_with_force_takes_their_stamp_away() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+        // the same recipe written flat is not the one that made them
+        let e = chain(FLAT, &input, &out, &[], false).await.unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
+        assert!(chain(FLAT, &input, &out, &[], true).await.unwrap());
+        assert!(!exists(&out, "p1.composition.json").await);
+        // so the page is not taken for a composed one when that comes again
+        let e = chain(&composed(2), &input, &out, &[], false)
+            .await
+            .unwrap_err();
+        assert!(e.contains("1 pages"), "{e}");
+        assert!(chain(&composed(2), &input, &out, &[], true).await.unwrap());
+        assert!(chain(&composed(2), &input, &out, &[], false).await.unwrap());
+    }
+
+    /// A composed run is stopped after each of its writes; a flat run, or the same again, comes next. A page ends with its stamp only if a composed run made it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_stamp_of_a_page_tells_who_made_it_whatever_write_a_run_was_stopped_after() {
+        let input = folder(&["p1.jpg"]).await;
+        let mut wrong = vec![];
+        for k in 0..10 {
+            for next_flat in [false, true] {
+                let out = unique_store();
+                store::kill::after(&out, Some(k));
+                let _ = chain(&composed(2), &input, &out, &[], false).await;
+                store::kill::after(&out, None);
+                let next = if next_flat {
+                    FLAT.to_string()
+                } else {
+                    composed(2)
+                };
+                let mut ok = chain(&next, &input, &out, &[], false).await;
+                if !matches!(ok, Ok(true)) {
+                    ok = chain(&next, &input, &out, &[], true).await;
+                }
+                let names = store::names(&out).await.unwrap();
+                let (alto, stamp) = (
+                    names.contains(&"p1.alto.xml".to_string()),
+                    names.contains(&"p1.composition.json".to_string()),
+                );
+                let open = names.iter().any(|n| n.starts_with(OPEN));
+                if !matches!(ok, Ok(true)) || !alto || stamp == next_flat || open {
+                    wrong.push(format!("stopped after {k}, then flat {next_flat}: {ok:?}, alto {alto}, stamp {stamp}, open {open}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn the_name_composition_is_not_for_an_output() {
+        let r = Recipe::from_yaml(
+            "name: t\nversion: 1\nmeter: page\ninputs: [{name: p, type: image}]\noutputs: [{name: composition, type: json, wire: a.j}]\nnodes:\n  - {id: a, name: x, inputs: {i: input.p}, outputs: {j: json}}\n",
+        )
+        .unwrap();
+        assert!(writable(&r).unwrap_err().contains("composition"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_recipe_without_such_a_step_writes_no_composition_file() {
         let input = folder(&["p1.jpg"]).await;
         let out = unique_store();
@@ -3723,6 +3788,7 @@ nodes:
 
     /// `f.read` makes text of an image, `f.report` makes a file of it with the extension its option says.
     struct Filer;
+    static REPORTS: AtomicUsize = AtomicUsize::new(0);
     impl TransformSet for Filer {
         fn signatures(&self) -> BTreeMap<String, archaic_recipes_core::TransformSig> {
             let sig = |i: PortType, o: PortType| archaic_recipes_core::TransformSig {
@@ -3747,7 +3813,12 @@ nodes:
                 Value::Alto(Arc::new("read".to_string().into()))
             } else {
                 let ext = params["ext"].as_str().unwrap_or("pdf");
-                let body = format!("report of {}", ins["in"].alto_xml().unwrap());
+                // a report with its date, as a PDF has: its bytes differ at each run
+                let body = format!(
+                    "report {} of {}",
+                    REPORTS.fetch_add(1, SeqCst),
+                    ins["in"].alto_xml().unwrap()
+                );
                 Value::File(Arc::new(archaic_recipes_run::FileData::new(
                     ext,
                     body.into(),
@@ -3814,7 +3885,7 @@ nodes:
         let input = folder(&["p1.jpg", "p2.jpg"]).await;
         let out = mem();
         assert!(file_run(&input, &out, "pdf", false).await.unwrap());
-        assert_eq!(text(&out, "p1.report.pdf").await, "report of read");
+        assert!(text(&out, "p1.report.pdf").await.ends_with(" of read"));
         assert!(exists(&out, "p2.report.pdf").await && exists(&out, "p1.alto.xml").await);
         // a page that is done is not run again: its file stays, whatever the option says now
         assert!(file_run(&input, &out, "xlsx", false).await.unwrap());
@@ -3866,5 +3937,89 @@ nodes:
                 .contains("exe"),
             "{s}"
         );
+    }
+
+    /// A run is stopped after each of its writes; the next run, with another extension or the same, with or without `--force`, ends with one report and no
+    /// record of a page in the making.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_that_is_stopped_after_any_write_leaves_a_page_that_the_next_run_finishes() {
+        let input = folder(&["p1.jpg"]).await;
+        let mut stuck = vec![];
+        for (first, second) in [("pdf", "pdf"), ("pdf", "xlsx")] {
+            for force_first in [false, true] {
+                for force_second in [false, true] {
+                    for k in 0..14 {
+                        let out = mem();
+                        // something earlier, so that `--force` has a page to take
+                        if force_first {
+                            assert!(file_run(&input, &out, "pdf", false).await.unwrap());
+                        }
+                        store::kill::after(&out, Some(k));
+                        let _ = file_run(&input, &out, first, force_first).await;
+                        store::kill::after(&out, None);
+                        let again = file_run(&input, &out, second, force_second).await;
+                        let mut why = String::new();
+                        if !matches!(again, Ok(true)) {
+                            // what the message promises: `--force` replaces it
+                            let forced = file_run(&input, &out, second, true).await;
+                            why = format!("run again: {again:?}, with --force: {forced:?}; ");
+                        }
+                        let names = store::names(&out).await.unwrap();
+                        let reports: Vec<_> = names
+                            .iter()
+                            .filter(|n| n.starts_with("p1.report.") && !n.ends_with(".file.json"))
+                            .collect();
+                        if reports.len() != 1 {
+                            why += &format!("reports {reports:?}; ");
+                        }
+                        if names.iter().any(|n| n.starts_with(OPEN)) {
+                            why += "a record of a page in the making is left; ";
+                        }
+                        if !why.is_empty() {
+                            stuck.push(format!("{first}->{second} first force {force_first} then force {force_second}, stopped after {k}: {why}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            stuck.is_empty(),
+            "{} cases:\n{}",
+            stuck.len(),
+            stuck.join("\n")
+        );
+    }
+
+    /// A file somebody put there with the name of a stamp is theirs: a flat run takes away only what carries our fingerprint.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_flat_run_leaves_a_file_with_the_name_of_a_stamp_that_is_not_one() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = unique_store();
+        out.write("p1.composition.json", "{\"mine\": 1}")
+            .await
+            .unwrap();
+        assert!(chain(FLAT, &input, &out, &[], false).await.unwrap());
+        assert_eq!(text(&out, "p1.composition.json").await, "{\"mine\": 1}");
+        assert!(chain(FLAT, &input, &out, &[], true).await.unwrap());
+        assert_eq!(text(&out, "p1.composition.json").await, "{\"mine\": 1}");
+    }
+
+    /// `--force` takes the old file of a `file` output by the page's note only: a file with the report's very name that no note names stays, and the words say so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_with_the_name_of_the_report_that_no_note_names_stays_also_with_force() {
+        let input = folder(&["p1.jpg"]).await;
+        let out = mem();
+        out.write("p1.report.pdf", "mine").await.unwrap();
+        for force in [false, true] {
+            assert!(!file_run(&input, &out, "pdf", force).await.unwrap());
+            assert_eq!(text(&out, "p1.report.pdf").await, "mine");
+            let s: serde_json::Value =
+                serde_json::from_str(&text(&out, "summary.json").await).unwrap();
+            let why = s["pages_failed"][0]["error"].as_str().unwrap();
+            assert!(
+                why.contains("Remove it") && !why.contains("--force"),
+                "{why}"
+            );
+        }
     }
 }

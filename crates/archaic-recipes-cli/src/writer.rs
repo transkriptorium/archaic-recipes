@@ -219,6 +219,16 @@ impl Writer {
         format!("{pid}.composition.json")
     }
 
+    /// Whether the page's `<page>.composition.json` is what this tool writes, a record with a fingerprint and nothing else, and not somebody's file of that name.
+    async fn our_stamp(&self, pid: &str) -> bool {
+        let Ok(b) = self.out.read(&Self::stamp_name(pid)).await else {
+            return false;
+        };
+        let said: Option<Json> = serde_json::from_slice(&b.to_vec()).ok();
+        said.and_then(|s| s.as_object().cloned())
+            .is_some_and(|m| m.len() == 1 && m.get("fingerprint").is_some_and(Json::is_string))
+    }
+
     /// The pages that were finished with another composition or none: they are not done, and a run says so before it touches them.
     pub fn stale(&self) -> Vec<String> {
         let mut all = self.stale.lock().unwrap().clone();
@@ -294,7 +304,21 @@ impl Writer {
             .filter(whole);
         let marked: Vec<String> = pages.map(String::from).collect();
         let Some(stamp) = &self.stamp else {
-            return Ok(marked.into_iter().collect());
+            // pages that a composed run finished carry its stamp: this recipe, written flat or otherwise, did not make them. A file of that name that is not
+            // a stamp is somebody's, and says nothing.
+            let mut stale = vec![];
+            for p in marked
+                .iter()
+                .filter(|p| names.contains(&Self::stamp_name(p)))
+            {
+                if self.our_stamp(p).await {
+                    stale.push(p.clone());
+                }
+            }
+            let fresh = marked.into_iter().filter(|p| !stale.contains(p));
+            let fresh: Vec<String> = fresh.collect();
+            *self.stale.lock().unwrap() = stale;
+            return Ok(fresh.into_iter().collect());
         };
         // a composed recipe's page is done only if it says that it was made with this composition
         use futures::StreamExt;
@@ -397,7 +421,9 @@ impl Writer {
         };
         let (names, folder) = (self.names(pid), safe_name(pid));
         let r = Record::read(&b, pid, |n| {
-            names.iter().any(|x| x == n) || (self.has_files() && in_folder(n, &folder))
+            names.iter().any(|x| x == n)
+                || self.is_file_of_output(pid, n)
+                || (self.has_files() && in_folder(n, &folder))
         });
         if r.is_none() {
             eprintln!("{pid}: {name} cannot be read, so the files it may name are left alone");
@@ -552,7 +578,11 @@ impl Writer {
         store::put(&self.out, &record_name(pid), record.to_bytes(pid)).await?;
         // From here on the page is not done for anybody, whatever is replaced next: markers and lists go first.
         let lists = self.lists_of(pid);
-        let speaks = |n: &&String| !own.contains(n) || self.marks(pid, n) || lists.contains(n);
+        let speaks = |n: &&String| {
+            (!own.contains(n) && !self.is_file_of_output(pid, n))
+                || self.marks(pid, n)
+                || lists.contains(n)
+        };
         for m in had
             .iter()
             .chain(&leftovers)
@@ -660,6 +690,17 @@ impl Writer {
         s.iter().any(|s| name == format!("{pid}{s}"))
     }
 
+    /// Whether `name` is the file of one of the page's `file` outputs, with whichever extension of the list: its name is not known before it is made.
+    fn is_file_of_output(&self, pid: &str, name: &str) -> bool {
+        self.outputs
+            .iter()
+            .filter(|o| o.ty == PortType::File)
+            .any(|o| {
+                let ext = name.strip_prefix(&format!("{pid}.{}.", o.name));
+                ext.is_some_and(|e| FILE_TYPES.iter().any(|(t, _)| *t == e))
+            })
+    }
+
     /// The files that the notes of the page's `file` outputs name, when they are there: what an earlier run made, whatever its extension was. A name that is
     /// not this output's own, or has an extension that is not in the list, is nobody's to delete.
     async fn named_by_note(&self, pid: &str) -> IoResult<Vec<String>> {
@@ -692,6 +733,10 @@ impl Writer {
                     .into_iter()
                     .map(|n| (n, vec![])),
             );
+            // a page that is made again is no longer what a composed run made
+            if self.our_stamp(pid).await {
+                files.insert(Self::stamp_name(pid), vec![]);
+            }
             if let Some(inputs) = self.inputs.get() {
                 files.retain(|n, _| !inputs.contains(&pairs::same_file_key(n)));
             }
@@ -778,6 +823,10 @@ impl Writer {
 
     async fn write_all(&self, pid: &str, outputs: &BTreeMap<String, Value>) -> IoResult<()> {
         let mut bodies = self.bodies(pid, outputs)?;
+        // a stamp that a composed run left of an unfinished page is not this page's
+        if self.stamp.is_none() && self.our_stamp(pid).await {
+            store::delete(&self.out, &Self::stamp_name(pid)).await?;
+        }
         if self.needs_record(pid) && !self.pages.lock().unwrap().contains_key(pid) {
             let plan = bodies
                 .iter()
@@ -785,9 +834,14 @@ impl Writer {
             self.begin(pid, plan.collect()).await?;
         }
         let advice = "Remove it, or --force replaces it and runs every page again";
+        // `--force` takes a `file` output's old file only when the page's note names it: another with that name is somebody's, and stays
+        let advice_of = |n: &str| match self.is_file_of_output(pid, n) {
+            true => "Remove it, or choose another --out",
+            false => advice,
+        };
         let last = bodies.pop();
         for (n, b) in bodies {
-            self.put(pid, &n, b, advice).await?;
+            self.put(pid, &n, b, advice_of(&n)).await?;
         }
         if self.needs_record(pid) {
             // the page is done with the next write, so this is the last moment to see that another run has it
@@ -805,7 +859,7 @@ impl Writer {
             store::delete_all(&self.out, leftovers.unwrap_or_default()).await?;
         }
         if let Some((n, b)) = last {
-            self.put(pid, &n, b, advice).await?;
+            self.put(pid, &n, b, advice_of(&n)).await?;
         }
         // without a marker the record stays: it is what proves the page's files the next time
         let page = self.pages.lock().unwrap().remove(pid);

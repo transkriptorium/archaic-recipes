@@ -70,9 +70,10 @@ pub enum ComposeError {
     },
     #[error("two steps have the id `{0}` once the recipes are put together")]
     Collision(String),
-    /// A recipe that is put together, or one that is put into another, with `--` in a step's id: the ids of inner steps are made with it.
+    /// A recipe that is put together, or one that is put into another, with an id that `check` refuses of a step (`input`, `output`, an empty one), or that the
+    /// ids of inner steps would blur: `--` in it, or `-` at its start or end.
     #[error(
-        "node `{node}`: a step of a recipe that has recipe steps, or of one put into another, cannot have `--` in its id"
+        "node `{node}`: in a recipe that has recipe steps, or one put into another, a step's id cannot be empty, `input` or `output`, have `--` in it, or begin or end with `-`"
     )]
     Id { node: String },
     /// An inner recipe that is not a recipe: a drafted one, half written.
