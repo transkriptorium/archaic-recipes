@@ -537,8 +537,8 @@ impl Recipe {
     /// about to run, resolved or composed, and refuses the run with `ParamError::NotChosen`; a mistake is an `Err` of `resolve` instead.
     pub fn not_chosen(&self) -> Vec<String> {
         let waiting = |v: &str| {
-            let name = v.strip_prefix("${params.")?.strip_suffix('}')?;
-            Some(name.to_owned())
+            let names = v.strip_prefix("${params.")?.strip_suffix('}')?;
+            Some(names.split(',').map(str::to_owned).collect::<Vec<_>>())
         };
         let mut out: Vec<String> = vec![];
         for (key, m) in &self.models {
@@ -550,7 +550,7 @@ impl Recipe {
                 m.version.as_deref(),
                 m.source.as_deref(),
             ];
-            for name in all.into_iter().flatten().filter_map(waiting) {
+            for name in all.into_iter().flatten().filter_map(waiting).flatten() {
                 if !out.contains(&name) {
                     out.push(name);
                 }

@@ -173,6 +173,49 @@ fn follow(rename: &BTreeMap<String, String>, mut w: String) -> String {
     w
 }
 
+/// What the models of an inner recipe still wait for, `${params.<name>}` because nobody has chosen, said in the names of the recipe that holds the step:
+/// the step gives the inner parameter from an outer one (`model: ${params.words_model}`), and that outer name is the one a person can set. An inner
+/// parameter that no outer one hands up is named with its step, `model in step `join``, so that a refusal says where it is. Several names are
+/// joined by commas. A parameter with a value of its own in the step is not waiting: it is no placeholder any more.
+fn hand_up(models: &mut BTreeMap<String, ModelReq>, outer: &Recipe, step: &str) {
+    let given = outer
+        .nodes
+        .iter()
+        .find(|m| m.id == step)
+        .and_then(|m| m.params.as_object());
+    let rename = |text: &str| -> Option<String> {
+        let names = text.strip_prefix("${params.")?.strip_suffix('}')?;
+        let mut out: Vec<String> = vec![];
+        for name in names.split(',') {
+            let up = match given.and_then(|g| g.get(name)) {
+                _ if name.contains(" in step ") => name.to_string(),
+                Some(Value::String(v)) => match v
+                    .strip_prefix("${params.")
+                    .and_then(|v| v.strip_suffix('}'))
+                {
+                    Some(y) => y.to_string(),
+                    None => format!("{name} in step `{step}`"),
+                },
+                _ => format!("{name} in step `{step}`"),
+            };
+            if !out.contains(&up) {
+                out.push(up);
+            }
+        }
+        Some(format!("${{params.{}}}", out.join(",")))
+    };
+    for m in models.values_mut() {
+        for t in [Some(&mut m.model), m.version.as_mut(), m.source.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(up) = rename(t) {
+                *t = up;
+            }
+        }
+    }
+}
+
 /// `r` is resolved; `raw` is the same before, which says where a value came from.
 fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Part>), ComposeError> {
     let has = r
@@ -280,8 +323,9 @@ fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Par
         let from_models = ctx.models.len();
         let done = expand(resolved, &inner, ctx);
         ctx.stack.pop();
-        let (flat, nested) = done?;
+        let (mut flat, nested) = done?;
         sound(&flat, &n.id)?;
+        hand_up(&mut flat.models, raw, &n.id);
         let prefix = format!("{}--", n.id);
         let at = |port: &str, why| ComposeError::Port {
             node: n.id.clone(),
@@ -344,6 +388,7 @@ fn expand(mut r: Recipe, raw: &Recipe, ctx: &mut Ctx) -> Result<(Recipe, Vec<Par
             nodes.push(m);
         }
         for e in &mut ctx.models[from_models..] {
+            hand_up(&mut e.1, raw, &n.id);
             e.0 = format!("{prefix}{}", e.0);
         }
         ctx.models.push((n.id.clone(), flat.models.clone()));
@@ -499,6 +544,12 @@ impl Recipe {
                 .map(|n| n.id.clone())
                 .collect();
         }
+        let names = |t: &str| {
+            t.strip_prefix("${params.")
+                .and_then(|t| t.strip_suffix('}'))
+                .map(str::to_owned)
+        };
+        let waits = |m: &ModelReq| names(&m.model).is_some();
         // The models of an inner recipe come along when a step of its own that is left asks for one; two that differ are refused only then.
         for (id, models) in std::mem::take(&mut ctx.models) {
             let prefix = format!("{id}--");
@@ -521,6 +572,26 @@ impl Recipe {
                 });
                 match flat.models.get(&k) {
                     _ if !asked => {}
+                    // two that wait for a choice are one that waits for both: nobody has chosen yet, and the person is told of every parameter
+                    Some(have) if waits(have) && waits(&v) => {
+                        let mut v = v;
+                        if let (Some(a), Some(b)) = (names(&have.model), names(&v.model)) {
+                            let all: Vec<&str> = a.split(',').chain(b.split(',')).collect();
+                            let mut one: Vec<&str> = vec![];
+                            all.iter().for_each(|x| {
+                                if !one.contains(x) {
+                                    one.push(x)
+                                }
+                            });
+                            v.model = format!("${{params.{}}}", one.join(","));
+                        }
+                        flat.models.insert(k, v);
+                    }
+                    // what is chosen yet meets what is not: the run is refused as not chosen, not as two models
+                    Some(have) if waits(have) => {}
+                    Some(_) if waits(&v) => {
+                        flat.models.insert(k, v);
+                    }
                     Some(have) if *have != v => {
                         return Err(ComposeError::Model { node: id, model: k });
                     }

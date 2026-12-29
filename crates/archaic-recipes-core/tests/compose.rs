@@ -727,3 +727,146 @@ nodes:
     assert!(r.not_chosen().is_empty());
     assert_eq!(r.models["chosen"].model, "mlflow:b@4");
 }
+
+// What nobody has chosen is named by the parameter a person can set: the outer one, over any depth.
+const NULL_SPLIT: &str = r#"
+name: split
+version: 1
+meter: page
+params:
+  - {name: model, type: enum, default: null, values_from: {models_for: splitter}, doc: "the model"}
+inputs: [{name: page, type: tsdo}]
+outputs: [{name: page, type: tsdo, wire: s.page}]
+models:
+  chosen: {service: splitter, model: "${params.model}", source: mlflow}
+nodes:
+  - {id: s, service: splitter, model: chosen, path: /page, inputs: {page: input.page}, outputs: {page: tsdo}}
+"#;
+
+fn outer_of(name: &str, step: &str, recipe: &str, param: &str, given: &str) -> String {
+    format!(
+        r#"
+name: {name}
+version: 1
+meter: page
+params:
+  - {{name: {param}, type: enum, default: null, values_from: {{models_for: splitter}}, doc: "the model"}}
+inputs: [{{name: page, type: tsdo}}]
+outputs: [{{name: page, type: tsdo, wire: {step}.page}}]
+nodes:
+  - {{id: {step}, recipe: {recipe}, version: 1, params: {{{given}}}, inputs: {{page: input.page}}, outputs: {{page: tsdo}}}}
+"#
+    )
+}
+
+fn not_chosen_of(top: &str, all: &[(&str, String)], run: &RunParams) -> Vec<String> {
+    let find = |n: &str, v: u32| {
+        all.iter()
+            .find(|(m, _)| *m == n && v == 1)
+            .map(|(_, y)| Recipe::from_yaml(y).unwrap())
+    };
+    let o = find(top, 1).unwrap();
+    o.compose(run, &find).unwrap().0.not_chosen()
+}
+
+#[test]
+fn what_nobody_chose_is_named_by_the_outer_parameter_of_one_level() {
+    let all = [
+        ("split", NULL_SPLIT.to_string()),
+        (
+            "outer",
+            outer_of(
+                "outer",
+                "sp",
+                "split",
+                "words_model",
+                "model: \"${params.words_model}\"",
+            ),
+        ),
+    ];
+    let none = RunParams::default();
+    assert_eq!(not_chosen_of("outer", &all, &none), ["words_model"]);
+    let chosen = RunParams::default().set("words_model", "mlflow:b@4");
+    assert!(not_chosen_of("outer", &all, &chosen).is_empty());
+}
+
+#[test]
+fn what_nobody_chose_is_named_by_the_outermost_parameter_over_two_levels() {
+    let all = [
+        ("split", NULL_SPLIT.to_string()),
+        (
+            "middle",
+            outer_of(
+                "middle",
+                "sp",
+                "split",
+                "blocks_model",
+                "model: \"${params.blocks_model}\"",
+            ),
+        ),
+        (
+            "top",
+            outer_of(
+                "top",
+                "mid",
+                "middle",
+                "reader",
+                "blocks_model: \"${params.reader}\"",
+            ),
+        ),
+    ];
+    assert_eq!(
+        not_chosen_of("top", &all, &RunParams::default()),
+        ["reader"]
+    );
+    let chosen = RunParams::default().set("reader", "mlflow:b@4");
+    assert!(not_chosen_of("top", &all, &chosen).is_empty());
+}
+
+#[test]
+fn a_value_fixed_in_the_step_is_not_waiting_and_one_nobody_hands_up_names_its_step() {
+    let fixed = [
+        ("split", NULL_SPLIT.to_string()),
+        (
+            "outer",
+            outer_of("outer", "join", "split", "unused", "model: \"mlflow:c@2\""),
+        ),
+    ];
+    assert!(not_chosen_of("outer", &fixed, &RunParams::default()).is_empty());
+    let nobody = [
+        ("split", NULL_SPLIT.to_string()),
+        ("outer", outer_of("outer", "join", "split", "unused", "")),
+    ];
+    assert_eq!(
+        not_chosen_of("outer", &nobody, &RunParams::default()),
+        ["model in step `join`"]
+    );
+}
+
+#[test]
+fn two_steps_of_one_recipe_with_different_outer_parameters_are_both_named() {
+    let outer = r#"
+name: outer
+version: 1
+meter: page
+params:
+  - {name: first, type: enum, default: null, values_from: {models_for: splitter}, doc: "first"}
+  - {name: second, type: enum, default: null, values_from: {models_for: splitter}, doc: "second"}
+inputs: [{name: page, type: tsdo}]
+outputs: [{name: page, type: tsdo, wire: b.page}]
+nodes:
+  - {id: a, recipe: split, version: 1, params: {model: "${params.first}"}, inputs: {page: input.page}, outputs: {page: tsdo}}
+  - {id: b, recipe: split, version: 1, params: {model: "${params.second}"}, inputs: {page: a.page}, outputs: {page: tsdo}}
+"#;
+    let all = [
+        ("split", NULL_SPLIT.to_string()),
+        ("outer", outer.to_string()),
+    ];
+    assert_eq!(
+        not_chosen_of("outer", &all, &RunParams::default()),
+        ["first", "second"]
+    );
+    // one of them chosen: the other is still what is asked for
+    let one = RunParams::default().set("first", "mlflow:b@4");
+    assert_eq!(not_chosen_of("outer", &all, &one), ["second"]);
+}

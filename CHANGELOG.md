@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### archaic-recipes-core (a choice that nobody made is named by the parameter a person can set)
+
+- **`Recipe::not_chosen()` of a composed recipe names the outermost parameter.** A step that is a recipe gives its inner parameter from an outer one (`model: ${params.words_model}`); what waits for a choice is now said as `words_model`, over any depth, not as the inner `model`. A parameter that has a value of its own in the step is not waiting. One that no outer recipe hands up is named with its step, `model in step `join``, so that a refusal says where it is.
+- Two steps of one inner recipe that wait on different outer parameters are one entry that waits for both: both names come back. One chosen and the other not is "not chosen", not a clash of two models; two different chosen models under one key are refused as before.
+
 ### archaic-recipes-core (a parameter that chooses a model of a service)
 
 - **`values_from: {models_for: <service>}`** on an `enum` parameter, in place of `values`: the value is one word, `<source>:<name>@<version>`, that the host checks against its catalogue. The engine takes any word without spaces or control characters. Written with `values`, or on another type, it is refused (`BadDecl`).
