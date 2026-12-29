@@ -694,3 +694,36 @@ nodes:
     // a malformed choice is refused where it is made
     assert!(run("two words").is_err());
 }
+
+#[test]
+fn a_choice_nobody_made_goes_up_as_none_and_the_composed_recipe_still_checks() {
+    let inner = SPLIT.replace("default: \"mlflow:a@1\"", "default: null");
+    let outer = r#"
+name: outer
+version: 1
+meter: page
+params:
+  - {name: model, type: enum, default: null, values_from: {models_for: splitter}, doc: "the model"}
+inputs: [{name: page, type: tsdo}]
+outputs: [{name: page, type: tsdo, wire: sp.page}]
+nodes:
+  - {id: sp, recipe: split, version: 1, params: {model: "${params.model}"}, inputs: {page: input.page}, outputs: {page: tsdo}}
+"#;
+    let find =
+        |n: &str, v: u32| (n == "split" && v == 1).then(|| Recipe::from_yaml(&inner).unwrap());
+    let o = Recipe::from_yaml(outer).unwrap();
+    let (r, _) = o.compose(&RunParams::default(), &find).unwrap();
+    assert_eq!(r.not_chosen(), ["model"]);
+    let mut c = Catalogue::default();
+    c.services.insert(
+        "splitter".into(),
+        sig(&[("page", PortType::Tsdo)], &[("page", PortType::Tsdo)]),
+    );
+    assert!(check(&r, &c).is_ok(), "{:?}", check(&r, &c));
+    // chosen at the outer recipe, it is chosen in the step
+    let (r, _) = o
+        .compose(&RunParams::default().set("model", "mlflow:b@4"), &find)
+        .unwrap();
+    assert!(r.not_chosen().is_empty());
+    assert_eq!(r.models["chosen"].model, "mlflow:b@4");
+}

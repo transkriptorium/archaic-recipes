@@ -1,6 +1,6 @@
 use archaic_recipes_core::{
-    Catalogue, CheckError, MeterUnit, NodeKind, Part, PortDecl, PortType, Recipe, RunParams,
-    TransformSig, Wire, check,
+    Catalogue, CheckError, MeterUnit, NodeKind, ParamError, Part, PortDecl, PortType, Recipe,
+    RunParams, TransformSig, Wire, check,
 };
 use archaic_recipes_run::{
     Budget, JsonlSink, PageInput, RunOptions, ServiceMap, StatsSink, TsdoDoc, UsageEvent,
@@ -927,6 +927,9 @@ async fn run_cmd(
     steps: Option<(&Path, u64)>,
 ) -> Result<bool, String> {
     let (r, plan, map, parts) = load(&*set, recipe, services, params)?;
+    if let Some(name) = r.not_chosen().into_iter().next() {
+        return Err(ParamError::NotChosen { name }.to_string());
+    }
     if steps.is_some() {
         shows_all(&plan, &*set)?;
     }

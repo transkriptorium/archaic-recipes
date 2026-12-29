@@ -6,7 +6,9 @@
 
 - **`values_from: {models_for: <service>}`** on an `enum` parameter, in place of `values`: the value is one word, `<source>:<name>@<version>`, that the host checks against its catalogue. The engine takes any word without spaces or control characters. Written with `values`, or on another type, it is refused (`BadDecl`).
 - **`${params.<name>}` in an entry of `models:`**, for `model`, `version` and `source`. A recipe that is used as a step gets it from the step's `params`, so the choice passes up to the outer recipe like `model` of any step. A name that is not declared is `ParamError::Undeclared`.
-- Recipes written before read and write as before: the new field is left out when it is not set. `ParamDecl` has a new field, `values_from`.
+- **`task`**, optional, in `values_from`: the choice is among the models of one task of the service (one service may serve more than one). Any other key is refused.
+- **Nobody has chosen yet.** With `values_from` the default may be `null`: a recipe of a public pack need not name a model. It reads, is listed, composes (also as a step whose outer recipe passes `null` on) and passes `check`. An entry of `models:` that a step names keeps the text `${params.<name>}` where the choice would stand. `Recipe::not_chosen()` names the parameters that wait, of a resolved or composed recipe; a host refuses a run with `ParamError::NotChosen` ("choose a model for `<name>`"), and `archaic-recipes run` does so. A mistake is an `Err` of `resolve`, as before, so a host tells "waiting" (`resolve` is Ok, `not_chosen` is not empty) from a mistake. A host that plans from the defaults alone must leave out entries that are not chosen (`ModelReq::model` still reading `${params.`).
+- Recipes written before read and write as before: the new fields are left out when they are not set. `ParamDecl` has a new field, `values_from`.
 
 ### archaic-recipes-run and archaic-recipes-core (a service can take and give a page document)
 

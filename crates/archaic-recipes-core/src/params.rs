@@ -24,6 +24,9 @@ pub enum ParamType {
 pub struct ValuesFrom {
     /// The service whose models are offered.
     pub models_for: String,
+    /// Only the models of this task: one service may serve more than one, and each step offers its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 /// One declared parameter: `{name, type, default, title?, values?, value_titles?, min?, max?, schema?, doc}`.
@@ -40,7 +43,8 @@ pub struct ParamDecl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<Vec<String>>,
     /// Instead of `values`: the models of a service. Any well-formed word is taken here; the host that runs the recipe says whether
-    /// there is such a model.
+    /// there is such a model. The default may be `null`: nobody has chosen yet. The recipe reads, composes and checks, and a run is
+    /// refused (`Recipe::not_chosen`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values_from: Option<ValuesFrom>,
     /// What an `enum`'s values are called for people.
@@ -65,6 +69,9 @@ pub struct ParamDecl {
 pub enum ParamError {
     #[error("unknown parameter `{0}`")]
     Unknown(String),
+    /// A model has to be chosen before the recipe runs.
+    #[error("choose a model for `{name}`")]
+    NotChosen { name: String },
     #[error("parameter `{name}` must be {want}, got {got}")]
     WrongType {
         name: String,
@@ -288,6 +295,9 @@ fn check_value(d: &ParamDecl, v: &Value) -> Result<Value, ParamError> {
                 .ok_or_else(|| wrong("true or false"));
         }
         ParamType::Enum => {
+            if d.values_from.is_some() && v.is_null() {
+                return Ok(Value::Null);
+            }
             let s = v.as_str().ok_or_else(|| wrong("a string"))?;
             if d.values_from.is_some() {
                 let word = !s.is_empty()
@@ -522,6 +532,33 @@ fn value_of(d: &ParamDecl, given: Option<&Value>) -> Result<Value, ParamError> {
 }
 
 impl Recipe {
+    /// The parameters that nobody has chosen a model for, among those that a step needs: for each entry of `models:` that a step names and
+    /// whose model, version or source still says `${params.<name>}` because its value is `null`. A host asks it of the recipe it is
+    /// about to run, resolved or composed, and refuses the run with `ParamError::NotChosen`; a mistake is an `Err` of `resolve` instead.
+    pub fn not_chosen(&self) -> Vec<String> {
+        let waiting = |v: &str| {
+            let name = v.strip_prefix("${params.")?.strip_suffix('}')?;
+            Some(name.to_owned())
+        };
+        let mut out: Vec<String> = vec![];
+        for (key, m) in &self.models {
+            if !self.nodes.iter().any(|n| n.model.as_deref() == Some(key)) {
+                continue;
+            }
+            let all = [
+                Some(m.model.as_str()),
+                m.version.as_deref(),
+                m.source.as_deref(),
+            ];
+            for name in all.into_iter().flatten().filter_map(waiting) {
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+
     /// The declared parameters, for a host that lists them and validates a request against them.
     pub fn params(&self) -> &[ParamDecl] {
         &self.params
@@ -618,6 +655,8 @@ impl Recipe {
                 let mut x = Value::String(v.clone());
                 substitute(&mut x, &at, &vals, &mut errs);
                 match x {
+                    // nobody has chosen: the placeholder stays, and says which parameter is waiting
+                    Value::Null => {}
                     Value::String(s) => *v = s,
                     Value::Number(n) => *v = n.to_string(),
                     x => errs.push(ParamError::WrongType {
