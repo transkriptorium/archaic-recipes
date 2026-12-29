@@ -560,3 +560,159 @@ fn a_parameters_schema_has_no_references_and_a_limit() {
         Ok(())
     );
 }
+
+const PICK: &str = r#"
+name: pick
+version: 1
+meter: page
+params:
+  - {name: model, type: enum, default: "mlflow:split-a@1", values_from: {models_for: splitter}, doc: "the model"}
+inputs:
+  - {name: page, type: tsdo}
+outputs:
+  - {name: page, type: tsdo, wire: s.page}
+models:
+  chosen: {service: splitter, model: "${params.model}", version: "${params.v}"}
+nodes:
+  - {id: s, service: splitter, model: chosen, inputs: {page: input.page}, outputs: {page: tsdo}}
+"#;
+
+#[test]
+fn a_choice_from_the_catalogue_takes_any_well_formed_value_and_goes_into_the_models() {
+    let y = PICK.replace(", version: \"${params.v}\"", "");
+    let r = Recipe::from_yaml(&y).unwrap();
+    let d = r.resolve(&RunParams::default()).unwrap();
+    assert_eq!(d.models["chosen"].model, "mlflow:split-a@1");
+    let r2 = r
+        .resolve(&RunParams::default().set("model", "mlflow:other@12"))
+        .unwrap();
+    assert_eq!(r2.models["chosen"].model, "mlflow:other@12");
+    // the node that names it keeps its key
+    assert_eq!(node(&r2, "s").model.as_deref(), Some("chosen"));
+    for bad in ["", "two words", "a\nb"] {
+        let e = r
+            .resolve(&RunParams::default().set("model", bad))
+            .unwrap_err();
+        assert!(matches!(e, ParamError::WrongType { .. }), "{bad:?}: {e}");
+    }
+    let e = r
+        .resolve(&RunParams::default().set("model", 7))
+        .unwrap_err();
+    assert!(matches!(e, ParamError::WrongType { .. }), "{e}");
+}
+
+#[test]
+fn a_choice_from_the_catalogue_lists_nothing_by_itself_and_names_a_service() {
+    let r = Recipe::from_yaml(&PICK.replace(", version: \"${params.v}\"", "")).unwrap();
+    assert_eq!(
+        r.params()[0].values_from.as_ref().unwrap().models_for,
+        "splitter"
+    );
+    // written values and a choice from the catalogue are two ways of saying one thing
+    let both = PICK.replace("values_from:", "values: [a], values_from:");
+    let e = Recipe::from_yaml(&both)
+        .unwrap()
+        .resolve(&RunParams::default())
+        .unwrap_err();
+    assert!(matches!(e, ParamError::BadDecl { .. }), "{e}");
+    // only an enum has one
+    let int = PICK.replace(
+        "type: enum, default: \"mlflow:split-a@1\"",
+        "type: int, default: 1",
+    );
+    let e = Recipe::from_yaml(&int)
+        .unwrap()
+        .resolve(&RunParams::default())
+        .unwrap_err();
+    assert!(matches!(e, ParamError::BadDecl { .. }), "{e}");
+    // a recipe without it reads and writes as before
+    assert!(
+        !serde_json::to_string(&recipe().params()[3])
+            .unwrap()
+            .contains("values_from")
+    );
+}
+
+#[test]
+fn a_models_entry_may_follow_a_parameter_but_only_a_declared_one() {
+    let r = Recipe::from_yaml(PICK).unwrap();
+    let e = r.resolve(&RunParams::default()).unwrap_err();
+    assert!(
+        matches!(e, ParamError::Undeclared { ref name, .. } if name == "v"),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_choice_can_be_limited_to_one_task_of_a_service() {
+    let y = PICK.replace(
+        "models_for: splitter}",
+        "models_for: splitter, task: lines}",
+    );
+    let r = Recipe::from_yaml(&y.replace(", version: \"${params.v}\"", "")).unwrap();
+    let from = r.params()[0].values_from.as_ref().unwrap();
+    assert_eq!(
+        (from.models_for.as_str(), from.task.as_deref()),
+        ("splitter", Some("lines"))
+    );
+    // nothing else is allowed in it
+    let odd = PICK.replace("models_for: splitter}", "models_for: splitter, color: red}");
+    assert!(Recipe::from_yaml(&odd).is_err());
+}
+
+/// What a recipe of a public pack says: no model is named, and nobody has chosen yet.
+fn unchosen() -> Recipe {
+    let y = PICK
+        .replace(", version: \"${params.v}\"", "")
+        .replace("default: \"mlflow:split-a@1\"", "default: null");
+    Recipe::from_yaml(&y).unwrap()
+}
+
+#[test]
+fn a_recipe_with_no_choice_yet_resolves_and_says_which_parameter_waits() {
+    let r = unchosen();
+    let d = r.resolve(&RunParams::default()).unwrap();
+    assert_eq!(d.not_chosen(), ["model"]);
+    // the placeholder stays where the model would be, so that nobody takes it for a name
+    assert_eq!(d.models["chosen"].model, "${params.model}");
+    // a choice settles it, and so does null given again
+    let c = r
+        .resolve(&RunParams::default().set("model", "mlflow:x@2"))
+        .unwrap();
+    assert!(c.not_chosen().is_empty());
+    assert_eq!(c.models["chosen"].model, "mlflow:x@2");
+    let again = r
+        .resolve(&RunParams::default().set("model", serde_json::Value::Null))
+        .unwrap();
+    assert_eq!(again.not_chosen(), ["model"]);
+    // a mistake is still an error, and null is for a choice from the catalogue alone
+    assert!(
+        r.resolve(&RunParams::default().set("model", "two words"))
+            .is_err()
+    );
+    let plain = recipe_with_null_enum();
+    assert!(plain.resolve(&RunParams::default()).is_err());
+    // a model that no step names waits for nobody
+    let unused = Recipe::from_yaml(
+        &PICK
+            .replace("model: chosen, ", "")
+            .replace("default: \"mlflow:split-a@1\"", "default: null")
+            .replace(", version: \"${params.v}\"", ""),
+    )
+    .unwrap();
+    assert!(
+        unused
+            .resolve(&RunParams::default())
+            .unwrap()
+            .not_chosen()
+            .is_empty()
+    );
+}
+
+fn recipe_with_null_enum() -> Recipe {
+    Recipe::from_yaml(&R.replace(
+        "default: plain, values: [plain, fancy]",
+        "default: null, values: [plain, fancy]",
+    ))
+    .unwrap()
+}
