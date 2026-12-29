@@ -10,7 +10,7 @@
 - A wire that is called as another input of the step is called is kept for that input, unless it is all there is.
 - Of page documents (`tsdo`) only: when more than one wire called as the input fits, those that are an older state of another are left out. A step that takes a wire and gives it on under the same name and type (`read` takes `page` and gives `page`) makes what it took an older state when its own output is one of the wires. It goes by who takes what, not by where the steps stand: two pages that do not come from each other stay both, and the choice stays open. Two inputs that would both be given one wire by this rule are given neither.
 
-Over the recipes of the pack the connections change in 139 places of 5 945: 134 are the first rule (two inputs of one type: a wire goes to the input called as it is), 5 are the third (a page document that has a newer state).
+Over the recipes we run the connections change in 139 places of 5 945: 134 are the first rule (two inputs of one type: a wire goes to the input called as it is), 5 are the third (a page document that has a newer state).
 
 ## 0.20.0
 
