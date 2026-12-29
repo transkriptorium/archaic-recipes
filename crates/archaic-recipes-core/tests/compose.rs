@@ -647,3 +647,50 @@ fn ids_that_check_refuses_or_that_would_blur_the_inner_ones_are_refused_after_co
             .contains("no use for")
     );
 }
+
+/// A recipe whose model is chosen from the catalogue, used as a step: the choice goes up to the outer recipe like any parameter.
+const SPLIT: &str = r#"
+name: split
+version: 1
+meter: page
+params:
+  - {name: model, type: enum, default: "mlflow:a@1", values_from: {models_for: splitter}, doc: "the model"}
+inputs: [{name: page, type: tsdo}]
+outputs: [{name: page, type: tsdo, wire: s.page}]
+models:
+  chosen: {service: splitter, model: "${params.model}", source: mlflow}
+nodes:
+  - {id: s, service: splitter, model: chosen, path: /page, inputs: {page: input.page}, outputs: {page: tsdo}}
+"#;
+
+#[test]
+fn the_model_chosen_for_a_step_comes_from_the_outer_recipes_parameter() {
+    let outer = r#"
+name: outer
+version: 1
+meter: page
+params:
+  - {name: model, type: enum, default: "mlflow:a@1", values_from: {models_for: splitter}, doc: "the model"}
+inputs: [{name: page, type: tsdo}]
+outputs: [{name: page, type: tsdo, wire: sp.page}]
+nodes:
+  - {id: sp, recipe: split, version: 1, params: {model: "${params.model}"}, inputs: {page: input.page}, outputs: {page: tsdo}}
+"#;
+    let find =
+        |n: &str, v: u32| (n == "split" && v == 1).then(|| Recipe::from_yaml(SPLIT).unwrap());
+    let o = Recipe::from_yaml(outer).unwrap();
+    let run = |m: &str| {
+        let p = RunParams::default().set("model", m);
+        o.compose(&p, &find).map(|(r, _)| r)
+    };
+    let r = run("mlflow:b@4").unwrap();
+    assert_eq!(r.models["chosen"].model, "mlflow:b@4");
+    assert_eq!(r.models["chosen"].service.as_deref(), Some("splitter"));
+    // the inner step keeps naming the entry
+    assert_eq!(r.nodes[0].model.as_deref(), Some("chosen"));
+    // the default, when nobody chose
+    let d = o.compose(&RunParams::default(), &find).unwrap().0;
+    assert_eq!(d.models["chosen"].model, "mlflow:a@1");
+    // a malformed choice is refused where it is made
+    assert!(run("two words").is_err());
+}

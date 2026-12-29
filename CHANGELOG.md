@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### archaic-recipes-core (a parameter that chooses a model of a service)
+
+- **`values_from: {models_for: <service>}`** on an `enum` parameter, in place of `values`: the value is one word, `<source>:<name>@<version>`, that the host checks against its catalogue. The engine takes any word without spaces or control characters. Written with `values`, or on another type, it is refused (`BadDecl`).
+- **`${params.<name>}` in an entry of `models:`**, for `model`, `version` and `source`. A recipe that is used as a step gets it from the step's `params`, so the choice passes up to the outer recipe like `model` of any step. A name that is not declared is `ParamError::Undeclared`.
+- Recipes written before read and write as before: the new field is left out when it is not set. `ParamDecl` has a new field, `values_from`.
+
 ### archaic-recipes-run and archaic-recipes-core (a service can take and give a page document)
 
 A contract service may now declare `tsdo` as an input (for `request: json` and `multipart`) and as an output. The engine carries the document as JSON and does not read it; `TransformSet::read_tsdo` (default: reads nothing) is the host's reader, called where the answer arrives, so that an answer that is no page document fails the step of the service, named in the error, and not the step that opens it later. The size limit of a service's answer applies as to any other. A service input called `params` is refused by the check (the settings go under that name). `docs/service-block.md` says how to make such a service.

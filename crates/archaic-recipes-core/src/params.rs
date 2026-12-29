@@ -17,6 +17,15 @@ pub enum ParamType {
     Json,
 }
 
+/// Where an `enum`'s values come from when they are not written in the recipe: the models that fit a service, as the host that runs
+/// the recipe reads them from its catalogue. A value is a model's source, name and exact version as one word (`mlflow:name@3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuesFrom {
+    /// The service whose models are offered.
+    pub models_for: String,
+}
+
 /// One declared parameter: `{name, type, default, title?, values?, value_titles?, min?, max?, schema?, doc}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamDecl {
@@ -30,6 +39,10 @@ pub struct ParamDecl {
     /// The allowed strings of an `enum`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<Vec<String>>,
+    /// Instead of `values`: the models of a service. Any well-formed word is taken here; the host that runs the recipe says whether
+    /// there is such a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values_from: Option<ValuesFrom>,
     /// What an `enum`'s values are called for people.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub value_titles: IndexMap<String, Text>,
@@ -276,6 +289,18 @@ fn check_value(d: &ParamDecl, v: &Value) -> Result<Value, ParamError> {
         }
         ParamType::Enum => {
             let s = v.as_str().ok_or_else(|| wrong("a string"))?;
+            if d.values_from.is_some() {
+                let word = !s.is_empty()
+                    && s.len() <= 300
+                    && !s.contains(|c: char| c.is_whitespace() || c.is_control());
+                return if word {
+                    Ok(v.clone())
+                } else {
+                    Err(wrong(
+                        "a model's name and version as one word, such as `mlflow:name@3`",
+                    ))
+                };
+            }
             let values = d.values.clone().unwrap_or_default();
             return if values.iter().any(|x| x == s) {
                 Ok(v.clone())
@@ -472,7 +497,15 @@ fn value_of(d: &ParamDecl, given: Option<&Value>) -> Result<Value, ParamError> {
         name: d.name.clone(),
         why,
     };
-    if d.ty == ParamType::Enum && d.values.as_ref().is_none_or(Vec::is_empty) {
+    if d.values_from.is_some() && (d.ty != ParamType::Enum || d.values.is_some()) {
+        return Err(bad(
+            "`values_from` is for an enum that writes no `values`".into()
+        ));
+    }
+    if d.ty == ParamType::Enum
+        && d.values_from.is_none()
+        && d.values.as_ref().is_none_or(Vec::is_empty)
+    {
         return Err(bad("an enum needs `values`".into()));
     }
     // a json default is null (nothing given; its schema is still compiled) or an object
@@ -578,6 +611,26 @@ impl Recipe {
             kept.push(n);
         }
         r.nodes = kept;
+        // a model that a recipe asks for may follow a parameter: its name, its version and where it comes from
+        for (key, req) in &mut r.models {
+            let at = format!("models.{key}");
+            let mut one = |v: &mut String| {
+                let mut x = Value::String(v.clone());
+                substitute(&mut x, &at, &vals, &mut errs);
+                match x {
+                    Value::String(s) => *v = s,
+                    Value::Number(n) => *v = n.to_string(),
+                    x => errs.push(ParamError::WrongType {
+                        name: at.clone(),
+                        want: "text",
+                        got: show(&x),
+                    }),
+                }
+            };
+            one(&mut req.model);
+            req.version.iter_mut().for_each(&mut one);
+            req.source.iter_mut().for_each(&mut one);
+        }
         // a switched-off node's output reads what its same-named input reads; chains of switched-off nodes follow through
         // an output with no same-named input (a node that only produces) is an error only if something still reads it
         let mut via: BTreeMap<String, String> = BTreeMap::new();

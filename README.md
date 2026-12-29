@@ -260,6 +260,7 @@ nodes:
 
 - A text is a string, which counts for every language, or a map from language code to string. `Text::get("es")` gives the Spanish one, else the English one, else the first.
 - The steps of a stage are shown in the order of `nodes:`.
+- An `enum` that writes no `values` but `values_from: {models_for: <service>}` is a choice among the models that fit that service, as the host that runs the recipe reads them from its catalogue. Its value is one word, `<source>:<name>@<version>` (for example `mlflow:name@3`); the engine takes any such word, the host says whether there is such a model. `model`, `version` and `source` of an entry of `models:` may be `"${params.<name>}"`, so a step that names that entry calls the model that was chosen. The choice goes up through recipes as any parameter does: a recipe step passes `params: {model: "${params.model}"}` to the one it uses.
 - Texts are plain text, not HTML or Markdown. **Whoever shows them must escape them**, as anything else that comes from a file.
 - A title has at most 200 characters, a `doc` 2,000, and a text 20 languages. Control characters are refused, except the line break and the tab, and so are the hidden ones that change the direction of the text.
 - `check` refuses an empty text, a bad language code, a stage that is not declared or declared twice, and a title for a value that is not in `values`. A stage without steps is allowed.
