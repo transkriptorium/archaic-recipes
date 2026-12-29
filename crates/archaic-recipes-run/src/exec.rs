@@ -283,9 +283,20 @@ async fn run_node(
                 let c = cx
                     .client_for(n, service, path, page_id)
                     .map_err(|e| format!("{}: {e}", n.id))?;
-                c.send(&ins, Some(&cx.sems[&n.id]), &mut url_used)
-                    .await
-                    .map(|r| (r.outputs, r.tokens))
+                let r = c.send(&ins, Some(&cx.sems[&n.id]), &mut url_used).await;
+                // a page document is checked where it arrives, with the service's name
+                r.and_then(|r| {
+                    for (port, v) in &r.outputs {
+                        if let Value::Tsdo(d) = v {
+                            cx.set.read_tsdo(d).map_err(|e| {
+                                format!(
+                                    "service `{service}` gave no page document in `{port}`: {e}"
+                                )
+                            })?;
+                        }
+                    }
+                    Ok((r.outputs, r.tokens))
+                })
             }),
             // `Recipe::compose` takes these out before a plan is made
             (NodeKind::Recipe { .. }, None) => (

@@ -45,6 +45,12 @@ pub trait TransformSet: Send + Sync {
     fn services(&self) -> BTreeMap<String, Contract> {
         BTreeMap::new()
     }
+    /// A page document a service gave back, read by the host's reader when it arrives, so that what is no page document fails the step of the service that
+    /// gave it, not the one that opens it later. The default reads nothing; a host that reads page documents calls `doc.page(..)` with its reader, which also
+    /// keeps the parsed page for the steps after.
+    fn read_tsdo(&self, _doc: &crate::value::TsdoDoc) -> Result<(), String> {
+        Ok(())
+    }
     /// Needs the model server: the engine takes `priority` out of its params and counts the tokens of its calls.
     fn is_model(&self, _name: &str) -> bool {
         false

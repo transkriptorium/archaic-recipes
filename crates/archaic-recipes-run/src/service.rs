@@ -194,7 +194,9 @@ fn text_of(v: &Value) -> Option<String> {
         Value::Text(s) => s.to_string(),
         Value::Alto(_) | Value::Doc(_) => v.alto_xml()?,
         Value::Layout(_) | Value::PeroResult(_) | Value::Json(_) => v.to_json()?.to_string(),
-        Value::Image(_) | Value::Pool(_) | Value::Tsdo(_) | Value::File(_) => return None,
+        // a page document goes to a service as its JSON text; one that has none is refused before this is asked
+        Value::Tsdo(d) => String::from_utf8(d.to_json().ok()?).ok()?,
+        Value::Image(_) | Value::Pool(_) | Value::File(_) => return None,
     })
 }
 
@@ -210,7 +212,14 @@ fn decode(ty: PortType, j: &Json) -> Result<Value, String> {
         )),
         PortType::Image => return Err("a service cannot return an image".into()),
         PortType::Pool => return Err("a service cannot return a pool".into()),
-        PortType::Tsdo => return Err("a service cannot return a tsdo".into()),
+        // the engine does not read a page document: the host's reader does, when the step that took it from the service is done (see `TransformSet::read_tsdo`)
+        PortType::Tsdo => match j.is_object() {
+            true => Value::Tsdo(Arc::new(crate::value::TsdoDoc::from_file(
+                "page.json".into(),
+                serde_json::to_vec(j).map_err(|e| e.to_string())?.into(),
+            ))),
+            false => return Err("expected a page document (a JSON object)".into()),
+        },
         PortType::Files => return Err("a service cannot return files".into()),
         PortType::File => return Err("a service cannot return a file".into()),
     })
@@ -312,12 +321,27 @@ pub async fn call(
         .fold(client.post(url).header("X-Page-Id", id), |r, (k, v)| {
             r.header(k, v)
         });
+    // a page document that cannot say what it holds is no input: said here, never sent as an empty part
+    for (k, v) in ins {
+        if let Value::Tsdo(d) = v {
+            d.to_json().map_err(|e| (format!("`{k}`: {e}"), false))?;
+        }
+    }
     let req = match ins.values().collect::<Vec<_>>().as_slice() {
         _ if how == Some(Request::Json) => {
             let body: serde_json::Map<String, Json> = ins
                 .iter()
                 .map(|(k, v)| {
-                    let j = v.to_json().or_else(|| text_of(v).map(Json::String));
+                    let doc = match v {
+                        Value::Tsdo(d) => d
+                            .to_json()
+                            .ok()
+                            .and_then(|b| serde_json::from_slice::<Json>(&b).ok()),
+                        _ => None,
+                    };
+                    let j = doc
+                        .or_else(|| v.to_json())
+                        .or_else(|| text_of(v).map(Json::String));
                     Ok((
                         k.clone(),
                         j.ok_or((format!("`{k}` has no JSON form"), false))?,
@@ -658,8 +682,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_json_call_refuses_a_tsdo_and_a_service_returns_none() {
-        let doc = crate::value::TsdoDoc::from_file("p.json".into(), Bytes::from_static(b"{}"));
+    async fn a_call_refuses_a_page_document_with_no_json_and_a_service_returns_none() {
+        // a file in another format that nothing has read has no JSON form
+        let doc = crate::value::TsdoDoc::from_file("p.xml".into(), Bytes::from_static(b"<a/>"));
         let ins = BTreeMap::from([("page".to_string(), Value::Tsdo(Arc::new(doc)))]);
         let none = BTreeMap::new();
         // refused before anything is sent: nothing listens there
@@ -677,8 +702,12 @@ mod tests {
             &limit,
         );
         let (e, retry) = r.await.err().unwrap();
-        assert!(e == "`page` has no JSON form" && !retry, "{e}");
+        assert!(
+            e.starts_with("`page`: p.xml: no JSON form") && !retry,
+            "{e}"
+        );
         assert!(decode(PortType::Tsdo, &Json::Null).is_err());
+        assert!(decode(PortType::Tsdo, &serde_json::json!({})).is_ok());
         assert!(decode(PortType::Files, &Json::Null).is_err());
     }
 }
