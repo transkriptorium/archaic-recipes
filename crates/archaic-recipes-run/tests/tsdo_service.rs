@@ -36,19 +36,21 @@ fn read(doc: &TsdoDoc) -> Result<Arc<dyn AnyTsdo>, String> {
 
 const CONTRACTS: &str = "\
 echo_json: {path: /echo, request: json, inputs: {page: tsdo}, outputs: {page: tsdo}}
+upper: {path: /upper, request: multipart, inputs: {page: tsdo}, outputs: {page: tsdo}}
 echo_form: {path: /echo, request: multipart, inputs: {page: tsdo, extra: json}, outputs: {page: tsdo}}
 ";
 
 struct Set;
 impl TransformSet for Set {
     fn signatures(&self) -> BTreeMap<String, ServiceSig> {
-        BTreeMap::from([(
-            "regions.count".to_string(),
-            ServiceSig {
-                inputs: BTreeMap::from([("page".to_string(), PortType::Tsdo)]),
-                outputs: BTreeMap::from([("n".to_string(), PortType::Text)]),
-            },
-        )])
+        let sig = ServiceSig {
+            inputs: BTreeMap::from([("page".to_string(), PortType::Tsdo)]),
+            outputs: BTreeMap::from([("n".to_string(), PortType::Text)]),
+        };
+        BTreeMap::from([
+            ("regions.count".to_string(), sig.clone()),
+            ("lines.text".to_string(), sig),
+        ])
     }
     fn services(&self) -> BTreeMap<String, Contract> {
         serde_yaml::from_str(CONTRACTS).unwrap()
@@ -58,7 +60,7 @@ impl TransformSet for Set {
     }
     fn apply(
         &self,
-        _: &str,
+        name: &str,
         ins: &Ports,
         _: &serde_json::Value,
         _: &Deps,
@@ -69,6 +71,29 @@ impl TransformSet for Set {
         };
         let page = read(d)?;
         let page = page.as_any().downcast_ref::<Page>().ok_or("not a page")?;
+        if name == "lines.text" {
+            // the text of every line of every region, in the order of the ids: what a later step of a recipe can read
+            let mut texts = vec![];
+            for r in page.0["text_regions"]
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.values())
+            {
+                for l in r["text_lines"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|m| m.values())
+                {
+                    texts.push(l["text"].as_str().unwrap_or_default().to_owned());
+                }
+            }
+            texts.sort();
+            return Ok((
+                [("n".to_string(), Value::Text(Arc::new(texts.join("|"))))].into(),
+                None,
+                None,
+            ));
+        }
         let n = page.0["regions"].as_array().map_or(0, Vec::len);
         let seen = page.0.get("seen").map_or("-".into(), |s| s.to_string());
         Ok((
@@ -117,14 +142,40 @@ async fn echo(State(m): State<Arc<Mock>>, h: HeaderMap, body: Bytes) -> String {
     serde_json::json!({ "page": doc }).to_string()
 }
 
+/// The service of `docs/service-block.md`, in Rust: the text of every line in capitals, the rest of the document as it came.
+async fn upper(body: Bytes) -> String {
+    let text = String::from_utf8_lossy(&body).to_string();
+    let part = text.split("name=\"page\"\r\n\r\n").nth(1).unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_str(part.split("\r\n--").next().unwrap()).unwrap();
+    for region in doc["text_regions"]
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|m| m.values_mut())
+    {
+        for line in region["text_lines"]
+            .as_object_mut()
+            .into_iter()
+            .flat_map(|m| m.values_mut())
+        {
+            let t = line["text"].as_str().unwrap_or_default().to_uppercase();
+            line["text"] = serde_json::json!(t);
+        }
+    }
+    serde_json::json!({ "page": doc }).to_string()
+}
+
 async fn serve(m: Arc<Mock>, most_mib: Option<u16>) -> ServiceMap {
-    let app = Router::new().route("/echo", post(echo)).with_state(m);
+    let app = Router::new()
+        .route("/echo", post(echo))
+        .route("/upper", post(upper))
+        .with_state(m);
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     let cap = most_mib.map_or(String::new(), |n| format!(", max_answer_mib: {n}"));
     ServiceMap::from_yaml(&format!(
-        "echo_json: {{url: '{url}'{cap}}}\necho_form: {{url: '{url}'{cap}}}\n"
+        "echo_json: {{url: '{url}'{cap}}}\necho_form: {{url: '{url}'{cap}}}\nupper: {{url: '{url}'{cap}}}\n"
     ))
     .unwrap()
 }
@@ -143,12 +194,17 @@ fn recipe(service: &str) -> String {
         "echo_form" => "[{name: page, type: tsdo}, {name: extra, type: json}]",
         _ => "[{name: page, type: tsdo}]",
     };
+    let transform = if service == "upper" {
+        "lines.text"
+    } else {
+        "regions.count"
+    };
     format!(
         "name: t\nversion: 1\nmeter: page\ninputs: {inputs}\n\
 outputs: [{{name: n, type: text, wire: count.n}}]\n\
 nodes:\n\
 - {{id: svc, service: {service}, inputs: {{page: input.page{extra}}}, outputs: {{page: tsdo}}}}\n\
-- {{id: count, name: regions.count, inputs: {{page: svc.page}}, outputs: {{n: text}}}}\n"
+- {{id: count, name: {transform}, inputs: {{page: svc.page}}, outputs: {{n: text}}}}\n"
     )
 }
 
@@ -338,4 +394,16 @@ fn the_check_refuses_what_a_service_cannot_carry_and_a_name_that_clashes() {
     let recipe = "name: t\nversion: 1\nmeter: page\ninputs: [{name: page, type: tsdo}]\noutputs: [{name: page, type: tsdo, wire: s.page}]\nnodes:\n- {id: s, service: echo_json, inputs: {params: input.page}, outputs: {page: tsdo}}\n";
     let e = check(&Recipe::from_yaml(recipe).unwrap(), &catalogue(&Set)).unwrap_err();
     assert!(format!("{e:?}").contains("`params` clashes"), "{e:?}");
+}
+
+/// The example of `docs/service-block.md`: a service that puts the text of every line in capitals, and a page that carries more than the host's reader knows.
+#[tokio::test]
+async fn the_example_of_the_docs_makes_the_text_of_every_line_capitals() {
+    let page = r#"{"regions": [], "text_regions": {"r1": {"text_lines": {"l1": {"text": "hello world"}, "l2": {"text": "second line"}}}}}"#;
+    let (s, dir) = run_one(Arc::new(Mock::default()), "upper", None, page).await;
+    assert_eq!(s.pages_ok, 1, "{:?}", s.pages_failed);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("p1.count.n.txt")).unwrap(),
+        "HELLO WORLD|SECOND LINE"
+    );
 }

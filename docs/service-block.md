@@ -7,7 +7,7 @@ A model that takes a page document and gives a page document back can be a step 
 One HTTP `POST` to the path you choose, with the page document as JSON. The recipe says how it arrives, in the service's declaration (a `Contract`, in YAML):
 
 ```yaml
-echo:
+upper:
   path: /page
   request: multipart        # or `json`
   inputs: {page: tsdo}      # the page document; more inputs are possible (`spots: tsdo`, `hint: json`)
@@ -32,7 +32,7 @@ When the answer arrives it must be a JSON object under the output's name, and th
 
 ## An example
 
-A service that adds a note to the page, as the smallest block there is (Python, `uv run --with fastapi --with uvicorn --with python-multipart echo.py`):
+A service that puts the text of every line in capitals, as the smallest block there is (Python, `uv run --with fastapi --with uvicorn --with python-multipart upper.py`). It changes only the `text` of the lines, which every page document has (`text_regions`, then `text_lines`, then `text`); a field of your own that the page format does not know is not kept by the next step, so put your result in a field the format has.
 
 ```python
 import json
@@ -47,30 +47,31 @@ def health():
 @app.post("/page")
 async def page(request: Request):
     form = await request.form()
-    settings = json.loads(form.get("params", "{}"))
     doc = json.loads(form["page"])            # the page document, whole
-    doc.setdefault("notes", []).append(settings.get("note", "seen"))
-    return {"page": doc}                      # the same document, with one more field
+    for region in doc.get("text_regions", {}).values():
+        for line in region.get("text_lines", {}).values():
+            line["text"] = line.get("text", "").upper()
+    return {"page": doc}                      # the same document, with the text of each line changed
 
-# uvicorn echo:app --port 9100
+# uvicorn upper:app --port 9100
 ```
 
 Declare it and use it as a step:
 
 ```yaml
 # the host's declaration of the service (a `Contract`)
-echo: {path: /page, request: multipart, inputs: {page: tsdo}, outputs: {page: tsdo}}
+upper: {path: /page, request: multipart, inputs: {page: tsdo}, outputs: {page: tsdo}}
 ```
 
 ```yaml
 # services.yaml
-echo: http://127.0.0.1:9100
+upper: http://127.0.0.1:9100
 ```
 
 ```yaml
 # in a recipe
 nodes:
-  - {id: note, service: echo, inputs: {page: read.page}, outputs: {page: tsdo}, params: {note: "hello"}}
+  - {id: caps, service: upper, inputs: {page: read.page}, outputs: {page: tsdo}}
 ```
 
-The next step takes `note.page`. The service runs on its own machine, with its own weights and libraries; the recipe only knows its name and the two ports.
+The next step takes `caps.page`. The service runs on its own machine, with its own weights and libraries; the recipe only knows its name and the two ports.
