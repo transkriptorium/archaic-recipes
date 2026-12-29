@@ -273,6 +273,112 @@ fn sig_of<'a>(cat: &'a Catalogue, n: &Node) -> Option<&'a ServiceSig> {
     }
 }
 
+/// Of the inputs of a step that take type `ty`, the one that takes `wire`: the one called as the wire's own port (`find-blocks.regions` goes into
+/// `regions`, not into another input of the same type), else the first; one that may stay empty comes last.
+pub fn input_for(
+    ports: &BTreeMap<String, PortType>,
+    ty: PortType,
+    wire: &str,
+    optional: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    let port = wire.split_once('.').map_or("", |(_, port)| port);
+    let of_type = ports.iter().filter(|(_, t)| **t == ty);
+    let (p, _) = of_type.min_by_key(|(p, _)| (optional(p), p.as_str() != port))?;
+    Some(p.clone())
+}
+
+/// What the wires that fit an input come to: the wire it is connected to by itself, and how many wires there were to choose from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pick {
+    pub wire: Option<String>,
+    pub fit: usize,
+    /// It was told apart by name (or by being the newest state of one), where the type alone left more than one.
+    pub named: bool,
+}
+
+fn port_of(wire: &str) -> &str {
+    wire.split_once('.').map_or("", |(_, port)| port)
+}
+
+/// Which wire an input of step `me` is connected to by itself, of `fit`, the wires that fit it. `others` are the names of the step's other inputs.
+///
+/// A wire that is called as another input of the step is called is kept for that input (unless it is all there is). When the type leaves one wire, it is that. When it leaves
+/// more, of those called as the input is called an older state of a thing is left out (a step that takes a wire and gives it on under the same name and type, such as `read` taking `page` and
+/// giving `page`, makes what it took an older state when its own output is one of the wires), and when one is left, it is that one. Of page documents (`tsdo`) only. It goes by who takes what, not by where the steps stand in the list: two pages that do not come from each other
+/// stay both, and nothing is guessed.
+pub fn pick(r: &Recipe, port: &str, fit: Vec<String>, others: &[&str]) -> Pick {
+    // not when that leaves nothing: a wire may be read by two inputs of a step, and the only one there is goes to both
+    let apart: Vec<String> = fit
+        .iter()
+        .filter(|w| !others.contains(&port_of(w)))
+        .cloned()
+        .collect();
+    let fit = if apart.is_empty() { fit } else { apart };
+    let n = fit.len();
+    if let [only] = &fit[..] {
+        return Pick {
+            wire: Some(only.clone()),
+            fit: n,
+            named: false,
+        };
+    }
+    let ty = |wire: &str| {
+        let (step, p) = wire.split_once('.')?;
+        r.nodes
+            .iter()
+            .find(|n| n.id == step)?
+            .outputs
+            .get(p)
+            .copied()
+    };
+    // only among the wires called as the input is called, and only when there is more than one of them to tell apart
+    let called: Vec<&String> = fit.iter().filter(|w| port_of(w) == port).collect();
+    // of our page documents only: of an image or a reading a later step makes another one, not a newer state of it
+    if called.len() < 2 || called.iter().any(|w| ty(w) != Some(PortType::Tsdo)) {
+        return Pick {
+            wire: None,
+            fit: n,
+            named: false,
+        };
+    }
+    // `old` is an older state of `new` when the step of `new` takes `old` and both are of one type
+    let older = |old: &str, new: &str| {
+        let step = new.split_once('.').map_or("", |(s, _)| s);
+        let takes = |n: &Node| n.id == step && n.inputs.values().any(|w| w.from == old);
+        old != new && ty(old) == ty(new) && r.nodes.iter().any(takes)
+    };
+    let newest: Vec<&String> = called
+        .iter()
+        .copied()
+        .filter(|old| !called.iter().any(|new| older(old, new)))
+        .collect();
+    let wire = match &newest[..] {
+        [only] => Some((*only).clone()),
+        _ => None,
+    };
+    Pick {
+        named: wire.is_some(),
+        wire,
+        fit: n,
+    }
+}
+
+/// When two inputs of a step were both connected by name to one wire, neither is: that is for the person to say.
+pub fn apart(inputs: &mut BTreeMap<String, Pick>) {
+    let mut users: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (p, pick) in inputs.iter().filter(|(_, p)| p.named) {
+        users
+            .entry(pick.wire.clone().unwrap_or_default())
+            .or_default()
+            .push(p.clone());
+    }
+    for p in users.into_values().filter(|u| u.len() > 1).flatten() {
+        if let Some(pick) = inputs.get_mut(&p) {
+            pick.wire = None;
+        }
+    }
+}
+
 /// The steps that could stand between `wire` and input `port` of step `node`. With one of them there, `check` finds nothing new but the inputs that are left to choose.
 pub fn between<'a>(
     r: &Recipe,
@@ -320,14 +426,12 @@ pub fn between_while<'a>(
             false => cat.optional.get(step.name).cloned(),
         };
         let optional = optional.unwrap_or_default();
-        // an input the step needs comes first
-        let of = |ports: &BTreeMap<String, PortType>, ty| {
-            let ports = ports.iter().filter(|(_, t)| **t == ty);
-            let port = ports.min_by_key(|(p, _)| optional.contains(*p));
-            port.map(|(p, _)| p.clone())
-        };
-        let (Some(takes), Some(output)) = (of(&step.sig.inputs, from), of(&step.sig.outputs, to))
-        else {
+        // an input the step needs comes first, and one called as the wire is called goes before the others of its type
+        let is_optional = |p: &str| optional.contains(p);
+        let (Some(takes), Some(output)) = (
+            input_for(&step.sig.inputs, from, wire, &is_optional),
+            input_for(&step.sig.outputs, to, &format!("{node}.{port}"), &|_| false),
+        ) else {
             continue;
         };
         let mut with = r.clone();
@@ -340,23 +444,42 @@ pub fn between_while<'a>(
         with.nodes.push(new_node(&id, &step));
         let from = wire.to_owned();
         with.nodes[at].inputs.insert(takes.clone(), Wire { from });
-        let mut inputs = BTreeMap::new();
+        let mut picks: BTreeMap<String, Pick> = BTreeMap::new();
         for p in step.sig.inputs.keys() {
             let all = tried(&with, &light, &id, p).into_iter();
             let fit: Vec<String> = (all.filter(Source::fits).map(|s| s.wire)).collect();
+            let others: Vec<&str> = step
+                .sig
+                .inputs
+                .keys()
+                .filter(|q| *q != p)
+                .map(String::as_str)
+                .collect();
             let optional = optional.contains(p);
-            let wire = match &fit[..] {
-                _ if *p == takes => Some(wire.to_owned()),
-                [only] if !optional => Some(only.clone()),
-                _ => None,
+            let pick = match fit.len() {
+                _ if *p == takes => Pick {
+                    wire: Some(wire.to_owned()),
+                    fit: fit.len(),
+                    named: false,
+                },
+                _ if optional => Pick {
+                    wire: None,
+                    fit: fit.len(),
+                    named: false,
+                },
+                _ => pick(&with, p, fit, &others),
             };
-            let fit = fit.len();
+            picks.insert(p.clone(), pick);
+        }
+        apart(&mut picks);
+        let mut inputs = BTreeMap::new();
+        for (p, pick) in picks {
             inputs.insert(
                 p.clone(),
                 Feed {
-                    wire,
-                    fit,
-                    optional,
+                    wire: pick.wire,
+                    fit: pick.fit,
+                    optional: optional.contains(&p),
                 },
             );
         }

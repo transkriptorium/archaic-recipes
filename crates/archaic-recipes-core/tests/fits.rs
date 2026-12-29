@@ -636,3 +636,160 @@ fn how_long_a_dozen_candidates_take() {
         );
     }
 }
+
+/// Two inputs of one type: the page that holds lines and the page that holds blocks.
+fn pages() -> Catalogue {
+    use PortType::{Image, Tsdo};
+    let transforms = [
+        ("find", sig(&[("image", Image)], &[("page", Tsdo)])),
+        (
+            "read",
+            sig(&[("page", Tsdo), ("image", Image)], &[("page", Tsdo)]),
+        ),
+        ("blocks", sig(&[("image", Image)], &[("regions", Tsdo)])),
+        (
+            "put",
+            sig(&[("page", Tsdo), ("regions", Tsdo)], &[("page", Tsdo)]),
+        ),
+        ("end", sig(&[("page", Tsdo)], &[("page", Tsdo)])),
+    ];
+    Catalogue {
+        transforms: transforms.map(|(n, s)| (n.to_string(), s)).into(),
+        ..Catalogue::default()
+    }
+}
+
+fn pages_recipe(steps: &str) -> Recipe {
+    let head = "name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\noutputs: []\nnodes:";
+    Recipe::from_yaml(&format!("{head}{steps}")).unwrap()
+}
+
+/// What `put` is given when it is put between `wire` and the input `port` of `node`: `(page, regions)`, each the wire it was connected to, or none.
+fn put_between(r: &Recipe, wire: &str, node: &str, port: &str) -> (Option<String>, Option<String>) {
+    let cat = pages();
+    let all = between(r, &cat, wire, node, port);
+    let put = all.iter().find(|b| b.name == "put").expect("put fits");
+    let of = |p: &str| put.inputs[p].wire.clone();
+    (of("page"), of("regions"))
+}
+
+const FIND: &str = "
+  - {id: find, name: find, inputs: {image: input.image}, outputs: {page: tsdo}}
+  - {id: read, name: read, inputs: {page: find.page, image: input.image}, outputs: {page: tsdo}}
+  - {id: blocks, name: blocks, inputs: {image: input.image}, outputs: {regions: tsdo}}
+";
+
+#[test]
+fn an_input_is_taken_by_the_name_of_the_wire_before_the_others_of_its_type() {
+    // the blocks go into `regions`, not into `page`, which is the first input of that type; the lines are the one other page there is
+    let r = pages_recipe(
+        "
+  - {id: find, name: find, inputs: {image: input.image}, outputs: {page: tsdo}}
+  - {id: blocks, name: blocks, inputs: {image: input.image}, outputs: {regions: tsdo}}
+  - {id: end, name: end, inputs: {page: blocks.regions}, outputs: {page: tsdo}}
+",
+    );
+    assert_eq!(
+        put_between(&r, "blocks.regions", "end", "page"),
+        (Some("find.page".into()), Some("blocks.regions".into()))
+    );
+}
+
+#[test]
+fn what_is_taken_by_the_step_is_no_second_candidate_and_an_older_state_is_none() {
+    // the lines are on the wire: the blocks are the one other page there is, by name; `find.page` is the older state of `read.page`
+    let r = pages_recipe(&format!(
+        "{FIND}  - {{id: end, name: end, inputs: {{page: read.page}}, outputs: {{page: tsdo}}}}\n"
+    ));
+    assert_eq!(
+        put_between(&r, "read.page", "end", "page"),
+        (Some("read.page".into()), Some("blocks.regions".into()))
+    );
+    // the blocks first, then the lines: the same
+    let first = pages_recipe(
+        "
+  - {id: find, name: find, inputs: {image: input.image}, outputs: {page: tsdo}}
+  - {id: blocks, name: blocks, inputs: {image: input.image}, outputs: {regions: tsdo}}
+  - {id: end, name: end, inputs: {page: find.page}, outputs: {page: tsdo}}
+",
+    );
+    assert_eq!(
+        put_between(&first, "find.page", "end", "page"),
+        (Some("find.page".into()), Some("blocks.regions".into()))
+    );
+}
+
+#[test]
+fn two_pages_that_do_not_come_from_each_other_stay_open() {
+    // `other.page` is not read by `read` and does not read `find.page`: both are candidates for `page`, and nothing is guessed
+    let r = pages_recipe(
+        "
+  - {id: find, name: find, inputs: {image: input.image}, outputs: {page: tsdo}}
+  - {id: other, name: find, inputs: {image: input.image}, outputs: {page: tsdo}}
+  - {id: blocks, name: blocks, inputs: {image: input.image}, outputs: {regions: tsdo}}
+  - {id: end, name: end, inputs: {page: blocks.regions}, outputs: {page: tsdo}}
+",
+    );
+    let cat = pages();
+    let all = between(&r, &cat, "blocks.regions", "end", "page");
+    let put = all.iter().find(|b| b.name == "put").unwrap();
+    // `regions` takes the blocks by its name, and `page` has two honest candidates: it stays open
+    assert_eq!(
+        put.inputs["regions"].wire.as_deref(),
+        Some("blocks.regions")
+    );
+    assert_eq!(put.inputs["page"].wire, None);
+    assert_eq!(put.inputs["page"].fit, 2);
+}
+
+#[test]
+fn the_blocks_never_land_on_the_page_input() {
+    // the wire that a step takes is for the input called as it, also when that input is not the first of the type
+    let r = pages_recipe(&format!(
+        "{FIND}  - {{id: end, name: end, inputs: {{page: blocks.regions}}, outputs: {{page: tsdo}}}}\n"
+    ));
+    let cat = pages();
+    let all = between(&r, &cat, "blocks.regions", "end", "page");
+    let put = all.iter().find(|b| b.name == "put").unwrap();
+    assert_eq!(
+        put.inputs["regions"].wire.as_deref(),
+        Some("blocks.regions")
+    );
+    assert_ne!(put.inputs["page"].wire.as_deref(), Some("blocks.regions"));
+}
+
+#[test]
+fn one_wire_may_be_read_by_two_inputs_when_it_is_all_there_is() {
+    // `put` has two inputs of one type and the page is the only one there is: a wire called as the other input stays a candidate
+    let r = pages_recipe(
+        "
+  - {id: find, name: find, inputs: {image: input.image}, outputs: {page: tsdo}}
+",
+    );
+    let p = archaic_recipes_core::fits::pick(&r, "regions", vec!["find.page".into()], &["page"]);
+    assert_eq!(p.wire.as_deref(), Some("find.page"));
+}
+
+#[test]
+fn only_a_page_document_has_older_states() {
+    // `half` takes an image and gives an image: not a newer state of it, so an input that reads an image is not given the processed one
+    let head = "name: t\nversion: 1\nmeter: page\ninputs: [{name: image, type: image}]\noutputs: []\nnodes:";
+    let r = Recipe::from_yaml(&format!(
+        "{head}
+  - {{id: a, name: half, inputs: {{image: input.image}}, outputs: {{image: image}}}}
+  - {{id: b, name: half, inputs: {{image: a.image}}, outputs: {{image: image}}}}
+  - {{id: c, name: look, inputs: {{image: b.image}}, outputs: {{image: image}}}}
+"
+    ))
+    .unwrap();
+    let pick = |wires: &[&str]| {
+        archaic_recipes_core::fits::pick(
+            &r,
+            "image",
+            wires.iter().map(|w| w.to_string()).collect(),
+            &[],
+        )
+    };
+    let p = pick(&["a.image", "b.image"]);
+    assert_eq!((p.wire, p.fit), (None, 2));
+}
