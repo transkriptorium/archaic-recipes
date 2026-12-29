@@ -124,31 +124,26 @@ fn contract_problem(
     }
     if k.outputs
         .values()
-        .any(|t| matches!(t, PortType::Tsdo | PortType::Files | PortType::File))
+        .any(|t| matches!(t, PortType::Files | PortType::File))
     {
-        return Some(("outputs", "a service returns no tsdo, no file and no files"));
+        return Some(("outputs", "a service returns no file and no files"));
+    }
+    // the settings go under this name (a part of the form, the header `X-Params`): an input of the same name would be taken for them
+    if k.inputs.contains_key("params") {
+        return Some((
+            "inputs",
+            "an input called `params` clashes with the settings, which go under that name",
+        ));
     }
     match k.request {
         Request::Image if images != 1 || k.inputs.len() != 1 => {
             Some(("inputs", "`request: image` takes exactly one image input"))
         }
-        Request::Json
-            if images > 0
-                || k.inputs
-                    .values()
-                    .any(|t| matches!(t, PortType::Pool | PortType::Tsdo)) =>
-        {
-            Some((
-                "inputs",
-                "`request: json` takes no image, pool or tsdo input",
-            ))
+        Request::Json if images > 0 || k.inputs.values().any(|t| matches!(t, PortType::Pool)) => {
+            Some(("inputs", "`request: json` takes no image or pool input"))
         }
-        Request::Multipart
-            if k.inputs
-                .values()
-                .any(|t| matches!(t, PortType::Pool | PortType::Tsdo)) =>
-        {
-            Some(("inputs", "`request: multipart` takes no pool or tsdo input"))
+        Request::Multipart if k.inputs.values().any(|t| matches!(t, PortType::Pool)) => {
+            Some(("inputs", "`request: multipart` takes no pool input"))
         }
         _ => None,
     }
@@ -294,6 +289,12 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 None
             }
         };
+        if matches!(&n.kind, NodeKind::Service { .. }) && n.inputs.contains_key("params") {
+            errs.push(CheckError::BadText {
+                at: format!("node `{}`, inputs", n.id),
+                why: "an input called `params` clashes with the settings, which a service gets under that name".into(),
+            });
+        }
         if matches!(&n.kind, NodeKind::Service { service, path } if path.is_empty() && cat.services.contains_key(service) && !cat.contracts.contains_key(service))
         {
             errs.push(CheckError::NoPath(n.id.clone()));

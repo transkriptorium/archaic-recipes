@@ -34,6 +34,8 @@ Ports and vLLM settings are environment variables listed at the top of `supervis
 
 Request priorities: a transform that calls the model server may accept an optional integer node param `priority`, sent as `"priority": <n>` in its chat requests (lower is served first); run vLLM with `--scheduling-policy priority` for it to have an effect (vLLM rejects any value but 0 otherwise). Unset, nothing is sent, so any vLLM works.
 
+A contract service may take and give a page document (`tsdo`): [docs/service-block.md](docs/service-block.md) says what a service has to do to be a block.
+
 ### Glue functions
 
 A step can be one plain Rust function in a crate of its own, called in the host's process or as a small service, with the same output. [docs/glue.md](docs/glue.md) says how to write, build and publish one.

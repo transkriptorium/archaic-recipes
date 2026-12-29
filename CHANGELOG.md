@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### archaic-recipes-run and archaic-recipes-core (a service can take and give a page document)
+
+A contract service may now declare `tsdo` as an input (for `request: json` and `multipart`) and as an output. The engine carries the document as JSON and does not read it; `TransformSet::read_tsdo` (default: reads nothing) is the host's reader, called where the answer arrives, so that an answer that is no page document fails the step of the service, named in the error, and not the step that opens it later. The size limit of a service's answer applies as to any other. A service input called `params` is refused by the check (the settings go under that name). `docs/service-block.md` says how to make such a service.
+
 ### archaic-recipes-core (what the editor connects by itself)
 
 `fits::between_while` and the new `fits::input_for`, `fits::pick` and `fits::apart` decide what a step added to a recipe is connected to, by three rules and no other.

@@ -952,8 +952,13 @@ fn a_one_to_many_step_is_no_model_transform() {
 }
 
 #[test]
-fn a_contract_service_returns_no_tsdo_and_no_files() {
-    for ty in ["tsdo", "files"] {
+fn a_contract_service_returns_no_file_and_no_files_but_may_return_a_page_document() {
+    let mut c = cat();
+    let k = "{path: /p, request: json, inputs: {page: tsdo}, outputs: {o: tsdo}}";
+    c.contracts
+        .insert("seg".into(), serde_yaml::from_str(k).unwrap());
+    assert!(check(&Recipe::from_yaml(OK).unwrap(), &c).is_ok());
+    for ty in ["file", "files"] {
         let mut c = cat();
         let k =
             format!("{{path: /p, request: image, inputs: {{image: image}}, outputs: {{o: {ty}}}}}");
