@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### archaic-recipes-core (an output that comes from outside)
+
+- **`Recipe::given(&[(step, port)])`** turns each named output into an input of the recipe, `given.<step>.<port>`, of the same type. What read the output reads the input; the step is left out, and so is every step that only fed it (a step nobody reads calls no service). The host puts a value in each such input for each page, as for any input; a page without it fails and names it. Refused, by name: an unknown step (`UnknownNode`), an unknown port (`UnknownPort`), a pool, files or file output (`WrongType`), another output of the step that a staying step still reads (`StillRead`), an input of that name already there (`Taken`). With nothing given the recipe is returned as it is. Use it on a resolved or composed recipe: a step of a recipe used as a step has the id `<step>--<inner id>`, for example `read--find`.
+- **`gives` and `needs` on a step**: lists of words (lower-case letters, digits, `_`) that the engine carries and does not understand, for a host that stands in for steps. Left out of the written recipe when empty, so recipes written before read and write the same bytes.
+
 ### archaic-recipes-core (a choice that nobody made is named by the parameter a person can set)
 
 - **`Recipe::not_chosen()` of a composed recipe names the outermost parameter.** A step that is a recipe gives its inner parameter from an outer one (`model: ${params.words_model}`); what waits for a choice is now said as `words_model`, over any depth, not as the inner `model`. A parameter that has a value of its own in the step is not waiting. One that no outer recipe hands up is named with its step, `model in step `join``, so that a refusal says where it is.

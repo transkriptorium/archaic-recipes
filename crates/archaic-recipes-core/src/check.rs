@@ -272,6 +272,19 @@ pub fn check(r: &Recipe, cat: &Catalogue) -> Result<Plan, Vec<CheckError>> {
                 why: "an id has letters without accents, digits, `-` and `_`".into(),
             });
         }
+        for (field, words) in [("gives", &n.gives), ("needs", &n.needs)] {
+            let word = |w: &str| {
+                w.starts_with(|c: char| c.is_ascii_lowercase())
+                    && w.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            };
+            if let Some(bad) = words.iter().find(|w| !word(w)) {
+                errs.push(CheckError::BadText {
+                    at: format!("node `{}`, {field}", n.id),
+                    why: format!("`{bad}` is not a word: lower-case letters, digits and `_`, beginning with a letter"),
+                });
+            }
+        }
         if !seen.insert(n.id.as_str()) {
             errs.push(CheckError::DuplicateNode(n.id.clone()));
         }
