@@ -129,6 +129,13 @@ pub struct Node {
     /// Contract services a transform may call through `Deps::service`, with this node's `retries`, `timeout_secs` and `headers`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uses: Vec<String>,
+    /// What the step makes, in the host's own words (letters, digits and `_`, beginning with a letter). The engine carries them and understands nothing of them: a host that can
+    /// stand in for a step with something that already exists asks which steps make what. See `Recipe::given`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gives: Vec<String>,
+    /// What the step reads of its input, in the host's words, as `gives`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
 }
 
 /// `version: 3` is what people write, and a version is a text.

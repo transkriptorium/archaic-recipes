@@ -543,5 +543,7 @@ fn new_node(id: &str, step: &StepType) -> Node {
         select: None,
         window: 0,
         uses: vec![],
+        gives: vec![],
+        needs: vec![],
     }
 }
