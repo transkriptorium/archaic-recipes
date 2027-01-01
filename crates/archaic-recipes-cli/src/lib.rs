@@ -495,6 +495,18 @@ fn writable(r: &Recipe) -> Result<(), String> {
     Ok(())
 }
 
+/// A step that reads a page whose image the reader cut off says so in its stats (`"truncated": true`), wherever it sits, also inside a recipe used as a step: the run
+/// counts the page as truncated, as it does for the output `source` (a PERO result), which older recipes still give.
+struct TruncatedSink(Arc<Writer>);
+
+impl UsageSink for TruncatedSink {
+    fn record(&self, ev: UsageEvent) {
+        if ev.stats.as_ref().is_some_and(|s| s["truncated"] == true) {
+            self.0.note_truncated(&ev.page_id);
+        }
+    }
+}
+
 /// Every event to each sink (none: dropped).
 struct Both(Vec<Arc<dyn UsageSink>>);
 impl UsageSink for Both {
@@ -1202,6 +1214,7 @@ async fn run_cmd(
             StatsSink::new(p).map_err(|e| format!("{}: {e}", p.display()))?,
         ));
     }
+    sinks.push(Arc::new(TruncatedSink(w.clone())));
     let budget = memory_budget.map_or_else(Budget::process, Budget::new);
     let (tell, told) = std::sync::mpsc::channel();
     let steps = steps.map(|(dir, delay)| {
@@ -4024,6 +4037,48 @@ nodes:
                 "{why}"
             );
         }
+    }
+
+    /// A step that says in its stats that the reader cut a page's image off makes the run count the page, once, whether the step is the run's own or sits inside a
+    /// recipe used as a step; a step that says nothing, or says it did not, counts nothing. The output `source` says it the old way, and the two never count a page twice.
+    #[test]
+    fn a_page_a_step_says_was_cut_off_is_counted_once() {
+        use archaic_recipes_run::usage::{Kind, Outcome};
+        let w = Arc::new(Writer::new(mem(), &[]));
+        let sink = TruncatedSink(w.clone());
+        let event = |page: &str, node: &str, stats: Option<serde_json::Value>| UsageEvent {
+            run_id: "r".into(),
+            page_id: page.into(),
+            node: node.into(),
+            kind: Kind::Transform,
+            ms: 1,
+            outcome: Outcome::Ok,
+            url: None,
+            service: None,
+            tokens_in: None,
+            tokens_out: None,
+            stats,
+        };
+        sink.record(event(
+            "a",
+            "lines--to_page",
+            Some(serde_json::json!({"truncated": true})),
+        ));
+        sink.record(event(
+            "a",
+            "other",
+            Some(serde_json::json!({"truncated": true})),
+        ));
+        sink.record(event(
+            "b",
+            "to_page",
+            Some(serde_json::json!({"truncated": false})),
+        ));
+        sink.record(event("c", "to_page", None));
+        sink.record(event("d", "to_page", Some(serde_json::json!({"lines": 3}))));
+        w.note_truncated("a");
+        w.note_truncated("e");
+        assert_eq!(*w.truncated.lock().unwrap(), ["a", "e"]);
     }
 
     /// A read of the stamp that fails is not "no stamp": the listing stops, and the page that a flat run makes fails, instead of a composed page being taken
