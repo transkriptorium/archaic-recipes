@@ -101,6 +101,7 @@ pub struct Writer {
     outputs: Vec<PortDecl>,
     /// This run, as its records name it.
     run: String,
+    /// The pages whose image the reader cut off (`truncated_pages` of the summary); see `note_truncated`.
     pub truncated: Mutex<Vec<String>>,
     /// Keys of the run's input files that lie in `--out`.
     pub inputs: std::sync::OnceLock<HashSet<String>>,
@@ -877,9 +878,17 @@ impl Writer {
             .and_then(|w| outputs.get(&w.from))
             && archaic_recipes_run::pero::PeroPage::from_value(p).is_ok_and(|p| p.truncated())
         {
-            self.truncated.lock().unwrap().push(pid.to_string());
+            self.note_truncated(pid);
         }
         Ok(())
+    }
+
+    /// A page whose image the reader cut off, told once however many ways say it (the output `source`, a step's stats).
+    pub fn note_truncated(&self, pid: &str) {
+        let mut t = self.truncated.lock().unwrap();
+        if !t.iter().any(|p| p == pid) {
+            t.push(pid.to_string());
+        }
     }
 
     /// One file of a page that is not run, the empty ALTO of a tiny image.
